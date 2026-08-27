@@ -346,3 +346,126 @@ body {
     .brand-panel { display: none; }
     .form-panel { margin-left: 0; }
 }
+
+/* ── Theme Switch ── */
+.login-theme-toggle {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 10;
+}
+
+.theme-switch {
+    position: relative;
+    width: 42px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 9999px;
+    background: #E2E8F0;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.theme-switch:hover {
+    background: #CBD5E1;
+}
+
+.theme-switch-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #D97706;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    transition: transform 0.2s ease;
+}
+
+.theme-icon-moon { display: none; }
+[data-theme="dark"] .theme-icon-sun { display: none; }
+[data-theme="dark"] .theme-icon-moon { display: block; }
+
+/* ── Dark Mode ── */
+[data-theme="dark"] body,
+[data-theme="dark"] .form-panel {
+    background: #0B1220;
+}
+
+[data-theme="dark"] .theme-switch {
+    background: #1D4ED8;
+}
+
+[data-theme="dark"] .theme-switch:hover {
+    background: #2563EB;
+}
+
+[data-theme="dark"] .theme-switch-thumb {
+    transform: translateX(18px);
+    color: #1e293b;
+}
+
+[data-theme="dark"] .form-title,
+[data-theme="dark"] .form-field label {
+    color: #E8EDF7;
+}
+
+[data-theme="dark"] .form-subtitle {
+    color: #93A0B8;
+}
+
+[data-theme="dark"] .form-field input {
+    background: #121A2E;
+    border-color: #26324A;
+    color: #E8EDF7;
+}
+
+[data-theme="dark"] .form-field input::placeholder {
+    color: #4B5A75;
+}
+
+[data-theme="dark"] .input-icon,
+[data-theme="dark"] .password-toggle-btn {
+    color: #6B7A94;
+}
+
+[data-theme="dark"] .password-toggle-btn:hover {
+    background: #1A2338;
+    color: #C3CDDF;
+}
+
+[data-theme="dark"] .password-toggle-btn.active {
+    color: #60A5FA;
+}
+
+[data-theme="dark"] .divider::before {
+    background: #26324A;
+}
+
+[data-theme="dark"] .divider-text {
+    background: #0B1220;
+    color: #6B7A94;
+}
+
+[data-theme="dark"] .admin-link {
+    background: #121A2E;
+    border-color: #26324A;
+    color: #93A0B8;
+}
+
+[data-theme="dark"] .admin-link:hover {
+    background: rgba(29, 78, 216, 0.18);
+    border-color: #2563EB;
+    color: #93C5FD;
+}
+
+[data-theme="dark"] .error-alert {
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.35);
+    color: #fca5a5;
+}

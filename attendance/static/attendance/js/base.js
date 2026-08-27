@@ -1,6 +1,26 @@
 /* Base JavaScript - Global functionality across all pages */
 
 // ============================================
+// Dark Mode Toggle
+// ============================================
+
+function syncThemeSwitch() {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const el = document.getElementById('themeSwitch');
+    if (el) el.setAttribute('aria-checked', isDark ? 'true' : 'false');
+}
+
+function togglePortalTheme() {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const next = isDark ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('portalTheme', next);
+    syncThemeSwitch();
+}
+
+document.addEventListener('DOMContentLoaded', syncThemeSwitch);
+
+// ============================================
 // Sidebar Collapse Toggle
 // ============================================
 

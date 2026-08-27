@@ -228,6 +228,14 @@
     color: var(--text-secondary);
 }
 .history-empty p { margin: .2rem 0; }
+
+/* Dark mode */
+[data-theme="dark"] .history-dot { border-color: var(--card-bg); }
+[data-theme="dark"] .history-line { background: var(--border-color); }
+[data-theme="dark"] .history-card { background: var(--bg-light); border-color: var(--border-color); }
+[data-theme="dark"] .history-badge-employment_status { color: #6ee7b7; }
+[data-theme="dark"] .history-badge-salary { color: #67e8f9; }
+[data-theme="dark"] .history-chip { border-color: var(--border-color); background: var(--bg-light); color: var(--text-muted); }
 </style>
 
 <script>

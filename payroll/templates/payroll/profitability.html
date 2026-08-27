@@ -96,6 +96,23 @@
 .empty-note { padding: 1.5rem; text-align: center; color: var(--text-secondary); font-size: .85rem; }
 .note-line  { font-size: .72rem; color: var(--text-secondary); margin-top: .8rem; }
 </style>
+<style>
+/* Dark-mode overrides — hand-tuned to the shared app palette (see base.css
+   html[data-theme="dark"]) rather than a raw per-page HSL transform, so this
+   page's grays/accents match every other admin page exactly. */
+[data-theme="dark"] .fx-banner { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.35); color: #fde68a; }
+[data-theme="dark"] .sum-card .v.pos { color: #6ee7b7; }
+[data-theme="dark"] .sum-card .v.neg { color: #fca5a5; }
+[data-theme="dark"] .kind-tag { background: var(--bg-light); color: var(--text-muted); }
+[data-theme="dark"] .kind-tag.remote { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+[data-theme="dark"] .contrib-pos { color: #6ee7b7; }
+[data-theme="dark"] .contrib-neg { color: #fca5a5; }
+[data-theme="dark"] .roi-badge.pos  { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+[data-theme="dark"] .roi-badge.neg  { background: rgba(239, 68, 68, 0.16);  color: #fca5a5; }
+[data-theme="dark"] .roi-badge.none { background: var(--bg-light); color: var(--text-muted); }
+[data-theme="dark"] .fx-tag { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+[data-theme="dark"] .fx-row td { opacity: .55; }
+</style>
 {% endblock %}
 
 {% block content %}

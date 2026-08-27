@@ -351,7 +351,7 @@ def _build_remote_portal_data(employee, selected_year, selected_month, cal_data,
                 'record': record, 'status': status,
                 'is_sunday': False, 'is_holiday': False,
                 'talk_minutes': talk_minutes,
-                'answered_calls': record.answered_calls
+                'answered_calls': record.answered_calls,
             }
         elif day < current_day:
             calendar_data[day] = {
@@ -384,6 +384,11 @@ def employee_portal(request):
     today = datetime.date.today()
     current_day = today.day if selected_year == today.year and selected_month == today.month else 32
 
+    day_names = {
+        d: datetime.date(selected_year, selected_month, d).strftime('%a')
+        for d in range(1, cal_data['days_in_month'] + 1)
+    }
+
     if employee_type == 'inhouse':
         try:
             employee = Employee.objects.get(id=employee_id)
@@ -396,6 +401,7 @@ def employee_portal(request):
         context = {
             'employee': employee,
             'employee_type': 'In-House',
+            'display_id': employee.tcr_id or employee.person_id,
             'calendar_data': calendar_data,
             'summary': summary,
         }
@@ -413,6 +419,7 @@ def employee_portal(request):
         context = {
             'employee': employee,
             'employee_type': 'Remote',
+            'display_id': employee.tcr_id or employee.extension_id,
             'calendar_data': calendar_data,
             'summary': summary,
         }
@@ -429,6 +436,7 @@ def employee_portal(request):
         'days_in_month': cal_data['days_in_month'],
         'current_day': current_day,
         'holiday_days': holiday_days,
+        'day_names': day_names,
     })
 
     return render(request, 'attendance/employee_portal.html', context)

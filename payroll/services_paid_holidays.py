@@ -73,16 +73,20 @@ def is_confirmed(year, month):
 
 
 def pay_period(year, month):
-    """The default 21st-20th window a declaration for this month lives in.
+    """The company-default window a declaration for this month lives in.
 
     Every declared date must fall inside it. Nothing else defines "this
     month" for payroll purposes, so nothing else may define it here.
-    """
-    from .services_payroll_engine import get_pay_period
 
-    class _Default:
-        salary_cycle_start_day = 21
-    return get_pay_period(_Default(), year, month)
+    Company default only — a declaration covers everyone, so one person's
+    cycle override must not move it. It used to pass a stub employee with a
+    hard-coded 21st cycle, which crashed the resolver (the stub has no `pk`)
+    and would have ignored a changed company default anyway.
+    """
+    from attendance.services_salary_cycle import get_default_pay_period
+    from .services_payroll_engine import PayPeriod
+
+    return PayPeriod(*get_default_pay_period(year, month))
 
 
 def out_of_period(year, month, dates):

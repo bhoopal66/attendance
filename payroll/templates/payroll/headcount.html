@@ -1,7 +1,7 @@
 {% extends 'attendance/base.html' %}
 {% load static humanize %}
 
-{% block title %}Headcount by Month — Payroll{% endblock %}
+{% block title %}Headcount by Month · Taamul{% endblock %}
 {% block page_title %}Headcount{% endblock %}
 
 {% block extra_css %}
@@ -59,6 +59,33 @@
         .hc-header { flex-direction:column; align-items:flex-start; }
         .names { display:none; }
     }
+</style>
+<style>
+/* Dark-mode overrides — hand-tuned to the shared app palette (see base.css
+   html[data-theme="dark"]) rather than a raw per-page HSL transform, so this
+   page's grays/accents match every other admin page exactly. */
+[data-theme="dark"] .hc-title { color: var(--text-color); }
+[data-theme="dark"] .btn-back, [data-theme="dark"] .btn-csv { background: var(--bg-light); color: var(--text-secondary); border-color: var(--border-color); }
+[data-theme="dark"] .btn-back:hover, [data-theme="dark"] .btn-csv:hover { background: var(--border-color); }
+[data-theme="dark"] .hc-stat { background: var(--bg-light); color: var(--text-secondary); border-color: var(--border-color); }
+[data-theme="dark"] .hc-stat strong { color: var(--text-color); }
+[data-theme="dark"] .hc-stat.bad strong  { color: #fca5a5; }
+[data-theme="dark"] .hc-stat.warn strong { color: #fde68a; }
+[data-theme="dark"] .banner-info { background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.35); color: #93c5fd; }
+[data-theme="dark"] .banner-bad  { background: rgba(239, 68, 68, 0.14);  border-color: rgba(239, 68, 68, 0.35);  color: #fca5a5; }
+[data-theme="dark"] .banner-warn { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.35); color: #fde68a; }
+[data-theme="dark"] .hc-card { background: var(--card-bg); }
+[data-theme="dark"] .hc-table th { color: var(--text-muted); background: var(--bg-light); border-bottom-color: var(--border-color); }
+[data-theme="dark"] .hc-table td { color: var(--text-secondary); border-bottom-color: var(--border-color); }
+[data-theme="dark"] .hc-table tbody tr:hover { background: var(--hover-color); }
+[data-theme="dark"] .hc-month { color: var(--text-color); }
+[data-theme="dark"] .hc-period { color: var(--text-light); }
+[data-theme="dark"] .delta-0   { color: var(--text-light); }
+[data-theme="dark"] .delta-pos { color: #fca5a5; }
+[data-theme="dark"] .delta-neg { color: #fde68a; }
+[data-theme="dark"] .names { color: var(--text-muted); }
+[data-theme="dark"] .pill-red  { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
+[data-theme="dark"] .pill-grey { background: var(--bg-light); color: var(--text-muted); border-color: var(--border-color); }
 </style>
 {% endblock %}
 
@@ -155,7 +182,7 @@
                     </td>
                 </tr>
             {% empty %}
-                <tr><td colspan="10" style="padding:40px;text-align:center;color:#94a3b8;">No months in range.</td></tr>
+                <tr><td colspan="10" style="padding:40px;text-align:center;color:var(--text-muted);">No months in range.</td></tr>
             {% endfor %}
             </tbody>
         </table>

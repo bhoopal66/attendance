@@ -1,7 +1,7 @@
 {% extends 'attendance/base.html' %}
 {% load static humanize %}
 
-{% block title %}Payslip History — Taamul{% endblock %}
+{% block title %}Payslip History · Taamul{% endblock %}
 {% block page_title %}Payslip History{% endblock %}
 
 {% block extra_css %}
@@ -240,6 +240,26 @@
         .ph-subtitle { font-size: 0.8rem; }
         .ph-pagination a, .ph-pagination span { padding: 6px 10px; font-size: 0.78rem; }
     }
+</style>
+<style>
+/* Dark-mode overrides — hand-tuned to the shared app palette (see base.css
+   html[data-theme="dark"]) rather than a raw per-page HSL transform, so this
+   page's grays/accents match every other admin page exactly. */
+[data-theme="dark"] .btn-back { background: var(--bg-light); color: var(--text-secondary); border-color: var(--border-color); }
+[data-theme="dark"] .btn-back:hover { background: var(--border-color); }
+[data-theme="dark"] .ph-filters input[type="text"], [data-theme="dark"] .ph-filters select { background: var(--bg-light); border-color: var(--border-color); color: var(--text-color); }
+[data-theme="dark"] table.ph-table th { background: var(--bg-light); color: var(--text-muted); }
+[data-theme="dark"] table.ph-table td { border-bottom-color: var(--border-color); }
+[data-theme="dark"] table.ph-table tr:hover td { background: var(--hover-color); }
+[data-theme="dark"] table.ph-table th:first-child { background: var(--bg-light); }
+[data-theme="dark"] table.ph-table tr:hover td:first-child { background: var(--hover-color); }
+[data-theme="dark"] table.ph-table th:last-child { background: var(--bg-light); }
+[data-theme="dark"] table.ph-table tr:hover td:last-child { background: var(--hover-color); }
+[data-theme="dark"] table.ph-table td:last-child { box-shadow: -6px 0 6px -6px rgba(0,0,0,0.4); }
+[data-theme="dark"] .badge-inhouse { background: rgba(59, 130, 246, 0.16); color: #93c5fd; }
+[data-theme="dark"] .badge-remote  { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+[data-theme="dark"] .ph-pagination a:hover { background: var(--hover-color); }
+[data-theme="dark"] .ph-pagination .current { border-color: #1D4ED8; }
 </style>
 {% endblock %}
 

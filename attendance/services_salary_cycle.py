@@ -46,6 +46,10 @@ from django.db.models import Q
 
 logger = logging.getLogger('attendance')
 
+# The cycle day in force before any dated row exists anywhere — the same
+# default `BaseEmployee.salary_cycle_start_day` carries.
+DEFAULT_CYCLE_START_DAY = 21
+
 
 def _validate_cycle_day(cycle_start_day):
     try:
@@ -125,20 +129,54 @@ def current_group_cycle(group_key, as_of=None):
             .first())
 
 
-def _apply_tier(lower_points, higher_points):
-    """Layer a higher-priority tier's points on top of a lower tier's.
+#: Tie-break ranking when two tiers carry the SAME effective date. Only used
+#: for exact-date collisions — it does not make a tier outrank a later-dated
+#: entry from a broader tier (see `_merge_points`).
+TIER_COMPANY = 0
+TIER_GROUP = 1
+TIER_EMPLOYEE = 2
 
-    If `higher_points` is non-empty, `lower_points` is truncated to only
-    what falls strictly before the higher tier's earliest date, then the
-    higher tier's points are appended — i.e. once the higher tier starts,
-    it governs exclusively from there on, the lower tier is never
-    consulted again even if it changes again later. Both tiers are lists of
-    (effective_date, cycle_start_day) sorted ascending.
+
+def _merge_points(company_points, group_points, override_points):
+    """Merge all three tiers into one chronological timeline.
+
+    THE RULE: the entry with the latest `effective_date` on or before a
+    given day governs that day, whichever tier it came from. A cycle entry
+    is a dated statement of "from this date, the cycle is X" — so a company
+    or group entry dated after someone's personal entry supersedes it, in
+    exactly the way a later personal entry supersedes an earlier group one.
+
+    This deliberately replaces an earlier "tier masking" rule, under which
+    a personal override, once it existed, permanently stopped the group and
+    company tiers from ever being consulted for that employee again — even
+    by an entry dated years later. That made a backdated group change
+    silently no-op for anyone who had ever been touched individually, which
+    is both surprising and impossible to see from the UI: HR sets a group
+    cycle "from June", and it applies to some people and not others with
+    nothing on screen explaining why.
+
+    Same-date collisions are the one place tier still matters: an entry
+    dated the same day at a more specific tier wins (employee > group >
+    company), since that is the more deliberate statement about that
+    person.
+
+    All three arguments are lists of (effective_date, cycle_start_day).
+    Returns a list of (effective_date, cycle_start_day) sorted ascending,
+    with at most one entry per date.
     """
-    if not higher_points:
-        return lower_points
-    cutoff = higher_points[0][0]
-    return [p for p in lower_points if p[0] < cutoff] + higher_points
+    ranked = (
+        [(d, day, TIER_COMPANY) for d, day in company_points]
+        + [(d, day, TIER_GROUP) for d, day in group_points]
+        + [(d, day, TIER_EMPLOYEE) for d, day in override_points]
+    )
+    # Sort by date, then by tier — so for any one date the most specific
+    # tier lands last and wins the de-duplication below.
+    ranked.sort(key=lambda p: (p[0], p[2]))
+
+    by_date = {}
+    for eff_date, day, _tier in ranked:
+        by_date[eff_date] = day
+    return [(d, by_date[d]) for d in sorted(by_date)]
 
 
 def _merged_timeline(employee, history_rows=None, default_rows=None, group_rows=None):
@@ -147,13 +185,15 @@ def _merged_timeline(employee, history_rows=None, default_rows=None, group_rows=
     A list of (effective_date_or_None, cycle_start_day). The first entry
     always has effective_date=None ("always", the legacy field fallback).
 
-    Three tiers, each masking the one below it from its own earliest entry
-    onward (see `_apply_tier`): company default < this employee's payroll
-    group (`SalaryCycleGroupDefault`, via
-    `payroll.services_payroll_engine.classify_employee_section`) < this
-    employee's own override (`SalaryCycleHistory`). A group or an override
-    means "this population/person is on their own schedule now", not
-    "temporarily deviate then rejoin the broader tier".
+    Three sources of dated entries — the company default
+    (`SalaryCycleDefault`), this employee's payroll group
+    (`SalaryCycleGroupDefault`, via
+    `payroll.services_payroll_engine.classify_employee_section`) and this
+    employee's own override (`SalaryCycleHistory`) — merged into a single
+    chronological timeline by `_merge_points()`: the latest entry effective
+    on or before a given day governs that day, regardless of which source
+    it came from. Tier is only a tie-break between entries sharing one
+    exact date.
 
     `history_rows`/`default_rows`/`group_rows` let bulk callers pass
     pre-fetched lists instead of hitting the DB per employee. Pass
@@ -187,8 +227,7 @@ def _merged_timeline(employee, history_rows=None, default_rows=None, group_rows=
     group_points = [(g.effective_date, g.cycle_start_day) for g in group_rows]
     override_points = [(h.effective_date, h.cycle_start_day) for h in history_rows]
 
-    points = _apply_tier(company_points, group_points)
-    points = _apply_tier(points, override_points)
+    points = _merge_points(company_points, group_points, override_points)
 
     return [genesis] + points
 
@@ -244,19 +283,13 @@ def _natural_period_end(timeline, year, month):
     return natural_end, cycle_start_day
 
 
-def get_employee_pay_period(employee, year, month, timeline=None):
-    """The exact pay period for this employee for calendar month (year, month).
+def _period_from_timeline(timeline, year, month):
+    """Turn a governing timeline into (start, end, days, holidays) for one month.
 
-    Guarantees continuity across a cycle change: this period always starts
-    the day immediately after the previous calendar month's period ended,
-    and ends either at the natural shape's end or right before the next
-    scheduled change — so a day is never double-counted and never skipped,
-    regardless of what day of the month a change happens to land on.
+    Shared by the per-employee and company-default resolvers so both derive
+    a period the same way — the continuity rule below must not exist twice.
     """
     from payroll.views import _count_holidays_in_period
-
-    if timeline is None:
-        timeline = _merged_timeline(employee)
 
     period_end, _cycle_start_day = _natural_period_end(timeline, year, month)
 
@@ -267,6 +300,39 @@ def get_employee_pay_period(employee, year, month, timeline=None):
     days_in_period = (period_end - period_start).days + 1
     total_holidays = _count_holidays_in_period(period_start, period_end)
     return period_start, period_end, days_in_period, total_holidays
+
+
+def get_employee_pay_period(employee, year, month, timeline=None):
+    """The exact pay period for this employee for calendar month (year, month).
+
+    Guarantees continuity across a cycle change: this period always starts
+    the day immediately after the previous calendar month's period ended,
+    and ends either at the natural shape's end or right before the next
+    scheduled change — so a day is never double-counted and never skipped,
+    regardless of what day of the month a change happens to land on.
+    """
+    if timeline is None:
+        timeline = _merged_timeline(employee)
+    return _period_from_timeline(timeline, year, month)
+
+
+def get_default_pay_period(year, month):
+    """The company-wide pay period for a calendar month — no employee involved.
+
+    For callers that need "the month" itself rather than one person's month
+    (declaring paid holidays, for example): resolved from `SalaryCycleDefault`
+    alone, ignoring group defaults and per-employee overrides. Callers used to
+    fake this by passing a stub object with a hard-coded
+    `salary_cycle_start_day`, which both crashed on the real resolver and
+    ignored a company default that had since moved.
+    """
+    from attendance.models import SalaryCycleDefault
+
+    rows = SalaryCycleDefault.objects.order_by('effective_date')
+    timeline = [(None, DEFAULT_CYCLE_START_DAY)] + [
+        (d.effective_date, d.cycle_start_day) for d in rows
+    ]
+    return _period_from_timeline(timeline, year, month)
 
 
 def get_employee_pay_periods_bulk(employees, year, month):

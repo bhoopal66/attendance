@@ -18,7 +18,7 @@ semantics a generic `changes` dump would degrade.
         </span>
     </div>
     <div class="section-body">
-        <p style="font-size:.78rem; color:#64748b; margin:0 0 12px;">
+        <p style="font-size:.78rem; color:var(--text-muted); margin:0 0 12px;">
             Job title, department, manager and salary changes are tracked in Employment History above.
             This is every recorded system change including salary revisions, cost setup, recoverables,
             documents, visa, warnings, assets and deductions.
@@ -68,4 +68,6 @@ semantics a generic `changes` dump would degrade.
 .audit-pager { display:flex; align-items:center; gap:14px; margin-top:12px; font-size:.8rem; color:#475569; }
 .audit-pager a { color:var(--primary-color,#EA580C); text-decoration:none; font-weight:600; }
 .audit-pager a:hover { text-decoration:underline; }
+
+[data-theme="dark"] .audit-pager { color: var(--text-muted); }
 </style>

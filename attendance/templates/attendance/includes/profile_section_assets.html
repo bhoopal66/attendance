@@ -113,6 +113,10 @@
 .asset-inline-form { display:flex; flex-wrap:wrap; gap:.75rem; align-items:end; padding:.6rem 0; }
 .asset-inline-form label { display:flex; flex-direction:column; font-size:.74rem; font-weight:600; color:#64748b; gap:.25rem; }
 .asset-inline-form input, .asset-inline-form select { padding:.4rem .6rem; border:1px solid #e2e8f0; border-radius:6px; font-size:.82rem; }
+
+[data-theme="dark"] .asset-inline-form label { color: var(--text-muted); }
+[data-theme="dark"] .asset-inline-form input,
+[data-theme="dark"] .asset-inline-form select { border-color: var(--border-color); }
 </style>
 
 <script>

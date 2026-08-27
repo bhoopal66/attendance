@@ -1,7 +1,7 @@
 {% extends 'attendance/base.html' %}
 {% load static %}
 
-{% block title %}Annual Leave - Taamul{% endblock %}
+{% block title %}Annual Leave · Taamul{% endblock %}
 {% block page_title %}Annual Leave{% endblock %}
 
 {% block extra_css %}
@@ -61,7 +61,7 @@
     .filters-bar label { font-size: 0.82rem; color: var(--text-secondary); font-weight: 500; }
     .filters-bar select {
         padding: 6px 10px; border: 1px solid var(--border-color);
-        border-radius: 6px; font-size: 0.84rem; background: var(--bg-primary);
+        border-radius: 6px; font-size: 0.84rem; background: var(--card-bg);
         color: var(--text-primary); cursor: pointer;
     }
     .btn-filter {
@@ -141,7 +141,7 @@
     .form-group label { display: block; font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 5px; }
     .form-group input, .form-group select, .form-group textarea {
         width: 100%; padding: 8px 10px; border: 1px solid var(--border-color);
-        border-radius: 7px; font-size: 0.88rem; background: var(--bg-primary);
+        border-radius: 7px; font-size: 0.88rem; background: var(--card-bg);
         color: var(--text-primary); box-sizing: border-box;
     }
     .form-group textarea { resize: vertical; min-height: 68px; }
@@ -154,7 +154,7 @@
     .pay-toggle-group label {
         flex: 1; text-align: center; padding: 8px 12px;
         font-size: 0.84rem; font-weight: 600; cursor: pointer;
-        color: var(--text-secondary); background: var(--bg-primary);
+        color: var(--text-secondary); background: var(--card-bg);
         margin: 0; border: none; transition: background 0.15s, color 0.15s;
     }
     .pay-toggle-group input[value=paid]:checked + label { background: #ECFDF5; color: #059669; }
@@ -166,7 +166,7 @@
 
     .btn-cancel-modal {
         padding: 8px 18px; border-radius: 8px;
-        background: var(--bg-secondary, #F3F4F6); color: var(--text-primary);
+        background: var(--bg-light); color: var(--text-primary);
         border: 1px solid var(--border-color); font-size: 0.86rem; font-weight: 600; cursor: pointer;
     }
     .btn-submit-modal {
@@ -182,6 +182,31 @@
         padding: 8px 12px; font-size: 0.83rem; margin-bottom: 14px; display: none;
     }
 
+</style>
+<style>
+/* Dark-mode overrides — hand-tuned translucent accent tints over the
+   shared navy card/bg tones from base.css, replacing an earlier
+   algorithmic HSL pass whose flat, fully-opaque dark hues (e.g. #11233b)
+   didn't match that undertone. */
+[data-theme="dark"] .stat-icon.total  { background: rgba(59, 130, 246, 0.16); color: #93c5fd; }
+[data-theme="dark"] .stat-icon.paid   { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+[data-theme="dark"] .stat-icon.unpaid { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+[data-theme="dark"] .al-table thead th { background: #121A2E; }
+[data-theme="dark"] .al-table tbody tr:hover { background: #1A2338; }
+/* inhouse/remote share one pastel background in light mode too — keep
+   that, only the accent text differs */
+[data-theme="dark"] .emp-type-badge.inhouse,
+[data-theme="dark"] .emp-type-badge.remote { background: rgba(59, 130, 246, 0.16); }
+[data-theme="dark"] .emp-type-badge.inhouse { color: #93c5fd; }
+[data-theme="dark"] .emp-type-badge.remote  { color: #67e8f9; }
+[data-theme="dark"] .badge-paid   { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+[data-theme="dark"] .badge-unpaid { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+[data-theme="dark"] .pct-pill { background: #1A2338; color: #C3CDDF; }
+[data-theme="dark"] .btn-delete { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+[data-theme="dark"] .btn-delete:hover { background: rgba(239, 68, 68, 0.24); }
+[data-theme="dark"] .pay-toggle-group input[value=paid]:checked + label   { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+[data-theme="dark"] .pay-toggle-group input[value=unpaid]:checked + label { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+[data-theme="dark"] .modal-error { color: #fca5a5; background: rgba(239, 68, 68, 0.14); }
 </style>
 {% endblock %}
 

@@ -1,7 +1,7 @@
 {% extends 'attendance/base.html' %}
 {% load static %}
 
-{% block title %}Special Shift Periods - Taamul{% endblock %}
+{% block title %}Special Shift Periods · Taamul{% endblock %}
 {% block page_title %}Special Shift Periods{% endblock %}
 
 {% block extra_css %}
@@ -76,6 +76,28 @@
 
 .error-msg { background: #fee2e2; color: #dc2626; border-radius: 7px; padding: 0.6rem 0.8rem; font-size: 0.82rem; display: none; }
 .error-msg.show { display: block; }
+</style>
+<style>
+/* Dark-mode overrides — hand-tuned translucent accent tints over the
+   shared navy card/bg tones from base.css, replacing an earlier
+   algorithmic HSL pass whose flat, fully-opaque dark hues (e.g. #11243b)
+   didn't match that undertone, and adding a few borders/glows the
+   algorithmic pass missed entirely. */
+[data-theme="dark"] .btn-danger { color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
+[data-theme="dark"] .btn-danger:hover { background: rgba(239, 68, 68, 0.16); }
+[data-theme="dark"] .info-banner { background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.35); color: #93c5fd; }
+[data-theme="dark"] .period-card.active { border-color: #a78bfa; box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.25); }
+[data-theme="dark"] .period-status-dot.active { box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.25); }
+[data-theme="dark"] .period-status-dot.past { background: #4B5A75; }
+[data-theme="dark"] .period-badge.active   { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; }
+[data-theme="dark"] .period-badge.upcoming { background: rgba(59, 130, 246, 0.16); color: #93c5fd; }
+[data-theme="dark"] .period-badge.past     { background: #1A2338; color: #93A0B8; }
+[data-theme="dark"] .shift-chip { background: #1A2338; }
+[data-theme="dark"] .shift-chip.special     { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; }
+[data-theme="dark"] .shift-chip.remote-chip { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+[data-theme="dark"] .form-group input:focus,
+[data-theme="dark"] .form-group textarea:focus { box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.25); }
+[data-theme="dark"] .error-msg { background: rgba(239, 68, 68, 0.14); color: #fca5a5; }
 </style>
 {% endblock %}
 

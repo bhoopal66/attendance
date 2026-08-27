@@ -981,15 +981,19 @@ class SalaryCycleDefault(models.Model):
 class SalaryCycleGroupDefault(models.Model):
     """Pay cycle for one payroll group, effective-dated by an exact date.
 
-    Sits between `SalaryCycleHistory` (one employee's own override) and
-    `SalaryCycleDefault` (everyone) in the resolution order — see
-    `attendance.services_salary_cycle._merged_timeline`. A group with its
-    own entries governs every employee classified into it (by
-    `payroll.services_payroll_engine.classify_employee_section` — department
-    / `is_fixed_salary` / `tcr_id` dedup, computed live, not stored) from
-    its earliest entry onward, overriding the company default for them
-    specifically, unless that particular employee also has their own
-    `SalaryCycleHistory` row (which wins over the group in turn).
+    One of three sources of dated cycle entries, alongside
+    `SalaryCycleHistory` (one employee's own override) and
+    `SalaryCycleDefault` (everyone). They are merged chronologically — see
+    `attendance.services_salary_cycle._merge_points` — so the entry with
+    the latest `effective_date` on or before a given day governs it,
+    whichever source it came from. A group entry therefore supersedes an
+    employee's own earlier override, and is in turn superseded by a later
+    one. Tier only breaks ties between entries sharing an exact date
+    (employee > group > company).
+
+    A group's entries apply to every employee classified into it by
+    `payroll.services_payroll_engine.classify_employee_section` (department
+    / `is_fixed_salary` / `tcr_id` dedup, computed live, not stored).
 
     `group` values must match `payroll.services_payroll_engine.SECTION_*`
     keys — `sales_perf_method2` is deliberately excluded: it's the same

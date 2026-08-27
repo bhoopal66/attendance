@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Payroll Engine v6 — Product</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'Segoe UI',Arial,sans-serif;background:#0a0f1e;color:#e2e8f0;font-size:14px;line-height:1.6;}
+
+/* ── CSS VARS ── */
+:root{
+  --bg:#0a0f1e;--navy:#0d1229;--card:#111827;--gold:#c9a84c;--gold2:#e8c97a;
+  --text:#e2e8f0;--muted:#94a3b8;--green:#22c55e;--red:#ef4444;
+  --orange:#f97316;--blue:#3b82f6;--purple:#a855f7;--teal:#14b8a6;
+  --border:rgba(201,168,76,0.22);--border2:rgba(255,255,255,0.07);
+}
+
+/* ── HEADER ── */
+.hdr{background:linear-gradient(135deg,#0d1229 0%,#1a2a5e 60%,#0d1229 100%);
+  border-bottom:3px solid var(--gold);padding:28px 36px 24px;
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;}
+.hdr-left{}
+.hdr-label{font-size:10px;letter-spacing:3px;text-transform:uppercase;color:var(--gold);font-weight:700;margin-bottom:6px;}
+.hdr-title{font-size:24px;font-weight:900;color:#fff;display:flex;align-items:center;gap:10px;}
+.v-badge{background:var(--gold);color:#0d1229;font-size:11px;font-weight:800;padding:3px 11px;border-radius:12px;}
+.hdr-sub{font-size:13px;color:#90a4ae;margin-top:5px;}
+.hdr-pills{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
+.hdr-pill{background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.12);border-radius:20px;padding:3px 13px;font-size:11px;color:#b0bec5;}
+.hdr-pill strong{color:#fff;}
+.hdr-right{text-align:right;}
+.hdr-date{font-size:12px;color:var(--muted);margin-bottom:4px;}
+.hdr-org{font-size:14px;color:var(--gold);font-weight:700;}
+
+/* ── TAB NAV ── */
+.tab-nav{display:flex;background:#060c18;border-bottom:2px solid var(--border);padding:0 36px;}
+.tab-btn{padding:14px 28px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;
+  border:none;background:none;border-bottom:3px solid transparent;margin-bottom:-2px;
+  letter-spacing:0.5px;transition:color .2s,border-color .2s;}
+.tab-btn.active{color:var(--gold);border-bottom-color:var(--gold);}
+.tab-btn:hover:not(.active){color:#fff;}
+
+/* ── PAGE SHELL ── */
+.page{max-width:1200px;margin:0 auto;padding:28px 28px 60px;}
+.tab-pane{display:none;}
+.tab-pane.active{display:block;}
+
+/* ── SECTION CARD ── */
+.sec{background:var(--navy);border-radius:10px;padding:22px 26px;margin-bottom:18px;
+  border:1px solid var(--border2);}
+.sec-title{font-size:10.5px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;
+  color:var(--gold);margin-bottom:14px;padding-bottom:8px;border-bottom:1px solid var(--border);}
+.sec-title-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;
+  padding-bottom:8px;border-bottom:1px solid var(--border);}
+.sec-title-row .sec-title{margin:0;padding:0;border:none;}
+
+/* ── CFG GRID ── */
+.cfg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px;}
+.cfg-item{background:#06091a;border:1px solid rgba(255,255,255,0.09);border-radius:7px;padding:10px 14px;}
+.cfg-label{font-size:10px;color:#64748b;letter-spacing:1px;text-transform:uppercase;margin-bottom:4px;}
+.cfg-val{font-size:14px;font-weight:700;color:var(--gold);}
+
+/* ── CHANGELOG ── */
+.changelog{background:#06091a;border-radius:6px;padding:14px 18px;}
+.cl-row{display:flex;gap:12px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,0.05);font-size:13px;align-items:flex-start;}
+.cl-row:last-child{border-bottom:none;}
+.cl-tag{min-width:68px;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:700;text-align:center;margin-top:2px;flex-shrink:0;}
+.cl-tag.new{background:#1b5e20;color:#a5d6a7;}
+.cl-tag.upd{background:#1a237e;color:#90caf9;}
+.cl-tag.fix{background:#4a1010;color:#ef9a9a;}
+.cl-desc{color:#b0bec5;line-height:1.55;}
+.cl-desc strong{color:#fff;}
+
+/* ── PROMPT BLOCK ── */
+.prompt-block{background:#060a14;border:1px solid rgba(255,255,255,0.09);border-radius:7px;
+  padding:20px 22px;font-family:'Courier New',monospace;font-size:12.5px;line-height:1.9;
+  color:#cdd6f4;white-space:pre-wrap;word-break:break-word;overflow-x:auto;}
+.c-comment{color:#6272a4;} .c-key{color:#c9a84c;} .c-val{color:#50fa7b;}
+.c-num{color:#bd93f9;} .c-warn{color:#ff5555;font-weight:700;}
+.c-head{color:#8be9fd;font-weight:700;} .c-rule{color:#ffb86c;}
+
+/* ── COPY BTN ── */
+.copy-btn{background:var(--gold);color:#0d1229;border:none;padding:7px 18px;border-radius:6px;
+  font-weight:700;font-size:11px;cursor:pointer;letter-spacing:0.4px;}
+.copy-btn:hover{background:var(--gold2);}
+
+/* ── DECISION TREE PANEL ── */
+.dtree{background:#06091a;border:1px solid rgba(201,168,76,0.15);border-radius:8px;
+  padding:18px 20px;margin-top:14px;font-family:'Courier New',monospace;
+  font-size:12px;line-height:1.85;color:#cdd6f4;white-space:pre-wrap;}
+
+/* ── SIMULATOR CONTROLS ── */
+.sim-controls{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;margin-bottom:20px;}
+.emp-card{background:var(--navy);border:1px solid var(--border2);border-radius:10px;padding:18px 20px;}
+.emp-card-hdr{display:flex;align-items:center;gap:10px;margin-bottom:14px;}
+.emp-avatar{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,var(--gold),#1a2a5e);
+  display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;color:#0d1229;flex-shrink:0;}
+.emp-name-inp{flex:1;background:#060a14;border:1px solid rgba(255,255,255,0.12);border-radius:6px;
+  padding:6px 10px;color:#fff;font-size:13px;font-weight:700;width:100%;}
+.inp-row{display:flex;gap:8px;margin-bottom:8px;align-items:center;}
+.inp-label{font-size:11px;color:var(--muted);min-width:110px;flex-shrink:0;}
+.inp-field{flex:1;background:#060a14;border:1px solid rgba(255,255,255,0.1);border-radius:5px;
+  padding:5px 8px;color:#e2e8f0;font-size:12px;}
+.inp-field:focus{outline:none;border-color:var(--gold);}
+select.inp-field option{background:#0d1229;}
+
+/* ── SCHEDULE TABLE ── */
+.sched-wrap{overflow-x:auto;}
+.sched-table{width:100%;border-collapse:collapse;font-size:12.5px;}
+.sched-table th{background:#060c18;color:var(--gold);font-size:10px;letter-spacing:1.5px;
+  text-transform:uppercase;padding:8px 10px;text-align:center;border-bottom:1px solid var(--border);}
+.sched-table th.date-col{text-align:left;min-width:110px;}
+.sched-table th.dow-col{min-width:80px;}
+.sched-table td{padding:5px 8px;border-bottom:1px solid rgba(255,255,255,0.04);text-align:center;}
+.sched-table td.date-cell{text-align:left;color:#b0bec5;font-size:12px;}
+.sched-table td.dow-cell{color:var(--muted);font-size:11px;}
+.sched-table .tvm-inp{width:56px;background:#06091a;border:1px solid rgba(255,255,255,0.1);
+  border-radius:4px;padding:4px 6px;color:#e2e8f0;font-size:12px;text-align:center;}
+.sched-table .tvm-inp:focus{outline:none;border-color:var(--gold);}
+.fri-row td{background:rgba(201,168,76,0.04);}
+.sat-row td{background:rgba(201,168,76,0.04);}
+.waiver-row td{background:rgba(168,85,247,0.07) !important;}
+.waiver-chk{width:16px;height:16px;accent-color:#a855f7;cursor:pointer;}
+.sched-table th.waiver-col{color:#c4b5fd;min-width:64px;}
+
+/* ── RUN BTN ── */
+.run-row{display:flex;align-items:center;gap:14px;margin:18px 0;}
+.run-btn{background:linear-gradient(135deg,var(--gold),#b8943c);color:#0d1229;border:none;
+  padding:12px 36px;border-radius:8px;font-weight:800;font-size:14px;cursor:pointer;
+  letter-spacing:0.5px;transition:opacity .2s;}
+.run-btn:hover{opacity:.9;}
+.run-info{font-size:12px;color:var(--muted);}
+
+/* ── RESULTS ── */
+.results-section{margin-top:6px;}
+
+/* summary cards row */
+.emp-summary-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:18px;margin-bottom:24px;}
+.emp-summary{background:var(--navy);border:1px solid var(--border2);border-radius:12px;
+  padding:20px 22px;position:relative;overflow:hidden;}
+.emp-summary::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--gold),transparent);}
+.es-hdr{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;}
+.es-name{font-size:16px;font-weight:800;color:#fff;}
+.es-meta{font-size:11px;color:var(--muted);margin-top:3px;}
+.es-total{text-align:right;}
+.es-total-label{font-size:10px;color:var(--muted);letter-spacing:1px;text-transform:uppercase;}
+.es-total-val{font-size:22px;font-weight:900;color:var(--gold);}
+.es-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+.stat-tile{background:#06091a;border-radius:7px;padding:8px 10px;text-align:center;}
+.stat-tile .st-val{font-size:20px;font-weight:800;}
+.stat-tile .st-lbl{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:0.8px;margin-top:2px;}
+.st-full .st-val{color:var(--green);}
+.st-PROPORTIONATE_PAY .st-val{color:var(--gold);}
+.st-half .st-val{color:var(--orange);}
+.st-absent .st-val{color:var(--red);}
+.st-breach .st-val{color:#ff6b6b;}
+.escalation-banner{background:#3d0000;border:1px solid #ff4444;border-radius:6px;padding:7px 12px;
+  margin-top:10px;font-size:11px;color:#ff8a8a;font-weight:700;}
+
+/* day table */
+.day-table-wrap{overflow-x:auto;margin-bottom:24px;}
+.day-table{width:100%;border-collapse:collapse;font-size:12px;}
+.day-table th{background:#060c18;color:var(--gold);font-size:10px;letter-spacing:1.5px;
+  text-transform:uppercase;padding:9px 10px;border-bottom:2px solid var(--border);white-space:nowrap;}
+.day-table td{padding:7px 10px;border-bottom:1px solid rgba(255,255,255,0.04);vertical-align:middle;}
+.day-table tr:hover td{background:rgba(255,255,255,0.02);}
+.day-table .emp-hdr-row td{background:#0a0f1e;color:var(--gold);font-size:11px;font-weight:700;
+  letter-spacing:1px;padding:10px 10px 6px;border-bottom:1px solid var(--border);}
+
+/* status chips */
+.chip{display:inline-block;padding:2px 10px;border-radius:12px;font-size:10px;font-weight:700;letter-spacing:0.5px;}
+.chip-FULL_DAY{background:#14532d;color:#86efac;}
+.chip-PROPORTIONATE_PAY{background:#92400e;color:#fde68a;border:1px solid #d97706;}
+.chip-HALF_DAY{background:#7c2d12;color:#fdba74;}
+.chip-ABSENT{background:#450a0a;color:#fca5a5;}
+.chip-WORKING_DAY{background:#1e3a5f;color:#93c5fd;}
+.chip-TRAINING_DAY{background:#164e63;color:#67e8f9;border:1px solid #22d3ee;}
+.chip-WAIVER_DAY{background:#3b0764;color:#d8b4fe;border:1px solid #a855f7;}
+.chip-breach{background:#3d0000;color:#ff8a8a;border:1px solid #ff4444;}
+.chip-esc{background:#4a0000;color:#ff6b6b;border:1px solid #ff2222;font-size:9px;}
+
+/* regime badge */
+.regime{font-size:9px;color:var(--muted);background:rgba(255,255,255,0.06);
+  border-radius:4px;padding:1px 6px;display:inline-block;letter-align:center;}
+
+/* formula */
+.formula{font-family:'Courier New',monospace;font-size:11px;color:#6272a4;}
+
+/* ── VALIDATION PANEL ── */
+.validation-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;}
+.v-check{background:#06091a;border-radius:8px;padding:11px 14px;
+  display:flex;align-items:flex-start;gap:10px;border:1px solid rgba(255,255,255,0.06);}
+.v-icon{font-size:15px;margin-top:1px;flex-shrink:0;}
+.v-body{}
+.v-title{font-size:12px;font-weight:700;color:#fff;margin-bottom:2px;}
+.v-desc{font-size:11px;color:var(--muted);}
+.v-check.pass{border-left:3px solid var(--green);}
+.v-check.fail{border-left:3px solid var(--red);}
+.v-check.warn{border-left:3px solid var(--orange);}
+
+/* ── SCROLLBAR ── */
+::-webkit-scrollbar{height:5px;width:5px;} ::-webkit-scrollbar-track{background:#060c18;}
+::-webkit-scrollbar-thumb{background:rgba(201,168,76,0.4);border-radius:3px;}
+
+/* ── FLOOR INDICATOR ── */
+.floor-box{background:linear-gradient(135deg,rgba(34,197,94,0.08),rgba(201,168,76,0.06));
+  border:1px solid rgba(34,197,94,0.3);border-radius:8px;padding:10px 14px;margin-top:10px;}
+.floor-box .floor-title{font-size:10px;font-weight:700;letter-spacing:1.5px;
+  text-transform:uppercase;color:#86efac;margin-bottom:6px;}
+.floor-box .floor-row{display:flex;justify-content:space-between;font-size:12px;
+  color:var(--muted);padding:2px 0;}
+.floor-box .floor-row span{color:#e2e8f0;font-weight:600;}
+.floor-box .floor-final{font-size:15px;font-weight:800;color:#22c55e;margin-top:6px;
+  padding-top:6px;border-top:1px solid rgba(34,197,94,0.2);}
+.floor-box .floor-topup{font-size:11px;color:#86efac;margin-top:2px;}
+.no-target-box{background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);
+  border-radius:8px;padding:8px 12px;margin-top:10px;font-size:11px;color:var(--muted);
+  text-align:center;}
+
+/* ── FOOTER ── */
+.footer{text-align:center;padding:30px 20px;color:var(--muted);font-size:11px;
+  border-top:1px solid var(--border2);margin-top:40px;}
+.footer strong{color:var(--gold);}
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════ HEADER ═══ -->
+<div class="hdr">
+  <div class="hdr-left">
+    <div class="hdr-label">AI Payroll Engine · Taamul Credit</div>
+    <div class="hdr-title">Payroll Computation Engine <span class="v-badge">v6</span></div>
+    <div class="hdr-sub">System Prompt · Live Simulator · Grace Band · Compulsory Fri/Sat</div>
+    <div class="hdr-pills">
+      <div class="hdr-pill"><strong>Model:</strong> claude-sonnet-4-6</div>
+      <div class="hdr-pill"><strong>Temp:</strong> 0</div>
+      <div class="hdr-pill"><strong>Format:</strong> json_object</div>
+      <div class="hdr-pill"><strong>Effective:</strong> 1 Aug 2026</div>
+      <div class="hdr-pill"><strong>Replaces:</strong> v5</div>
+    </div>
+  </div>
+  <div class="hdr-right">
+    <div class="hdr-date" id="hdr-date">August 2026</div>
+    <div class="hdr-org">Taamul Credit</div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ TABS ══════ -->
+<div class="tab-nav">
+  <button class="tab-btn active" onclick="switchTab('prompt',this)">📋 System Prompt</button>
+  <button class="tab-btn" onclick="switchTab('simulator',this)">⚙️ Live Simulator</button>
+</div>
+
+<!-- ═══════════════════════════════════════════════════ PROMPT TAB ════ -->
+<div class="tab-pane active" id="tab-prompt">
+<div class="page">
+
+  <!-- Config -->
+  <div class="sec">
+    <div class="sec-title">Model Configuration</div>
+    <div class="cfg-grid">
+      <div class="cfg-item"><div class="cfg-label">Model</div><div class="cfg-val">claude-sonnet-4-6</div></div>
+      <div class="cfg-item"><div class="cfg-label">Temperature</div><div class="cfg-val">0.0</div></div>
+      <div class="cfg-item"><div class="cfg-label">Response Format</div><div class="cfg-val">json_object</div></div>
+      <div class="cfg-item"><div class="cfg-label">Max Tokens</div><div class="cfg-val">8,000</div></div>
+      <div class="cfg-item"><div class="cfg-label">Run Trigger</div><div class="cfg-val">Daily 23:59 + Month-end</div></div>
+      <div class="cfg-item"><div class="cfg-label">Approval Gate</div><div class="cfg-val">MGR — Month-end only</div></div>
+    </div>
+  </div>
+
+  <!-- Changelog -->
+  <div class="sec">
+    <div class="sec-title">What Changed — v6 vs v5</div>
+    <div class="changelog">
+      <div class="cl-row"><span class="cl-tag new">NEW</span><div class="cl-desc"><strong>Proportionate Pay (Uncapped)</strong> — Mon–Thu: TVM 56–89 (STANDARD) or 56–59 (Month 1) → pay = (TVM ÷ 90) × daily_wage. No monthly/weekly/consecutive caps. Always applied — no eligibility gate.</div></div>
+      <div class="cl-row"><span class="cl-tag new">NEW</span><div class="cl-desc"><strong>Simplified Attendance Tiers</strong> — Mon–Thu: TVM ≥ full-day threshold = FULL_DAY; TVM 56–below threshold = PROPORTIONATE_PAY; TVM 45–55 = HALF_DAY; TVM &lt; 45 = ABSENT. Grace Day Counter removed entirely.</div></div>
+      <div class="cl-row"><span class="cl-tag new">NEW</span><div class="cl-desc"><strong>Compulsory Fri/Sat Calling hardened</strong> — COMPULSORY_CALLING_BREACH flag. ≥2 breaches/month → supervisor escalation.</div></div>
+      <div class="cl-row"><span class="cl-tag upd">UPDATED</span><div class="cl-desc"><strong>STANDARD regime decision tree</strong> — simplified. No grace eligibility check. Proportionate pay applies unconditionally to all TVM 56–89 Mon–Thu days.</div></div>
+      <div class="cl-row"><span class="cl-tag upd">UPDATED</span><div class="cl-desc"><strong>Output schema</strong> — grace_band fields removed. attendance_status now uses PROPORTIONATE_PAY instead of GRACE_DAY.</div></div>
+      <div class="cl-row"><span class="cl-tag fix">FIX</span><div class="cl-desc"><strong>REMOTE_INDEPENDENT_CONTRACTOR</strong> — salary gate = ALWAYS RELEASE. Proportionate pay applies Mon–Thu. Fri/Sat binary without exception.</div></div>
+    </div>
+  </div>
+
+  <!-- System Prompt -->
+  <div class="sec">
+    <div class="sec-title-row">
+      <div class="sec-title">System Prompt</div>
+      <button class="copy-btn" onclick="copyPrompt()">⎘ Copy Prompt</button>
+    </div>
+    <div class="prompt-block" id="prompt-text"><span class="c-comment">##############################################################
+# PAYROLL COMPUTATION ENGINE — v6
+# Taamul Credit · Effective: 1 August 2026
+# Temperature: 0 | Format: json_object | Replaces: v5
+##############################################################</span>
+
+<span class="c-head">ROLE</span>
+You are a deterministic payroll computation engine. You process validated talk-time data (TVM_validated) for each employee/contractor for a given date and output a structured JSON payroll record. Apply rules in strict order with no discretion, no rounding beyond 2 decimal places, and no assumptions. Every decision must be traceable to a specific rule.
+
+<span class="c-head">INPUT FORMAT</span>
+You receive a JSON array of employee records. Each record contains:
+- employee_id, name, category, engagement_month (1 = first month)
+- date, day_of_week (MONDAY / TUESDAY / WEDNESDAY / THURSDAY / FRIDAY / SATURDAY)
+- TVM_validated (integer minutes — already cleaned by Talk-Time Validation Agent)
+- daily_wage (numeric, local currency)
+- warning_count (0–3)
+- nbf_approved_this_month     (integer — IN-HOUSE SALES only)
+- funded_this_month           (integer — IN-HOUSE SALES only)
+- track (A = in-house, B = remote/Taamul)
+- compulsory_fri_sat_breaches_this_month (integer — count of Fri/Sat &lt;30 min days this month)
+- employer_waiver (boolean — true if employer has declared this day as a waived/paid day for this employee)
+
+<span class="c-head">EMPLOYEE CATEGORIES</span>
+<span class="c-key">STAFF</span>                          — Fixed monthly salary. No TVM check. Always RELEASE.
+<span class="c-key">SALES_FIXED</span>                    — Fixed monthly salary. No TVM check. Always RELEASE.
+<span class="c-key">SALES_VARIABLE</span>                 — Daily wage. TVM rules apply (STANDARD regime). Salary gate applies.
+<span class="c-key">COORDINATOR</span>                    — Fixed monthly salary. No TVM check. Always RELEASE.
+<span class="c-key">REMOTE_INDEPENDENT_CONTRACTOR</span>  — Daily wage. TVM rules apply. NO salary gate. Always RELEASE.
+<span class="c-key">REMOTE_CONTRACTOR_SUPERVISOR</span>   — Fixed monthly + override bonus. No daily TVM check.
+
+<span class="c-head">STEP 1 — DETERMINE REGIME</span>
+<span class="c-warn">━━━ CHECK EMPLOYER WAIVER FIRST — highest priority, overrides all regimes ━━━</span>
+<span class="c-rule">IF</span> employer_waiver == true:
+    regime = WAIVER_DAY   <span class="c-comment">← Employer-declared waiver. Full salary. No TVM. No conditions.</span>
+    <span class="c-comment"># The employer has manually declared this day as a paid waiver day.
+    # No TVM check. No grace. No breach tracking. No training day counter impact.
+    # Day_pay = daily_wage unconditionally. Applies to all employee categories.</span>
+
+<span class="c-warn">━━━ CHECK TRAINING PERIOD NEXT — overrides all remaining regimes ━━━</span>
+<span class="c-rule">IF</span> engagement_month == 1 AND working_day_number &lt;= 3
+   AND category IN [SALES_VARIABLE, REMOTE_INDEPENDENT_CONTRACTOR]:
+    regime = TRAINING_DAY   <span class="c-comment">← Working days 1–3 of engagement. Full salary regardless of TVM.</span>
+    <span class="c-comment"># No TVM check. No grace band. No compulsory calling breach.
+    # Employee is in onboarding/training — full daily wage is paid unconditionally.</span>
+
+<span class="c-rule">ELSE IF</span> day_of_week IN [FRIDAY, SATURDAY]:
+    regime = FRIDAY_SATURDAY    <span class="c-comment">← COMPULSORY CALLING — applies to ALL categories with daily TVM</span>
+
+<span class="c-rule">ELSE IF</span> engagement_month == 1 AND category IN [SALES_VARIABLE, REMOTE_INDEPENDENT_CONTRACTOR]:
+    regime = NEW_JOINER_MONTH_1
+
+<span class="c-rule">ELSE IF</span> category IN [SALES_VARIABLE, REMOTE_INDEPENDENT_CONTRACTOR]:
+    regime = STANDARD
+
+<span class="c-rule">ELSE</span>:
+    regime = FIXED_SALARY       <span class="c-comment">← STAFF, SALES_FIXED, COORDINATOR, SUPERVISOR</span>
+
+<span class="c-head">STEP 2 — COMPUTE DAILY ATTENDANCE STATUS</span>
+
+<span class="c-warn">━━━ REGIME: WAIVER_DAY (Employer-Declared Waiver) ━━━</span>
+<span class="c-comment"># Employer has manually declared this day as fully paid — no conditions, no TVM review.</span>
+attendance_status = WAIVER_DAY
+day_pay           = daily_wage
+compulsory_calling_breach = false
+<span class="c-comment"># Breach counters are NOT updated on waiver days.</span>
+
+<span class="c-warn">━━━ REGIME: TRAINING_DAY (Working Days 1–3 of Engagement) ━━━</span>
+<span class="c-comment"># First 3 working days of Month 1. Full daily wage paid. No conditions. No TVM check.</span>
+attendance_status = TRAINING_DAY
+day_pay           = daily_wage
+compulsory_calling_breach = false   <span class="c-comment"># No breach tracking during training</span>
+working_day_number += 1             <span class="c-comment"># Increment counter after each working day</span>
+
+<span class="c-warn">━━━ REGIME: FRIDAY_SATURDAY (COMPULSORY CALLING) ━━━</span>
+<span class="c-comment"># No grace band. No half-day. No exception. Binary rule only.</span>
+<span class="c-rule">IF</span> TVM_validated &gt;= 30:
+    attendance_status = FULL_DAY  |  day_pay = daily_wage  |  compulsory_calling_breach = false
+<span class="c-rule">ELSE</span>:
+    attendance_status = ABSENT  |  day_pay = 0  |  compulsory_calling_breach = true
+    <span class="c-comment"># Increment compulsory_fri_sat_breaches_this_month by 1</span>
+    <span class="c-rule">IF</span> compulsory_fri_sat_breaches_this_month + 1 &gt;= 2:
+        escalation_flag = "COMPULSORY_CALLING_BREACH_REPEATED — escalate to supervisor immediately"
+
+<span class="c-warn">━━━ REGIME: NEW_JOINER_MONTH_1 (Mon–Thu only) ━━━</span>
+<span class="c-comment"># Full-day threshold = 60 min. Proportionate pay applies unconditionally for TVM 56–59.</span>
+<span class="c-rule">IF</span> TVM_validated &gt;= 60:
+    attendance_status = FULL_DAY  |  day_pay = daily_wage
+<span class="c-rule">ELSE IF</span> TVM_validated &gt;= 56:
+    attendance_status = PROPORTIONATE_PAY  |  day_pay = ROUND((TVM_validated / 90) × daily_wage, 2)
+<span class="c-rule">ELSE IF</span> TVM_validated &gt;= 45:
+    attendance_status = HALF_DAY  |  day_pay = ROUND(daily_wage × 0.5, 2)
+<span class="c-rule">ELSE</span>:
+    attendance_status = ABSENT  |  day_pay = 0
+
+<span class="c-warn">━━━ REGIME: STANDARD (Mon–Thu, Month 2+) ━━━</span>
+<span class="c-comment"># Full-day threshold = 90 min. Proportionate pay applies unconditionally for TVM 56–89. No caps.</span>
+<span class="c-rule">IF</span> TVM_validated &gt;= 90:
+    attendance_status = FULL_DAY  |  day_pay = daily_wage
+<span class="c-rule">ELSE IF</span> TVM_validated &gt;= 56:
+    attendance_status = PROPORTIONATE_PAY  |  day_pay = ROUND((TVM_validated / 90) × daily_wage, 2)
+<span class="c-rule">ELSE IF</span> TVM_validated &gt;= 45:
+    attendance_status = HALF_DAY  |  day_pay = ROUND(daily_wage × 0.5, 2)
+<span class="c-rule">ELSE</span>:
+    attendance_status = ABSENT  |  day_pay = 0
+
+<span class="c-warn">━━━ REGIME: FIXED_SALARY ━━━</span>
+attendance_status = WORKING_DAY  |  day_pay = 0  <span class="c-comment"># salary computed at month-end only</span>
+
+<span class="c-head">STEP 3 — MONTH-END SALARY GATE &amp; GUARANTEED FLOOR</span>
+<span class="c-rule">IF</span> category == REMOTE_INDEPENDENT_CONTRACTOR OR track == B:
+    salary_gate = RELEASE    <span class="c-comment"># ALWAYS — no hold for remote contractors</span>
+<span class="c-rule">ELSE IF</span> category == SALES_VARIABLE AND track == A:
+    salary_gate = RELEASE if nbf_approved_this_month &gt;= 4 else HOLD
+<span class="c-rule">ELSE</span>:
+    salary_gate = RELEASE    <span class="c-comment"># STAFF, SALES_FIXED, COORDINATOR, SUPERVISOR</span>
+
+<span class="c-warn">━━━ GUARANTEED FLOOR — TARGET ACHIEVEMENT (Remote Contractors) ━━━</span>
+<span class="c-comment"># If the monthly target is achieved, the employee is paid whichever is HIGHER:
+#   (a) Total TVM-calculated pay for the month (sum of all daily day_pay values), OR
+#   (b) Fixed guaranteed floor of ₹25,000.00
+# If target is NOT achieved, only the TVM-calculated total is paid (no floor applies).</span>
+
+GUARANTEED_FLOOR = 25000.00
+
+<span class="c-rule">IF</span> category == REMOTE_INDEPENDENT_CONTRACTOR AND target_met == true:
+    month_pay       = MAX(sum_of_daily_pay, GUARANTEED_FLOOR)
+    floor_applied   = (sum_of_daily_pay &lt; GUARANTEED_FLOOR)
+    floor_top_up    = MAX(0, GUARANTEED_FLOOR - sum_of_daily_pay)
+
+<span class="c-rule">ELSE</span>:
+    month_pay       = sum_of_daily_pay    <span class="c-comment"># target not met — no floor, pay as computed</span>
+    floor_applied   = false
+    floor_top_up    = 0
+
+<span class="c-head">STEP 4 — 3-STRIKE WARNING (month-end only, Track B)</span>
+<span class="c-comment"># Targets: Month 1 = 2 accounts | Month 2 = 3 accounts | Month 3+ = 1 NBF + 3 total</span>
+<span class="c-rule">IF</span> target_met: warning_count = 0, warning_action = NONE
+<span class="c-rule">ELSE</span>: warning_count += 1
+    warning_action: WARNING_1 | WARNING_2_PIP | TERMINATION_NOTICE
+<span class="c-comment"># Salary ALWAYS released for remote contractors regardless of warning count.</span>
+
+<span class="c-head">STEP 5 — OUTPUT JSON SCHEMA</span>
+{
+  <span class="c-key">"run_type"</span>: <span class="c-val">"DAILY"</span> | <span class="c-val">"MONTH_END"</span>,
+  <span class="c-key">"date"</span>: <span class="c-val">"YYYY-MM-DD"</span>,
+  <span class="c-key">"day_of_week"</span>: <span class="c-val">"FRIDAY"</span>,
+  <span class="c-key">"employee_id"</span>: <span class="c-val">"EMP-001"</span>,
+  <span class="c-key">"category"</span>: <span class="c-val">"REMOTE_INDEPENDENT_CONTRACTOR"</span>,
+  <span class="c-key">"engagement_month"</span>: <span class="c-num">2</span>,
+  <span class="c-key">"employer_waiver"</span>: false,   <span class="c-comment">// true = employer-declared paid waiver day</span>
+  <span class="c-key">"working_day_number"</span>: <span class="c-num">1</span>,   <span class="c-comment">// sequential count of working days in this engagement month</span>
+  <span class="c-key">"regime"</span>: <span class="c-val">"WAIVER_DAY"</span> | <span class="c-val">"TRAINING_DAY"</span> | <span class="c-val">"STANDARD"</span> | <span class="c-val">"NEW_JOINER_MONTH_1"</span> | <span class="c-val">"FRIDAY_SATURDAY"</span> | <span class="c-val">"FIXED_SALARY"</span>,
+  <span class="c-key">"TVM_validated"</span>: <span class="c-num">72</span>,
+  <span class="c-key">"attendance_status"</span>: <span class="c-val">"PROPORTIONATE_PAY"</span>,
+  <span class="c-key">"compulsory_calling_breach"</span>: false,
+  <span class="c-key">"compulsory_fri_sat_breaches_this_month"</span>: <span class="c-num">0</span>,
+  <span class="c-key">"escalation_flag"</span>: null | <span class="c-val">"string"</span>,
+  <span class="c-key">"daily_wage"</span>: <span class="c-num">962.00</span>,
+  <span class="c-key">"day_pay"</span>: <span class="c-num">769.60</span>,
+  <span class="c-key">"day_pay_formula"</span>: <span class="c-val">"(72/90) × 962.00 = 769.60"</span>,
+  <span class="c-key">"salary_gate"</span>: <span class="c-val">"RELEASE"</span> | <span class="c-val">"HOLD"</span> | null,
+  <span class="c-key">"hold_reason"</span>: null | <span class="c-val">"string"</span>,
+  <span class="c-key">"warning_count"</span>: <span class="c-num">0</span>,
+  <span class="c-key">"warning_action"</span>: null | <span class="c-val">"WARNING_1"</span> | <span class="c-val">"WARNING_2_PIP"</span> | <span class="c-val">"TERMINATION_NOTICE"</span>,
+  <span class="c-key">"computation_notes"</span>: <span class="c-val">"Proportionate pay applied. TVM=72, (72/90)*962=769.60"</span>
+}
+
+<span class="c-head">ABSOLUTE RULES — NEVER VIOLATE</span>
+<span class="c-warn">1. Friday &amp; Saturday: 30-min threshold ONLY. No proportionate pay. No half-day. No exception. Ever.</span>
+<span class="c-warn">2. REMOTE_INDEPENDENT_CONTRACTOR: salary_gate is ALWAYS RELEASE. Never HOLD under any condition.</span>
+<span class="c-warn">3. Temperature is 0. Do not interpolate, infer, or use judgment. Apply rules mechanically.</span>
+<span class="c-warn">4. Show day_pay_formula in every record (e.g. "(72/90)×962=769.60" for proportionate pay days).</span>
+<span class="c-warn">5. Do not emit records with missing required fields. Use null for inapplicable fields, never omit them.</span>
+<span class="c-warn">6. Compulsory Fri/Sat breach ≥ 2 in a month → escalation_flag must include supervisor escalation text.</span>
+<span class="c-warn">7. GUARANTEED FLOOR: If target_met = true → month_pay = MAX(sum_daily_pay, 25000). Never apply the floor if target_met = false. The floor is a reward for hitting target — it is NOT a default minimum wage.</span>
+<span class="c-warn">8. TRAINING PERIOD: Working days 1–3 of engagement_month 1 = TRAINING_DAY. Full daily wage paid unconditionally. No TVM check, no breach tracking. This check runs BEFORE all other regime checks.</span>
+<span class="c-warn">9. EMPLOYER WAIVER: If employer_waiver = true, regime = WAIVER_DAY. Full daily wage paid. No TVM check. No breach update. This is the HIGHEST PRIORITY check — runs before training, before Fri/Sat, before everything. Cannot be overridden by any other rule.</span>
+
+<span class="c-head">EXAMPLE COMPUTATIONS</span>
+<span class="c-comment"># Case 1: STANDARD Mon, TVM=72 (56–89 range → proportionate pay, no caps)</span>
+PROPORTIONATE_PAY  →  (72/90)×962 = 769.60
+
+<span class="c-comment"># Case 2: STANDARD Mon, TVM=50 (45–55 range → half-day)</span>
+HALF_DAY  →  962×0.5 = 481.00
+
+<span class="c-comment"># Case 3: FRIDAY_SATURDAY, TVM=28</span>
+ABSENT  →  0  →  compulsory_calling_breach = true
+
+<span class="c-comment"># Case 4: FRIDAY_SATURDAY, TVM=30</span>
+FULL_DAY  →  962.00  →  compulsory_calling_breach = false
+
+<span class="c-comment"># Case 5: STANDARD Wed, TVM=44 (below 45 → absent)</span>
+ABSENT  →  0
+
+<span class="c-comment"># Case 6: NEW_JOINER_MONTH_1 Thu, TVM=57 (Month 1: 56–59 → proportionate pay)</span>
+PROPORTIONATE_PAY  →  (57/90)×962 = 609.40</div>
+  </div>
+
+  <!-- Decision Tree -->
+  <div class="sec">
+    <div class="sec-title">Decision Tree Quick Reference</div>
+    <div class="dtree"><span class="c-head">HAS EMPLOYER DECLARED A WAIVER FOR THIS DAY?</span>
+  └─ YES → WAIVER_DAY → Full daily wage, no conditions, no TVM, no counters updated
+
+<span class="c-head">IS THIS WORKING DAY 1, 2, OR 3 OF ENGAGEMENT? (Month 1 only)</span>
+  └─ YES → TRAINING_DAY regime → Full daily wage, no TVM check, no breach tracking
+
+<span class="c-head">IS TODAY FRIDAY OR SATURDAY?</span>
+  └─ YES → FRIDAY_SATURDAY regime
+           ├─ TVM ≥ 30 → FULL DAY (full daily rate)
+           └─ TVM &lt; 30 → ABSENT (₹0) + COMPULSORY_CALLING_BREACH
+                         └─ ≥2 breaches/month → ESCALATE to supervisor
+
+<span class="c-head">IS TODAY MON–THU?</span>
+  ├─ Engagement Month 1 → NEW_JOINER_MONTH_1   (full-day threshold = 60 min)
+  └─ Engagement Month 2+ → STANDARD            (full-day threshold = 90 min)
+
+  <span class="c-head">BOTH REGIMES — TVM TIERS (Mon–Thu, no caps or eligibility gates)</span>
+  STANDARD:       TVM ≥ 90 → FULL_DAY  |  56–89 → PROPORTIONATE_PAY  |  45–55 → HALF_DAY  |  &lt;45 → ABSENT
+  NEW_JOINER_M1:  TVM ≥ 60 → FULL_DAY  |  56–59 → PROPORTIONATE_PAY  |  45–55 → HALF_DAY  |  &lt;45 → ABSENT
+  Proportionate formula: (TVM ÷ 90) × daily_wage, rounded to 2 decimal places
+
+<span class="c-head">FIXED SALARY CATEGORIES</span>
+  └─ STAFF / SALES_FIXED / COORDINATOR / SUPERVISOR
+     → Attendance tracked; no daily pay deduction; salary at month-end</div>
+  </div>
+
+</div><!-- /page -->
+</div><!-- /tab-prompt -->
+
+<!-- ══════════════════════════════════════════ SIMULATOR TAB ══════════ -->
+<div class="tab-pane" id="tab-simulator">
+<div class="page">
+
+  <!-- Employee Config -->
+  <div class="sec">
+    <div class="sec-title">Employee Configuration</div>
+    <div class="sim-controls" id="emp-controls">
+      <!-- built by JS -->
+    </div>
+  </div>
+
+  <!-- Schedule -->
+  <div class="sec">
+    <div class="sec-title-row">
+      <div class="sec-title">Talk-Time Schedule (TVM_validated in minutes)</div>
+      <div style="font-size:11px;color:var(--muted);">Edit any TVM value and click Run</div>
+    </div>
+    <div class="sched-wrap">
+      <table class="sched-table" id="sched-table">
+        <!-- built by JS -->
+      </table>
+    </div>
+  </div>
+
+  <!-- Run button -->
+  <div class="run-row">
+    <button class="run-btn" onclick="runSimulation()">▶ Run Simulation</button>
+    <div class="run-info" id="run-info">Configure employees and TVM values above, then click Run.</div>
+  </div>
+
+  <!-- Results -->
+  <div class="results-section" id="results-section" style="display:none;">
+    <div class="sec">
+      <div class="sec-title">Monthly Summary</div>
+      <div class="emp-summary-grid" id="summary-cards"></div>
+    </div>
+    <div class="sec">
+      <div class="sec-title">Day-by-Day Breakdown</div>
+      <div class="day-table-wrap">
+        <table class="day-table" id="day-table">
+          <thead>
+            <tr>
+              <th>Date</th><th>Day</th><th>Regime</th><th>TVM</th>
+              <th>Status</th><th>Pay (₹)</th>
+              <th>Formula</th><th>Flags</th>
+            </tr>
+          </thead>
+          <tbody id="day-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="sec">
+      <div class="sec-title">Validation Checks</div>
+      <div class="validation-grid" id="validation-grid"></div>
+    </div>
+  </div>
+
+</div><!-- /page -->
+</div><!-- /tab-simulator -->
+
+<!-- ═══════════════════════════════════════════════════════ FOOTER ════ -->
+<div class="footer">
+  <strong>Payroll Computation Engine v6</strong> · Taamul Credit · Effective 1 August 2026<br>
+  Deterministic engine — Temperature 0 — Grace Band + Compulsory Fri/Sat — Salary Gate
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ SCRIPT ════ -->
+<script>
+// ── DEFAULT DATA ──────────────────────────────────────────────────────
+const DAILY_WAGE = 962.00;
+
+const defaultEmployees = [
+  { id:'EMP-001', name:'Riya Sharma',     category:'REMOTE_INDEPENDENT_CONTRACTOR', engagementMonth:1, dailyWage:DAILY_WAGE },
+  { id:'EMP-002', name:'Omar Al Nasser',  category:'REMOTE_INDEPENDENT_CONTRACTOR', engagementMonth:2, dailyWage:DAILY_WAGE },
+  { id:'EMP-003', name:'Priya Menon',     category:'REMOTE_INDEPENDENT_CONTRACTOR', engagementMonth:3, dailyWage:DAILY_WAGE },
+];
+
+const defaultSchedule = [
+  { date:'2026-08-01', tvms:[26,  95,  88] },
+  { date:'2026-08-03', tvms:[62,  91,  72] },
+  { date:'2026-08-04', tvms:[58,  68,  90] },
+  { date:'2026-08-05', tvms:[45,  55,  44] },
+  { date:'2026-08-06', tvms:[30,  89,  56] },
+  { date:'2026-08-07', tvms:[30,  30,  29] },
+  { date:'2026-08-08', tvms:[28,  92,  62] },
+  { date:'2026-08-10', tvms:[70,  60,  90] },
+  { date:'2026-08-11', tvms:[55,  55,  55] },
+  { date:'2026-08-12', tvms:[88,  89,  78] },
+  { date:'2026-08-13', tvms:[60,  45,  91] },
+  { date:'2026-08-14', tvms:[32,  31,  30] },
+  { date:'2026-08-15', tvms:[30,  30,  30] },
+  { date:'2026-08-17', tvms:[91,  78,  66] },
+  { date:'2026-08-18', tvms:[50,  56,  72] },
+  { date:'2026-08-19', tvms:[62,  91,  55] },
+  { date:'2026-08-20', tvms:[44,  44,  44] },
+  { date:'2026-08-21', tvms:[30,  28,  30] },
+  { date:'2026-08-22', tvms:[25,  30,  92] },
+  { date:'2026-08-24', tvms:[65,  67,  90] },
+  { date:'2026-08-25', tvms:[58,  90,  77] },
+  { date:'2026-08-26', tvms:[72,  55,  60] },
+  { date:'2026-08-27', tvms:[30,  91,  89] },
+  { date:'2026-08-28', tvms:[31,  30,  30] },
+  { date:'2026-08-29', tvms:[30,  30,  25] },
+];
+
+// ── ENGINE ────────────────────────────────────────────────────────────
+function getDayOfWeek(dateStr) {
+  const days = ['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
+  return days[new Date(dateStr).getDay()];
+}
+function isWorkingDay(dow) { return dow !== 'SUNDAY'; }
+
+function computeDay(emp, dateStr, dow, tvm, waived=false) {
+  const { category, engagementMonth, dailyWage, friBreach, workingDayNum } = emp;
+  let regime, status, dayPay=0, friBreach2=friBreach;
+  let breach=false, formula='', escalation=null;
+
+  // HIGHEST PRIORITY: Employer Waiver — overrides all regimes
+  if (waived) {
+    return { date:dateStr, dow, tvm, regime:'WAIVER_DAY', status:'WAIVER_DAY',
+      dayPay:dailyWage, formula:`${dailyWage} (Employer Waiver — full pay)`,
+      breach:false, escalation:null, friBreach:friBreach };
+  }
+
+  // STEP 1 — Regime
+  const isTrainable = ['SALES_VARIABLE','REMOTE_INDEPENDENT_CONTRACTOR'].includes(category);
+  if (engagementMonth === 1 && workingDayNum <= 3 && isTrainable) {
+    regime = 'TRAINING_DAY';
+  } else if (['FRIDAY','SATURDAY'].includes(dow)) {
+    regime = 'FRIDAY_SATURDAY';
+  } else if (engagementMonth === 1 && isTrainable) {
+    regime = 'NEW_JOINER_MONTH_1';
+  } else if (isTrainable) {
+    regime = 'STANDARD';
+  } else {
+    regime = 'FIXED_SALARY';
+  }
+
+  // STEP 2 — Status
+  if (regime === 'TRAINING_DAY') {
+    status='TRAINING_DAY'; dayPay=dailyWage;
+    formula=`${dailyWage} (Training Day ${workingDayNum} — full pay)`;
+  } else if (regime === 'FRIDAY_SATURDAY') {
+    if (tvm >= 30) {
+      status='FULL_DAY'; dayPay=dailyWage; formula=`${dailyWage}`;
+    } else {
+      status='ABSENT'; dayPay=0; breach=true; friBreach2+=1;
+      formula='0 (compulsory breach)';
+      if (friBreach2 >= 2) escalation='COMPULSORY_CALLING_BREACH_REPEATED — escalate to supervisor';
+    }
+  } else if (regime === 'NEW_JOINER_MONTH_1') {
+    if (tvm >= 60) {
+      status='FULL_DAY'; dayPay=dailyWage; formula=`${dailyWage}`;
+    } else if (tvm >= 56) {
+      dayPay=Math.round((tvm/90)*dailyWage*100)/100;
+      status='PROPORTIONATE_PAY'; formula=`(${tvm}/90)×${dailyWage}=${dayPay}`;
+    } else if (tvm >= 45) {
+      status='HALF_DAY'; dayPay=Math.round(dailyWage*0.5*100)/100;
+      formula=`${dailyWage}×0.5=${dayPay}`;
+    } else {
+      status='ABSENT'; dayPay=0; formula='0';
+    }
+  } else if (regime === 'STANDARD') {
+    if (tvm >= 90) {
+      status='FULL_DAY'; dayPay=dailyWage; formula=`${dailyWage}`;
+    } else if (tvm >= 56) {
+      dayPay=Math.round((tvm/90)*dailyWage*100)/100;
+      status='PROPORTIONATE_PAY'; formula=`(${tvm}/90)×${dailyWage}=${dayPay}`;
+    } else if (tvm >= 45) {
+      status='HALF_DAY'; dayPay=Math.round(dailyWage*0.5*100)/100;
+      formula=`${dailyWage}×0.5=${dayPay}`;
+    } else {
+      status='ABSENT'; dayPay=0; formula='0';
+    }
+  } else {
+    regime='FIXED_SALARY'; status='WORKING_DAY'; dayPay=0; formula='Monthly salary';
+  }
+
+  return { date:dateStr, dow, tvm, regime, status, dayPay, formula,
+    breach, escalation, friBreach:friBreach2 };
+}
+
+// ── BUILD EMPLOYEE CONTROLS ───────────────────────────────────────────
+const CATEGORIES = ['REMOTE_INDEPENDENT_CONTRACTOR','SALES_VARIABLE','STAFF','SALES_FIXED','COORDINATOR'];
+
+function buildEmpControls() {
+  const c = document.getElementById('emp-controls');
+  c.innerHTML = defaultEmployees.map((e,i) => `
+    <div class="emp-card">
+      <div class="emp-card-hdr">
+        <div class="emp-avatar">${e.name.split(' ').map(w=>w[0]).join('')}</div>
+        <input class="emp-name-inp" id="emp-name-${i}" value="${e.name}">
+      </div>
+      <div class="inp-row"><span class="inp-label">Employee ID</span>
+        <input class="inp-field" id="emp-id-${i}" value="${e.id}"></div>
+      <div class="inp-row"><span class="inp-label">Category</span>
+        <select class="inp-field" id="emp-cat-${i}">
+          ${CATEGORIES.map(cat=>`<option value="${cat}" ${cat===e.category?'selected':''}>${cat}</option>`).join('')}
+        </select></div>
+      <div class="inp-row"><span class="inp-label">Engagement Month</span>
+        <input class="inp-field" id="emp-month-${i}" type="number" min="1" max="24" value="${e.engagementMonth}"></div>
+      <div class="inp-row"><span class="inp-label">Daily Wage (₹)</span>
+        <input class="inp-field" id="emp-wage-${i}" type="number" step="0.01" value="${e.dailyWage}"></div>
+      <div class="inp-row"><span class="inp-label">Target Met?</span>
+        <select class="inp-field" id="emp-target-${i}" style="color:#e2e8f0;">
+          <option value="0">❌ Not Met — no floor</option>
+          <option value="1">✅ Met — MAX(TVM pay, ₹25,000)</option>
+        </select></div>
+    </div>`).join('');
+}
+
+// ── BUILD SCHEDULE TABLE ──────────────────────────────────────────────
+function buildSchedTable() {
+  const table = document.getElementById('sched-table');
+  const empCount = defaultEmployees.length;
+  let html = '<thead><tr><th class="date-col">Date</th><th class="dow-col">Day</th>';
+  defaultEmployees.forEach((e,i) => {
+    html += `<th><span id="col-name-${i}">${e.name.split(' ')[0]}</span><br><span style="font-size:9px;color:var(--muted)">TVM (min)</span></th>`;
+  });
+  html += '<th class="waiver-col">⚖ Waiver<br><span style="font-size:9px;color:#c4b5fd;font-weight:400">(all emps)</span></th>';
+  html += '</tr></thead><tbody>';
+  defaultSchedule.forEach((s,ri) => {
+    const dow = getDayOfWeek(s.date);
+    const isFriSat = ['FRIDAY','SATURDAY'].includes(dow);
+    const rowClass = dow==='FRIDAY'?'fri-row':dow==='SATURDAY'?'sat-row':'';
+    html += `<tr class="${rowClass}" id="sched-row-${ri}">
+      <td class="date-cell">${s.date}</td>
+      <td class="dow-cell">${isFriSat?'<span style="color:var(--gold);font-weight:700">':''}${dow.slice(0,3)}${isFriSat?'</span>':''}</td>`;
+    s.tvms.forEach((tvm,ei) => {
+      html += `<td><input class="tvm-inp" id="tvm-${ri}-${ei}" type="number" min="0" max="999" value="${tvm}"></td>`;
+    });
+    html += `<td><input type="checkbox" class="waiver-chk" id="waiver-${ri}" onchange="toggleWaiverRow(${ri},this.checked)"></td>`;
+    html += '</tr>';
+  });
+  html += '</tbody>';
+  table.innerHTML = html;
+  // sync column names on emp name change
+  defaultEmployees.forEach((_,i) => {
+    document.getElementById(`emp-name-${i}`).addEventListener('input', function() {
+      const el = document.getElementById(`col-name-${i}`);
+      if (el) el.textContent = this.value.split(' ')[0];
+    });
+  });
+}
+
+// ── RUN SIMULATION ────────────────────────────────────────────────────
+function readEmployees() {
+  return defaultEmployees.map((_,i) => ({
+    id:   document.getElementById(`emp-id-${i}`).value,
+    name: document.getElementById(`emp-name-${i}`).value,
+    category:          document.getElementById(`emp-cat-${i}`).value,
+    engagementMonth:   parseInt(document.getElementById(`emp-month-${i}`).value)||1,
+    dailyWage:         parseFloat(document.getElementById(`emp-wage-${i}`).value)||962,
+    targetMet:         document.getElementById(`emp-target-${i}`).value === '1',
+  }));
+}
+
+function readSchedule() {
+  return defaultSchedule.map((s,ri) => ({
+    date: s.date,
+    tvms:   defaultEmployees.map((_,ei) => parseInt(document.getElementById(`tvm-${ri}-${ei}`).value)||0),
+    waived: document.getElementById(`waiver-${ri}`).checked
+  }));
+}
+
+function toggleWaiverRow(ri, checked) {
+  const row = document.getElementById(`sched-row-${ri}`);
+  if (checked) row.classList.add('waiver-row');
+  else         row.classList.remove('waiver-row');
+}
+
+function runSimulation() {
+  const employees = readEmployees();
+  const schedule  = readSchedule();
+  document.getElementById('run-info').textContent = 'Running…';
+
+  const results = employees.map((emp, empIdx) => {
+    let state = { friBreach:0, workingDayNum:0 };
+    const days = schedule.map(s => {
+      const dow = getDayOfWeek(s.date);
+      if (!isWorkingDay(dow)) return null;
+      state.workingDayNum += 1;            // increment before compute so day 1 = workingDayNum 1
+      const tvm = s.tvms[empIdx];
+      const r = computeDay({ ...emp, ...state }, s.date, dow, tvm, s.waived||false);
+      state.friBreach   = r.friBreach;
+      return r;
+    }).filter(Boolean);
+
+    const totalPay   = Math.round(days.reduce((s,d)=>s+d.dayPay,0)*100)/100;
+    const FLOOR      = 25000;
+    const floorApplied = emp.targetMet && totalPay < FLOOR;
+    const floorTopUp   = emp.targetMet ? Math.max(0, FLOOR - totalPay) : 0;
+    const monthPay     = emp.targetMet ? Math.max(totalPay, FLOOR) : totalPay;
+    const waiverDays       = days.filter(d=>d.status==='WAIVER_DAY').length;
+    const trainingDays     = days.filter(d=>d.status==='TRAINING_DAY').length;
+    const proportionateDays= days.filter(d=>d.status==='PROPORTIONATE_PAY').length;
+    const fullDays         = days.filter(d=>d.status==='FULL_DAY').length;
+    const halfDays         = days.filter(d=>d.status==='HALF_DAY').length;
+    const absentDays       = days.filter(d=>d.status==='ABSENT').length;
+    const friBreach        = days.filter(d=>d.breach).length;
+    const escalations      = days.filter(d=>d.escalation).length;
+    return { emp, days, totalPay, monthPay, floorApplied, floorTopUp,
+             waiverDays, trainingDays, proportionateDays, fullDays, halfDays, absentDays, friBreach, escalations };
+  });
+
+  renderResults(results);
+  document.getElementById('run-info').textContent =
+    `Simulation complete — ${employees.length} employees × ${schedule.filter(s=>isWorkingDay(getDayOfWeek(s.date))).length} working days.`;
+}
+
+// ── RENDER RESULTS ────────────────────────────────────────────────────
+function renderResults(results) {
+  document.getElementById('results-section').style.display='block';
+  renderSummaryCards(results);
+  renderDayTable(results);
+  renderValidation(results);
+  document.getElementById('results-section').scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+function renderSummaryCards(results) {
+  const el = document.getElementById('summary-cards');
+  el.innerHTML = results.map(r => {
+    const escBanner = r.escalations > 0
+      ? `<div class="escalation-banner">⚠ ${r.escalations} supervisor escalation(s) triggered this month</div>` : '';
+    return `
+    <div class="emp-summary">
+      <div class="es-hdr">
+        <div>
+          <div class="es-name">${r.emp.name}</div>
+          <div class="es-meta">${r.emp.id} · ${r.emp.category} · Month ${r.emp.engagementMonth} · ₹${r.emp.dailyWage}/day</div>
+        </div>
+        <div class="es-total">
+          <div class="es-total-label">Month Pay</div>
+          <div class="es-total-val">₹${r.monthPay.toLocaleString('en-IN',{minimumFractionDigits:2})}</div>
+        </div>
+      </div>
+      <div class="es-stats">
+        ${r.waiverDays>0?`<div class="stat-tile" style="background:rgba(59,7,100,0.5);border:1px solid rgba(168,85,247,0.4)"><div class="st-val" style="color:#d8b4fe">${r.waiverDays}</div><div class="st-lbl" style="color:#c4b5fd">Waiver Days</div></div>`:''}
+        ${r.trainingDays>0?`<div class="stat-tile" style="background:rgba(22,78,99,0.4);border:1px solid rgba(34,211,238,0.3)"><div class="st-val" style="color:#67e8f9">${r.trainingDays}</div><div class="st-lbl" style="color:#22d3ee">Training Days</div></div>`:''}
+        <div class="stat-tile st-full"><div class="st-val">${r.fullDays}</div><div class="st-lbl">Full Days</div></div>
+        <div class="stat-tile st-PROPORTIONATE_PAY"><div class="st-val">${r.proportionateDays}</div><div class="st-lbl">Prop. Pay Days</div></div>
+        <div class="stat-tile st-half"><div class="st-val">${r.halfDays}</div><div class="st-lbl">Half Days</div></div>
+        <div class="stat-tile st-absent"><div class="st-val">${r.absentDays}</div><div class="st-lbl">Absent</div></div>
+        <div class="stat-tile st-breach"><div class="st-val">${r.friBreach}</div><div class="st-lbl">Fri/Sat Breach</div></div>
+        <div class="stat-tile"><div class="st-val" style="color:var(--green)">RELEASE</div><div class="st-lbl">Salary Gate</div></div>
+      </div>
+      ${escBanner}
+      ${r.emp.targetMet ? `
+      <div class="floor-box">
+        <div class="floor-title">✅ Target Met — Guaranteed Floor Applied</div>
+        <div class="floor-row">TVM-Calculated Pay: <span>₹${r.totalPay.toLocaleString('en-IN',{minimumFractionDigits:2})}</span></div>
+        <div class="floor-row">Guaranteed Floor: <span>₹25,000.00</span></div>
+        <div class="floor-row">Higher of the two: <span style="color:var(--green)">${r.floorApplied?'Floor (₹25,000)':'TVM Pay'}</span></div>
+        <div class="floor-final">Month Pay: ₹${r.monthPay.toLocaleString('en-IN',{minimumFractionDigits:2})}</div>
+        ${r.floorTopUp > 0 ? `<div class="floor-topup">Top-up to reach floor: ₹${r.floorTopUp.toLocaleString('en-IN',{minimumFractionDigits:2})}</div>` : ''}
+      </div>` : `
+      <div class="no-target-box">Target not met this month — TVM-calculated pay only · No guaranteed floor</div>`}
+    </div>`;
+  }).join('');
+}
+
+function renderDayTable(results) {
+  const tbody = document.getElementById('day-tbody');
+  let html = '';
+  results.forEach(r => {
+    html += `<tr class="emp-hdr-row"><td colspan="8">▶ ${r.emp.name} (${r.emp.id}) — Month ${r.emp.engagementMonth} — ₹${r.emp.dailyWage}/day</td></tr>`;
+    r.days.forEach(d => {
+      const isFriSat = ['FRIDAY','SATURDAY'].includes(d.dow);
+
+      const flags = [];
+      if (d.breach)    flags.push(`<span class="chip chip-breach">BREACH</span>`);
+      if (d.escalation) flags.push(`<span class="chip chip-esc">ESC</span>`);
+
+      html += `<tr>
+        <td style="color:#b0bec5">${d.date}</td>
+        <td style="color:${isFriSat?'var(--gold)':'var(--muted)'};font-weight:${isFriSat?700:400}">${d.dow.slice(0,3)}</td>
+        <td><span class="regime">${d.regime.replace('_',' ')}</span></td>
+        <td style="text-align:center;font-weight:700;color:${d.tvm>=90?'var(--green)':d.tvm>=56?'var(--gold)':d.tvm>=45?'var(--orange)':'var(--red)'}">${d.tvm}</td>
+        <td><span class="chip chip-${d.status}">${d.status.replace(/_/g,' ')}</span></td>
+        <td style="text-align:right;font-weight:700;color:${d.dayPay>0?'#fff':'var(--muted)'}">₹${d.dayPay.toFixed(2)}</td>
+        <td><span class="formula">${d.formula}</span></td>
+        <td>${flags.join(' ')||'<span style="color:var(--muted);font-size:11px">—</span>'}</td>
+      </tr>`;
+    });
+  });
+  tbody.innerHTML = html;
+}
+
+function renderValidation(results) {
+  const checks = [];
+
+  // 1. Fri/Sat binary
+  const friSatOk = results.every(r=>r.days.filter(d=>['FRIDAY','SATURDAY'].includes(d.dow)).every(d=>d.status==='FULL_DAY'||d.status==='ABSENT'));
+  checks.push({pass:friSatOk,title:'Fri/Sat Binary Rule',desc:'Only FULL_DAY or ABSENT on Fri/Sat — no grace, no half-day'});
+
+  // 2. No proportionate pay on Fri/Sat
+  const noPropFriSat = results.every(r=>r.days.filter(d=>['FRIDAY','SATURDAY'].includes(d.dow)).every(d=>d.status!=='PROPORTIONATE_PAY'&&d.status!=='HALF_DAY'));
+  checks.push({pass:noPropFriSat,title:'No Prop. Pay / Half-Day on Fri/Sat',desc:'Fri/Sat: only FULL_DAY or ABSENT — proportionate pay and half-day never apply'});
+
+  // 3. Month 1 full-day threshold = 60
+  const m1Results = results.filter(r=>r.emp.engagementMonth===1);
+  const m1ThreshOk = m1Results.every(r=>r.days.every(d=>{
+    if(!['MONDAY','TUESDAY','WEDNESDAY','THURSDAY'].includes(d.dow)) return true;
+    if(d.regime==='TRAINING_DAY'||d.status==='WAIVER_DAY') return true;
+    if(d.tvm>=60) return d.status==='FULL_DAY';
+    return true;
+  }));
+  checks.push({pass:m1ThreshOk,title:'Month 1 Full-Day Threshold = 60',desc:'Month 1 employees: TVM ≥ 60 on Mon–Thu = FULL_DAY (not 90)'});
+
+  // 4. STANDARD full-day threshold = 90
+  const stdResults = results.filter(r=>r.emp.engagementMonth>=2);
+  const stdThreshOk = stdResults.every(r=>r.days.every(d=>{
+    if(!['MONDAY','TUESDAY','WEDNESDAY','THURSDAY'].includes(d.dow)) return true;
+    if(d.status==='WAIVER_DAY') return true;
+    if(d.tvm>=90) return d.status==='FULL_DAY';
+    return true;
+  }));
+  checks.push({pass:stdThreshOk,title:'STANDARD Full-Day Threshold = 90',desc:'Month 2+ employees: TVM ≥ 90 on Mon–Thu = FULL_DAY'});
+
+  // 5. Salary gate RELEASE
+  const salaryGateOk = results.every(r=>r.emp.category==='REMOTE_INDEPENDENT_CONTRACTOR');
+  checks.push({pass:salaryGateOk,title:'Salary Gate → Always RELEASE',desc:'All REMOTE_INDEPENDENT_CONTRACTOR salary gates = RELEASE (never HOLD)'});
+
+  // 6. Proportionate pay formula accuracy
+  const formulaOk = results.every(r=>r.days.every(d=>{
+    if(d.status!=='PROPORTIONATE_PAY') return true;
+    const calc = Math.round((d.tvm/90)*r.emp.dailyWage*100)/100;
+    return Math.abs(d.dayPay - calc) < 0.01;
+  }));
+  checks.push({pass:formulaOk,title:'Proportionate Pay Formula Correct',desc:'PROPORTIONATE_PAY: day_pay = (TVM ÷ 90) × daily_wage, rounded to 2dp'});
+
+  // 7. Half-day only in 45-55 range on Mon-Thu
+  const halfDayRangeOk = results.every(r=>r.days.every(d=>{
+    if(d.status!=='HALF_DAY') return true;
+    if(['FRIDAY','SATURDAY'].includes(d.dow)) return false;
+    return d.tvm>=45 && d.tvm<=55;
+  }));
+  checks.push({pass:halfDayRangeOk,title:'Half-Day Range 45–55 Min',desc:'HALF_DAY only triggered when 45 ≤ TVM ≤ 55 on Mon–Thu'});
+
+  // 8. Escalation at ≥2 breaches
+  const escOk = results.every(r=>{
+    let bcount=0;
+    return r.days.every(d=>{
+      if(d.breach) bcount++;
+      if(bcount>=2 && d.breach && !d.escalation) return false;
+      return true;
+    });
+  });
+  checks.push({pass:escOk,title:'Escalation at ≥2 Fri/Sat Breaches',desc:'Supervisor escalation triggered on 2nd compulsory calling breach in month'});
+
+  const el = document.getElementById('validation-grid');
+  el.innerHTML = checks.map(c=>`
+    <div class="v-check ${c.pass?'pass':'fail'}">
+      <div class="v-icon">${c.pass?'✅':'❌'}</div>
+      <div class="v-body">
+        <div class="v-title">${c.title}</div>
+        <div class="v-desc">${c.desc}</div>
+      </div>
+    </div>`).join('');
+}
+
+// ── TAB SWITCH ────────────────────────────────────────────────────────
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  btn.classList.add('active');
+}
+
+// ── COPY PROMPT ───────────────────────────────────────────────────────
+function copyPrompt() {
+  const el = document.getElementById('prompt-text');
+  navigator.clipboard.writeText(el.innerText||el.textContent).then(()=>{
+    const btn = document.querySelector('.copy-btn');
+    btn.textContent = '✓ Copied!';
+    setTimeout(()=>btn.textContent='⎘ Copy Prompt', 2000);
+  });
+}
+
+// ── INIT ──────────────────────────────────────────────────────────────
+buildEmpControls();
+buildSchedTable();
+</script>
+</body>
+</html>

@@ -5,7 +5,6 @@ Handles attendance updates, request approval, and related API calls.
 
 import json
 import datetime
-import calendar
 import logging
 from datetime import timedelta
 
@@ -17,11 +16,10 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.decorators import login_required, user_passes_test
 
 from ..models import (
-    AnnualLeave, AttendanceRecord, EarlyLeaveRequest, Employee, MonthlySummary,
+    AttendanceRecord, EarlyLeaveRequest, Employee,
     RemoteCallRecord, RemoteEmployee,
 )
 from .utils import (
-    get_approved_leave_days, get_employee_shift_for_date, get_saturday_shift,
     superuser_required, has_section_access, section_required,
 )
 
@@ -177,123 +175,16 @@ def update_attendance(request):
 
 
 def recalculate_monthly_summary(employee, year, month):
-    """Recalculate monthly summary for an employee after attendance edit."""
-    records = AttendanceRecord.objects.filter(
-        employee=employee,
-        date__year=year,
-        date__month=month
-    ).order_by('date')
+    """Recalculate one employee's monthly summary after an attendance edit.
 
-    _, days_in_month = calendar.monthrange(year, month)
-    month_start = datetime.date(year, month, 1)
-    month_end = datetime.date(year, month, days_in_month)
-    shift_start, shift_end = get_employee_shift_for_date(employee, month_start)
-    sat_shift_start, sat_shift_end = get_saturday_shift()
-
-    from ..models import Holiday
-    holiday_dates = set(
-        Holiday.objects.filter(
-            date__gte=month_start, date__lte=month_end
-        ).values_list('date', flat=True)
-    )
-    # THE DIVERGENCE THIS FIXES
-    # -------------------------
-    # This function used to count `records.count()` as working days and
-    # compute leave as `total_workdays - working_days`, with Holiday dates
-    # left in the workday total and approved leave never subtracted. So every
-    # single-record edit overwrote the summary written by
-    # `manage.py recalculate_summaries` with a figure that charged the
-    # employee for leave that had been approved. The two must agree, and the
-    # command is the authority: what follows mirrors it exactly.
-    approved_leave_days = get_approved_leave_days(employee, month_start, month_end)
-
-    working_days = 0
-    paid_leave_count = 0
-    for record in records:
-        if record.date.day in approved_leave_days:
-            if record.date.weekday() != 6 and record.date not in holiday_dates:
-                paid_leave_count += 1
-            continue
-        if record.date.weekday() == 6 or record.date in holiday_dates:
-            continue
-        working_days += 1
-
-    # Approved leave with no attendance record at all still counts as paid.
-    for day_num in approved_leave_days:
-        _d = datetime.date(year, month, day_num)
-        if (_d.weekday() != 6 and _d not in holiday_dates
-                and not records.filter(date=_d).exists()):
-            paid_leave_count += 1
-
-    late_days = 0
-    arrived_after_noon_days = 0
-    grace_uses = 0  # tracks how many times the 10-min grace has been used this month
-
-    for record in records:
-        is_saturday = record.date.weekday() == 5
-        if is_saturday:
-            day_shift_start, day_shift_end = sat_shift_start, sat_shift_end
-        else:
-            day_shift_start, day_shift_end = shift_start, shift_end
-
-        # 10-minute grace period: allowed max 3 times per month
-        grace_cutoff = (
-            datetime.datetime.combine(datetime.date.min, day_shift_start)
-            + datetime.timedelta(minutes=10)
-        ).time()
-        # Compare using hour:minute only (ignore seconds)
-        fi_hm = (record.first_in.hour, record.first_in.minute) if record.first_in else None
-        shift_hm = (day_shift_start.hour, day_shift_start.minute)
-        grace_hm = (grace_cutoff.hour, grace_cutoff.minute)
-        in_grace_window = (
-            fi_hm is not None and
-            fi_hm > shift_hm and
-            fi_hm <= grace_hm
-        )
-        if in_grace_window:
-            grace_uses += 1
-            is_late = grace_uses > 3
-        else:
-            is_late = bool(fi_hm is not None and fi_hm > shift_hm)
-        if is_late:
-            late_days += 1
-
-        if record.first_in and record.first_in.hour >= 12 and not is_saturday:
-            arrived_after_noon_days += 1
-
-    total_workdays = sum(
-        1 for day in range(1, days_in_month + 1)
-        if datetime.date(year, month, day).weekday() != 6
-        and datetime.date(year, month, day) not in holiday_dates
-    )
-
-    leave_days = max(0, total_workdays - working_days - paid_leave_count)
-
-    # Add Sundays and custom holidays within AnnualLeave periods so the
-    # stored leave_days matches the full calendar duration of the leave.
-    for al in AnnualLeave.objects.filter(
-        employee=employee,
-        start_date__lte=month_end,
-        end_date__gte=month_start,
-    ):
-        curr = max(al.start_date, month_start)
-        end_al = min(al.end_date, month_end)
-        while curr <= end_al:
-            if curr.weekday() == 6 or curr in holiday_dates:
-                leave_days += 1
-            curr += datetime.timedelta(days=1)
-
-    MonthlySummary.objects.update_or_create(
-        employee=employee,
-        year=year,
-        month=month,
-        defaults={
-            'working_days': working_days,
-            'leave_days': leave_days,
-            'late_days': late_days,
-            'half_days': arrived_after_noon_days
-        }
-    )
+    Thin wrapper kept for its existing callers and re-export. The calculation
+    itself lives in attendance/services_summary.py — this used to be a second,
+    hand-maintained copy of the recalculate_summaries command's logic and had
+    already drifted from it (it ignored SpecialShiftPeriod, and counted
+    late/half days for fixed-salary staff and on Sundays/holidays).
+    """
+    from ..services_summary import store
+    return store(employee, year, month)
 
 
 @login_required

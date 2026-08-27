@@ -17,80 +17,37 @@ function toggleSidebar() {
 })();
 
 // ====================================
-// Calendar Modal
+// Dark Mode Toggle
 // ====================================
 
-function openCalendarModal() {
-    document.getElementById('calendarModal').classList.add('show');
+function syncThemeSwitch() {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const el = document.getElementById('themeSwitch');
+    if (el) el.setAttribute('aria-checked', isDark ? 'true' : 'false');
 }
 
-function closeCalendarModal() {
-    document.getElementById('calendarModal').classList.remove('show');
+function togglePortalTheme() {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const next = isDark ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('portalTheme', next);
+    syncThemeSwitch();
 }
 
-// Clicking any non-empty mini-cal cell opens the full calendar
-document.addEventListener('DOMContentLoaded', function () {
-    const grid = document.querySelector('.mini-cal-grid');
-    if (grid) {
-        grid.addEventListener('click', function (e) {
-            const cell = e.target.closest('.mcd');
-            if (cell && !cell.classList.contains('mcd-empty')) {
-                openCalendarModal();
-            }
-        });
-    }
-});
+document.addEventListener('DOMContentLoaded', syncThemeSwitch);
 
 // ====================================
-// Early Leave Request Form
+// Portal Tab Nav (Overview / Day-by-Day / My Requests)
 // ====================================
 
-document.addEventListener('DOMContentLoaded', function () {
-    const form = document.getElementById('earlyLeaveForm');
-    if (form) {
-        form.addEventListener('submit', function (e) {
-            e.preventDefault();
-
-            const formData = new FormData(form);
-            const submitBtn = form.querySelector('button[type="submit"]');
-            const resultDiv = document.getElementById('submitResult');
-
-            submitBtn.disabled = true;
-            submitBtn.textContent = 'Submitting...';
-
-            fetch('/portal/submit-request/', {
-                method: 'POST',
-                headers: {
-                    'X-CSRFToken': getCsrfToken()
-                },
-                body: formData
-            })
-                .then(response => response.json())
-                .then(data => {
-                    submitBtn.disabled = false;
-                    submitBtn.textContent = 'Submit Request';
-
-                    if (data.success) {
-                        resultDiv.className = 'submit-result success';
-                        resultDiv.textContent = data.message;
-                        resultDiv.style.display = 'block';
-                        form.reset();
-                    } else {
-                        resultDiv.className = 'submit-result error';
-                        resultDiv.textContent = data.error || 'Failed to submit';
-                        resultDiv.style.display = 'block';
-                    }
-                })
-                .catch(error => {
-                    submitBtn.disabled = false;
-                    submitBtn.textContent = 'Submit Request';
-                    resultDiv.className = 'submit-result error';
-                    resultDiv.textContent = 'Network error. Please try again.';
-                    resultDiv.style.display = 'block';
-                });
-        });
-    }
-});
+function activatePortalTab(tabName) {
+    document.querySelectorAll('.p-tab-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.ptab === tabName);
+    });
+    document.querySelectorAll('.p-tabpane').forEach(pane => {
+        pane.classList.toggle('active', pane.id === 'ptab-' + tabName);
+    });
+}
 
 function getCsrfToken() {
     const name = 'csrftoken';
@@ -108,9 +65,8 @@ function getCsrfToken() {
     return cookieValue;
 }
 
-
 // ====================================
-// Early Leave Modal Functions
+// Early Leave (On Duty) Modal Functions
 // ====================================
 
 function openEarlyLeaveModal() {
@@ -145,6 +101,7 @@ async function submitEarlyLeave(event) {
             messageEl.textContent = data.message;
             messageEl.className = 'form-message success';
             form.reset();
+            updateMyRequests();
             setTimeout(() => closeEarlyLeaveModal(), 1500);
         } else {
             messageEl.textContent = data.error;
@@ -163,8 +120,6 @@ async function submitEarlyLeave(event) {
 
 function openLeaveModal() {
     document.getElementById('leaveModal').classList.add('show');
-    // Set minimum date to today
-
 }
 
 function closeLeaveModal() {
@@ -245,6 +200,7 @@ async function submitLeaveRequest(event) {
             form.reset();
             document.getElementById('documentGroup').style.display = 'none';
             document.getElementById('daysCount').textContent = '0';
+            updateMyRequests();
             setTimeout(() => closeLeaveModal(), 1500);
         } else {
             messageEl.textContent = data.error;
@@ -271,7 +227,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 // ====================================
-// My Requests - Tab Switching and Real-time Updates
+// My Requests - Fetching and Pagination
 // ====================================
 
 // Pagination state
@@ -280,20 +236,6 @@ let leaveOffset = 0;
 let onDutyHasMore = false;
 let leaveHasMore = false;
 const ITEMS_PER_PAGE = 5;
-
-function switchTab(tabName, event) {
-    // Update tab buttons
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.classList.remove('active');
-    });
-    event.currentTarget.classList.add('active');
-
-    // Update tab content
-    document.querySelectorAll('.tab-content').forEach(content => {
-        content.classList.remove('active');
-    });
-    document.getElementById(tabName + '-tab').classList.add('active');
-}
 
 function updateMyRequests(append = false) {
     const url = `/portal/api/my-requests/?on_duty_offset=${append ? onDutyOffset : 0}&leave_offset=${append ? leaveOffset : 0}&limit=${ITEMS_PER_PAGE}`;

@@ -1,0 +1,152 @@
+{% comment %}Section card: Final Settlement — read-only ESTIMATE, no edit form.
+See payroll/services_final_settlement.py for what this deliberately does not guess.{% endcomment %}
+<div class="section-card full-width">
+    <div class="section-head">
+        <span class="section-title">
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3v-6m-3 6v-2m-3.6 2h13.2c.884 0 1.6-.716 1.6-1.6V6.6c0-.884-.716-1.6-1.6-1.6H4.4C3.516 5 2.8 5.716 2.8 6.6v10.8c0 .884.716 1.6 1.6 1.6z"/>
+            </svg>
+            Final Settlement
+        </span>
+        <span class="fs-badge">Estimate — not a payroll transaction</span>
+    </div>
+    <div class="section-body">
+
+        {% if not final_settlement %}
+        <div class="salary-empty">
+            <p>Final settlement estimate unavailable.</p>
+        </div>
+        {% else %}
+        {% with fs=final_settlement %}
+
+        <div class="fs-asof">
+            {% if fs.is_hypothetical %}
+                Hypothetical — <strong>if employment ended today</strong> ({{ fs.as_of|date:"d M Y" }}). No relieving or leaving date is on record.
+            {% else %}
+                As of the recorded exit date, <strong>{{ fs.as_of|date:"d M Y" }}</strong>.
+            {% endif %}
+        </div>
+
+        <div class="fs-net-wrap">
+            <div class="salary-gross-label">Net Estimate</div>
+            {% if fs.net_estimate != None %}
+            <div class="salary-gross-value">
+                {{ fs.currency }} <span class="salary-gross-number">{{ fs.net_estimate|floatformat:2 }}</span>
+            </div>
+            {% else %}
+            <div class="fs-net-unknown">Withheld — see notes below for what could not be computed.</div>
+            {% endif %}
+        </div>
+
+        <table class="salary-history-table fs-table">
+            <thead>
+                <tr><th>Component</th><th class="text-right">Amount</th><th>Basis</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Pro-rated final salary</td>
+                    <td class="text-right">
+                        {% if fs.prorated_salary != None %}{{ fs.currency }} {{ fs.prorated_salary|floatformat:2 }}
+                        {% else %}<span class="info-empty">unknown</span>{% endif %}
+                    </td>
+                    <td class="fs-basis">
+                        {% if fs.prorated_days %}{{ fs.prorated_days }} day{{ fs.prorated_days|pluralize }}
+                        {% if fs.period_start %}({{ fs.period_start|date:"d M" }}–{{ fs.period_end|date:"d M Y" }} pay period){% endif %}{% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td>Gratuity (Art. 51)</td>
+                    <td class="text-right">
+                        {% if fs.gratuity_amount != None %}{{ fs.currency }} {{ fs.gratuity_amount|floatformat:2 }}
+                        {% else %}<span class="info-empty">unknown</span>{% endif %}
+                    </td>
+                    <td class="fs-basis">
+                        {% if fs.years_of_service != None %}{{ fs.years_of_service|floatformat:1 }} yrs service
+                        {% if fs.gratuity_days %}· {{ fs.gratuity_days|floatformat:0 }} days basic{% endif %}{% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td>Leave encashment — policy (50% of gross)</td>
+                    <td class="text-right">
+                        {% if fs.leave_encashment_policy != None %}{{ fs.currency }} {{ fs.leave_encashment_policy|floatformat:2 }}
+                        {% else %}<span class="info-empty">unknown</span>{% endif %}
+                    </td>
+                    <td class="fs-basis">
+                        {% if fs.leave_balance_days != None %}{{ fs.leave_balance_days|floatformat:1 }} day{{ fs.leave_balance_days|pluralize }} balance{% endif %}
+                    </td>
+                </tr>
+                <tr class="fs-row-muted">
+                    <td>Leave encashment — statutory floor (Art. 29, 100% of basic)</td>
+                    <td class="text-right">
+                        {% if fs.leave_encashment_statutory != None %}{{ fs.currency }} {{ fs.leave_encashment_statutory|floatformat:2 }}
+                        {% else %}<span class="info-empty">unknown</span>{% endif %}
+                    </td>
+                    <td class="fs-basis">reference only — not added to the net figure</td>
+                </tr>
+                <tr>
+                    <td>Outstanding recoverables</td>
+                    <td class="text-right fs-neg">
+                        {% if fs.recoverables_total %}−{{ fs.currency }} {{ fs.recoverables_total|floatformat:2 }}
+                        {% else %}{{ fs.currency }} 0.00{% endif %}
+                    </td>
+                    <td class="fs-basis">{{ fs.recoverables_count }} open item{{ fs.recoverables_count|pluralize }}</td>
+                </tr>
+                <tr>
+                    <td>Outstanding carryovers</td>
+                    <td class="text-right fs-neg">
+                        {% if fs.carryover_total %}−{{ fs.currency }} {{ fs.carryover_total|floatformat:2 }}
+                        {% else %}{{ fs.currency }} 0.00{% endif %}
+                    </td>
+                    <td class="fs-basis"></td>
+                </tr>
+            </tbody>
+        </table>
+
+        {% if fs.leave_encashment_shortfall %}
+        <div class="fs-note fs-note-warn">
+            Policy encashment is {{ fs.currency }} {{ fs.leave_encashment_shortfall|floatformat:2 }} below the Article 29 statutory floor.
+        </div>
+        {% endif %}
+        {% if fs.for_cause_risk %}
+        <div class="fs-note fs-note-bad">Gratuity forfeiture risk flagged — see notes below.</div>
+        {% endif %}
+
+        {% if fs.notes %}
+        <div class="fs-notes">
+            <div class="salary-history-title">Notes</div>
+            <ul>
+                {% for n in fs.notes %}<li>{{ n }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        {% endwith %}
+        {% endif %}
+
+    </div>
+</div>
+
+<style>
+.fs-badge { font-size:.68rem; font-weight:650; color:#64748B; background:#F1F5F9;
+  border:1px solid #E2E8F0; border-radius:20px; padding:3px 10px; white-space:nowrap; }
+.fs-asof { font-size:.82rem; color:var(--text-secondary); margin-bottom:1rem; }
+.fs-net-wrap { text-align:center; padding:.5rem 0 1rem; border-bottom:1px solid var(--border-color); margin-bottom:1rem; }
+.fs-net-unknown { font-size:.9rem; color:#B45309; font-weight:600; padding:.4rem 0; }
+.fs-table td, .fs-table th { white-space:normal; }
+.fs-basis { color:var(--text-secondary); font-size:.74rem; }
+.fs-neg { color:#B91C1C; }
+.fs-row-muted td { color:var(--text-secondary); font-style:italic; }
+.fs-note { margin-top:.85rem; padding:.55rem .8rem; border-radius:8px; font-size:.8rem; }
+.fs-note-warn { background:#FFFBEB; color:#B45309; border:1px solid #FDE68A; }
+.fs-note-bad { background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; }
+.fs-notes { margin-top:1rem; }
+.fs-notes ul { margin:.4rem 0 0; padding-left:1.1rem; }
+.fs-notes li { font-size:.78rem; color:var(--text-secondary); margin-bottom:.3rem; }
+
+/* Dark mode */
+[data-theme="dark"] .fs-badge { color: var(--text-muted); background: var(--bg-light); border-color: var(--border-color); }
+[data-theme="dark"] .fs-net-unknown { color: #fbbf24; }
+[data-theme="dark"] .fs-neg { color: #fca5a5; }
+[data-theme="dark"] .fs-note-warn { background: rgba(245, 158, 11, 0.14); color: #fde68a; border-color: rgba(245, 158, 11, 0.35); }
+[data-theme="dark"] .fs-note-bad { background: rgba(239, 68, 68, 0.14); color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
+</style>

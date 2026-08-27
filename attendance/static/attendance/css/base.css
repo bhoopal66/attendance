@@ -1756,3 +1756,170 @@ main { flex: 1; }
         grid-template-columns: 1fr;
     }
 }
+
+/* ============================================
+   Theme Switch (light / dark toggle)
+   ============================================ */
+
+.theme-switch {
+    position: relative;
+    width: 42px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-full);
+    background: var(--border-color);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.2s ease;
+}
+
+.theme-switch:hover {
+    background: var(--text-light);
+}
+
+.theme-switch-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #D97706;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    transition: transform 0.2s ease;
+}
+
+[data-theme="dark"] .theme-switch {
+    background: var(--primary-color);
+}
+
+[data-theme="dark"] .theme-switch:hover {
+    background: var(--primary-hover);
+}
+
+[data-theme="dark"] .theme-switch-thumb {
+    transform: translateX(18px);
+    color: #1e293b;
+}
+
+.theme-icon-moon {
+    display: none;
+}
+
+[data-theme="dark"] .theme-icon-sun {
+    display: none;
+}
+
+[data-theme="dark"] .theme-icon-moon {
+    display: block;
+}
+
+/* ============================================
+   Dark Mode
+   ============================================
+   Sidebar stays dark in both themes (see --sidebar-* tokens
+   above), so only the light-mode surface/text/border tokens
+   and the handful of hardcoded-light components below need
+   dark equivalents. Everything else in this file already
+   reads from these custom properties and re-themes for free.
+*/
+
+html[data-theme="dark"] {
+    --bg-color: #0B1220;
+    --bg-light: #131B2E;
+    --card-bg: #121A2E;
+    --surface-color: #121A2E;
+    --hover-color: #1A2338;
+    --text-color: #E8EDF7;
+    --text-primary: #E8EDF7;
+    --text-secondary: #C3CDDF;
+    --text-muted: #93A0B8;
+    --text-light: #6B7A94;
+    --border-color: #26324A;
+    --border-light: #1C2740;
+
+    --primary-light: rgba(249, 115, 22, 0.16);
+    --accent-purple-light: rgba(99, 102, 241, 0.2);
+    --success-light: rgba(16, 185, 129, 0.16);
+    --warning-light: rgba(245, 158, 11, 0.16);
+    --danger-light: rgba(239, 68, 68, 0.16);
+    --info-light: rgba(59, 130, 246, 0.16);
+}
+
+/* Top bar / chrome */
+[data-theme="dark"] .top-bar {
+    background: var(--card-bg);
+    border-bottom-color: var(--border-color);
+}
+
+[data-theme="dark"] .topbar-user {
+    background: var(--card-bg);
+}
+
+[data-theme="dark"] .sidebar-dropdown-menu {
+    background: var(--card-bg);
+}
+
+/* Cards, stats, buttons */
+[data-theme="dark"] .stat-card,
+[data-theme="dark"] .glass-card,
+[data-theme="dark"] .btn-secondary,
+[data-theme="dark"] .modern-table-wrapper,
+[data-theme="dark"] .filter-bar,
+[data-theme="dark"] .dropdown-header,
+[data-theme="dark"] .dropdown-request,
+[data-theme="dark"] .approval-modal {
+    background: var(--card-bg);
+}
+
+[data-theme="dark"] .btn-sm-approve,
+[data-theme="dark"] .btn-sm-decline {
+    background: var(--bg-light);
+}
+
+/* Form fields */
+[data-theme="dark"] input[type="text"],
+[data-theme="dark"] input[type="email"],
+[data-theme="dark"] input[type="password"],
+[data-theme="dark"] input[type="date"],
+[data-theme="dark"] input[type="time"],
+[data-theme="dark"] input[type="number"],
+[data-theme="dark"] input[type="search"],
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+    background: var(--bg-light);
+    color: var(--text-color);
+}
+
+[data-theme="dark"] select {
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2393A0B8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+}
+
+/* Badges / attendance status pills — flip literal-dark text to a
+   lighter shade so it stays legible once the pastel background
+   becomes a translucent dark tint */
+[data-theme="dark"] .badge-gray { background: var(--bg-light); }
+
+[data-theme="dark"] .status-present { background: rgba(34, 197, 94, 0.16);  color: #6ee7b7; }
+[data-theme="dark"] .status-absent  { background: rgba(239, 68, 68, 0.16);  color: #fca5a5; }
+[data-theme="dark"] .status-half    { background: rgba(234, 179, 8, 0.16);  color: #fde047; }
+[data-theme="dark"] .status-holiday { background: rgba(99, 102, 241, 0.18); color: #a5b4fc; }
+
+/* Approval modal notices */
+[data-theme="dark"] .no-data-warning { color: #fde68a; border-color: rgba(245, 158, 11, 0.35); }
+[data-theme="dark"] .remote-notice   { color: #93c5fd; border-color: rgba(59, 130, 246, 0.35); }
+[data-theme="dark"] .approval-message.success { color: #6ee7b7; }
+[data-theme="dark"] .approval-message.error   { color: #fca5a5; }
+[data-theme="dark"] .time-display { border-color: rgba(249, 115, 22, 0.35); }
+
+/* Sidebar dropdown / approval buttons — pastel borders re-tuned so they
+   read as tinted outlines rather than washed-out light-mode leftovers */
+[data-theme="dark"] .btn-sm-approve { border-color: rgba(16, 185, 129, 0.4); }
+[data-theme="dark"] .btn-sm-decline:hover { border-color: rgba(239, 68, 68, 0.4); }
+[data-theme="dark"] .btn-approve-modal:disabled { background: var(--border-color); color: var(--text-light); }
+[data-theme="dark"] .btn-cancel-modal:hover { background: var(--border-color); }

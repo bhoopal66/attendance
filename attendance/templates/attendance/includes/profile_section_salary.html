@@ -76,6 +76,23 @@
                 {% endif %}
             </div>
 
+            {% elif employee.salary %}
+            <!-- Employee.salary is set but no SalaryStructure revision has ever been recorded —
+                 e.g. it was set via Employee Management before that path wrote history, or
+                 directly in Django admin. Show the real figure rather than "not set", but make
+                 the gap visible instead of silently treating it as a normal structured salary. -->
+            <div class="salary-gross-wrap">
+                <div class="salary-gross-label">Current Gross</div>
+                <div class="salary-gross-value">
+                    {{ employee.currency|default:"AED" }}
+                    <span class="salary-gross-number">{{ employee.salary|floatformat:2 }}</span>
+                </div>
+                <div class="salary-gross-since salary-legacy-note">
+                    No salary revision has been recorded for this employee, so the component
+                    breakdown and effective date are unknown. Use <strong>Revise Salary</strong>
+                    below to record one.
+                </div>
+            </div>
             {% else %}
             <!-- No salary structure yet -->
             <div class="salary-empty">
@@ -374,6 +391,16 @@
     color: var(--primary-color);
     padding: .3rem 0 .4rem;
 }
+
+.salary-legacy-note { color: #B45309; }
+
+/* Dark mode — this include had no dark-mode pass yet */
+[data-theme="dark"] .salary-comp-bar-wrap { background: var(--border-color); }
+[data-theme="dark"] .salary-history-table td { border-bottom-color: var(--border-light); }
+[data-theme="dark"] .salary-row-current td { background: rgba(249, 115, 22, 0.1); }
+[data-theme="dark"] .salary-status-approved { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+[data-theme="dark"] .salary-status-superseded { background: var(--bg-light); color: var(--text-muted); }
+[data-theme="dark"] .salary-legacy-note { color: #fbbf24; }
 </style>
 
 <script>

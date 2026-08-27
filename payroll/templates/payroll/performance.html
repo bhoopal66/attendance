@@ -118,6 +118,20 @@
     color: var(--text-secondary); font-size: .85rem;
 }
 </style>
+<style>
+/* Dark-mode overrides — hand-tuned to the shared app palette (see base.css
+   html[data-theme="dark"]) rather than a raw per-page HSL transform, so this
+   page's grays/accents match every other admin page exactly. */
+[data-theme="dark"] .kind-tag { background: var(--bg-light); color: var(--text-muted); }
+[data-theme="dark"] .kind-tag.remote { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+[data-theme="dark"] .pct-bar-track { background: var(--bg-light); }
+[data-theme="dark"] .perf-status.achieved  { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+[data-theme="dark"] .perf-status.near      { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+[data-theme="dark"] .perf-status.below     { background: rgba(239, 68, 68, 0.16);  color: #fca5a5; }
+[data-theme="dark"] .perf-status.no_target { background: var(--bg-light); color: var(--text-muted); }
+[data-theme="dark"] .tgt-input.saved { border-color: rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.14); }
+[data-theme="dark"] .tgt-input.error { border-color: rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.14); }
+</style>
 {% endblock %}
 
 {% block content %}

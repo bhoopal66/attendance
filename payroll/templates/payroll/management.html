@@ -61,6 +61,7 @@
     color: var(--primary-color); text-decoration: none;
 }
 .run-strip a:hover { text-decoration: underline; }
+.run-strip .fully-posted { color: #14532D; }
 
 /* ── Panels ─────────────────────────────────────────────────────────────────── */
 .panel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; margin-bottom: 1.5rem; }
@@ -136,6 +137,31 @@
 }
 .quick-links a:hover { opacity: .88; color: #fff; }
 </style>
+<style>
+/* Dark-mode overrides — hand-tuned to the shared app palette (see base.css
+   html[data-theme="dark"]) rather than a raw per-page HSL transform, so this
+   page's grays/accents match every other admin page exactly. */
+[data-theme="dark"] .kpi-card .v.pos { color: #6ee7b7; }
+[data-theme="dark"] .kpi-card .v.neg { color: #fca5a5; }
+[data-theme="dark"] .run-pill.draft    { background: var(--bg-light); color: var(--text-muted); }
+[data-theme="dark"] .run-pill.review   { background: rgba(245,158,11,.16); color: #fde68a; }
+[data-theme="dark"] .run-pill.approved { background: rgba(16,185,129,.16);  color: #6ee7b7; }
+[data-theme="dark"] .run-pill.locked   { background: rgba(249,115,22,.16);  color: #fdba74; }
+[data-theme="dark"] .run-pill.paid     { background: rgba(16,185,129,.16);  color: #6ee7b7; }
+[data-theme="dark"] .run-pill.posted   { background: rgba(59,130,246,.16);  color: #93c5fd; }
+[data-theme="dark"] .badge.blocker { background: rgba(239,68,68,.16);  color: #fca5a5; }
+[data-theme="dark"] .badge.warning { background: rgba(245,158,11,.16); color: #fde68a; }
+[data-theme="dark"] .badge.ok      { background: rgba(16,185,129,.16); color: #6ee7b7; }
+[data-theme="dark"] .perf-status.achieved { background: rgba(16,185,129,.16); color: #6ee7b7; }
+[data-theme="dark"] .perf-status.near     { background: rgba(245,158,11,.16); color: #fde68a; }
+[data-theme="dark"] .perf-status.below    { background: rgba(239,68,68,.16);  color: #fca5a5; }
+[data-theme="dark"] .contrib-pos { color: #6ee7b7; }
+[data-theme="dark"] .contrib-neg { color: #fca5a5; }
+[data-theme="dark"] .alert-item.blocker { border-left-color: #ef4444; background: rgba(239,68,68,.1); }
+[data-theme="dark"] .alert-item.warning { border-left-color: #f59e0b; background: rgba(245,158,11,.1); }
+[data-theme="dark"] .dh-box .v.warn { color: #fca5a5; }
+[data-theme="dark"] .run-strip .fully-posted { color: #6ee7b7; }
+</style>
 {% endblock %}
 
 {% block content %}
@@ -162,7 +188,7 @@
         {% if run.next_action_label %}
         <span style="font-size:.76rem; color:var(--text-secondary);">Next: {{ run.next_action_label }}</span>
         {% else %}
-        <span style="font-size:.76rem; color:#14532D; font-weight:600;">Fully posted ✓</span>
+        <span class="fully-posted" style="font-size:.76rem; font-weight:600;">Fully posted ✓</span>
         {% endif %}
         <a href="{% url 'payroll_run_detail' year=year month=month %}">Open run page →</a>
     </div>

@@ -336,6 +336,20 @@
     color: var(--primary-color, #F97316);
     font-variant-numeric: tabular-nums;
 }
+
+/* Dark mode */
+[data-theme="dark"] .cost-hero { background: rgba(249, 115, 22, 0.1); }
+[data-theme="dark"] .cost-label,
+[data-theme="dark"] .cost-line-label,
+[data-theme="dark"] .cost-history-title,
+[data-theme="dark"] .cost-preview-label { color: var(--text-muted); }
+[data-theme="dark"] .cost-effective { color: var(--text-light); }
+[data-theme="dark"] .cost-line:nth-child(odd) { background: var(--bg-light); }
+[data-theme="dark"] .cost-line-value { color: var(--text-color); }
+[data-theme="dark"] .cost-notes-text { color: var(--text-secondary); }
+[data-theme="dark"] .cost-history-table th { background: var(--bg-light); color: var(--text-muted); }
+[data-theme="dark"] .cost-history-table td { border-bottom-color: var(--border-light); color: var(--text-secondary); }
+[data-theme="dark"] .cost-preview-bar { background: rgba(249, 115, 22, 0.1); border-color: rgba(249, 115, 22, 0.3); }
 </style>
 
 <script>

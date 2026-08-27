@@ -1,6 +1,6 @@
 {% extends "attendance/base.html" %}
 {% load humanize %}
-{% block title %}Compliance Watchlist{% endblock %}
+{% block title %}Compliance Watchlist · Taamul{% endblock %}
 
 {% block content %}
 <div class="cw-wrap">
@@ -146,5 +146,48 @@
 .cw-missing  { background:#f1f5f9; color:#64748b; }
 .cw-valid, .cw-ok-pill { background:#dcfce7; color:#15803d; }
 .cw-grey     { background:#f1f5f9; color:#475569; }
+</style>
+<style>
+/* Dark-mode overrides — hand-tuned to match the rest of the app's dark
+   palette (translucent accent tints over the shared navy card/bg tones
+   from base.css), replacing an earlier algorithmic HSL pass whose flat,
+   fully-opaque dark hues (e.g. #3b1111) didn't match that undertone.
+
+   Note: .cw-expired/.cw-tier30/.cw-tier60/.cw-tier90/.cw-missing/.cw-ok
+   are each used BOTH as a stat-tile modifier (".cw-stat.cw-expired") and
+   standalone as a pill class (".cw-expired") — the light-mode CSS above
+   relies on that shared class name so the stat tile picks up the pill's
+   background/color cascade with its own border-color layered on top.
+   The dark rules below preserve that same split on purpose. */
+[data-theme="dark"] .cw-head h1 { color: #E8EDF7; }
+[data-theme="dark"] .cw-sub { color: #93A0B8; }
+[data-theme="dark"] .cw-btn { background: #121A2E; color: #C3CDDF; border-color: #26324A; }
+[data-theme="dark"] .cw-btn-primary { background: #1D4ED8; color: #fff; border-color: #1D4ED8; }
+[data-theme="dark"] .cw-empty { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.35); color: #C3CDDF; }
+[data-theme="dark"] .cw-clear { background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.35); color: #6ee7b7; }
+[data-theme="dark"] .cw-stat { background: #121A2E; border-color: #26324A; }
+[data-theme="dark"] .cw-stat.cw-expired { border-color: rgba(239, 68, 68, 0.35); }
+[data-theme="dark"] .cw-stat.cw-tier30  { border-color: rgba(249, 115, 22, 0.35); }
+[data-theme="dark"] .cw-stat.cw-tier60  { border-color: rgba(245, 158, 11, 0.35); }
+[data-theme="dark"] .cw-stat.cw-tier90  { border-color: rgba(234, 179, 8, 0.35); }
+[data-theme="dark"] .cw-stat.cw-missing { border-color: #26324A; }
+/* .cw-ok has no shared pill-class counterpart (unlike expired/tier30/
+   tier60/tier90/missing above), so its text color needs its own explicit
+   override here. */
+[data-theme="dark"] .cw-stat.cw-ok      { border-color: rgba(16, 185, 129, 0.35); color: #6ee7b7; }
+[data-theme="dark"] .cw-line { color: #93A0B8; }
+[data-theme="dark"] .cw-table-wrap { background: #121A2E; border-color: #26324A; }
+[data-theme="dark"] .cw-table th { color: #93A0B8; background: #121A2E; border-bottom-color: #26324A; }
+[data-theme="dark"] .cw-table td { border-bottom-color: #1C2740; }
+[data-theme="dark"] .cw-table a { color: #93C5FD; }
+[data-theme="dark"] .cw-tcr, [data-theme="dark"] .cw-date { color: #6B7A94; }
+[data-theme="dark"] .cw-none { color: #4B5A75; }
+[data-theme="dark"] .cw-expired  { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+[data-theme="dark"] .cw-tier30   { background: rgba(249, 115, 22, 0.16); color: #fdba74; }
+[data-theme="dark"] .cw-tier60   { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+[data-theme="dark"] .cw-tier90   { background: rgba(234, 179, 8, 0.16);  color: #fde047; }
+[data-theme="dark"] .cw-missing  { background: #1A2338; color: #93A0B8; }
+[data-theme="dark"] .cw-valid, [data-theme="dark"] .cw-ok-pill { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+[data-theme="dark"] .cw-grey     { background: #1A2338; color: #C3CDDF; }
 </style>
 {% endblock %}

@@ -203,6 +203,13 @@ def update_employee(request):
             remote.full_clean(exclude=['extension_id'])
             inhouse.save()
             remote.save()
+            if 'salary' in data:
+                # SalaryStructure is in-house only (attendance/models.py) — the
+                # remote side of a linked pair has no revision history to write.
+                from ..services_salary_structure import sync_salary_from_field_edit
+                sync_salary_from_field_edit(
+                    inhouse, request.user.username,
+                    reason='Updated via Employee Management (linked employee)')
             if 'salary_cycle_start_day' in data:
                 from ..services_salary_cycle import set_employee_cycle_override
                 eff_date = data.get('salary_cycle_effective_date') or datetime.date.today().isoformat()
@@ -259,6 +266,12 @@ def update_employee(request):
     try:
         emp.full_clean(exclude=['person_id', 'extension_id'])
         emp.save()
+        if 'salary' in data and employee_type == 'inhouse':
+            # SalaryStructure is in-house only — RemoteEmployee has no
+            # revision history to write.
+            from ..services_salary_structure import sync_salary_from_field_edit
+            sync_salary_from_field_edit(emp, request.user.username,
+                                         reason='Updated via Employee Management')
         if 'salary_cycle_start_day' in data:
             from ..services_salary_cycle import set_employee_cycle_override
             eff_date = data.get('salary_cycle_effective_date') or datetime.date.today().isoformat()
@@ -359,6 +372,20 @@ def _merge_inhouse_employees(keep, drop):
 
     # Archive drop's current person_id so future uploads still resolve correctly
     EmployeeIDAlias.objects.get_or_create(employee=keep, person_id=drop.person_id)
+
+    # Rebuild keep's monthly summaries. The transfers above are bulk queryset
+    # updates, so the MonthlySummary invalidation signals never fire for them,
+    # and the summary rows carried over from drop describe only drop's half of
+    # the merged attendance. Payroll computes these figures live, but the
+    # reports and exports that read the stored rows would otherwise show the
+    # pre-merge numbers indefinitely.
+    from ..services_summary import store as _store_summary
+    merged_months = sorted({
+        (d.year, d.month) for d in
+        AttendanceRecord.objects.filter(employee=keep).values_list('date', flat=True)
+    })
+    for _year, _month in merged_months:
+        _store_summary(keep, _year, _month)
 
     drop.delete()
 

@@ -70,6 +70,31 @@ from .utils import section_required
 logger = logging.getLogger('attendance')
 
 
+def _get_employee_by_person_id(person_id):
+    """Resolve an Employee for a profile URL keyed on person_id.
+
+    person_id is only unique together with name (attendance/models.py:
+    Employee.Meta.unique_together) — biometric machine slots get reassigned
+    to a different named employee over time, so two Employee rows can
+    legitimately share a person_id (one active, one a former leaver).
+    get_object_or_404 with a plain person_id= filter would raise
+    MultipleObjectsReturned (an uncaught 500) in that case, so disambiguate
+    here instead: prefer an active employee, then the most recently updated.
+    """
+    from django.http import Http404
+    matches = list(Employee.objects.filter(person_id=person_id).order_by('-updated_at'))
+    if not matches:
+        raise Http404('Employee not found')
+    if len(matches) > 1:
+        logger.warning(
+            'Duplicate person_id=%s shared by employee ids %s — picking best match',
+            person_id, [m.pk for m in matches])
+        active = [m for m in matches if m.is_active]
+        if active:
+            matches = active
+    return matches[0]
+
+
 # Default onboarding checklist items — keys are stable IDs, values are labels
 ONBOARDING_ITEMS = {
     'offer_letter':       'Offer letter signed',
@@ -90,7 +115,7 @@ def employee_profile(request, person_id):
     GET  — render 360° profile page for the given in-house employee.
     POST — update the section specified by ?section= query param.
     """
-    employee = get_object_or_404(Employee, person_id=person_id)
+    employee = _get_employee_by_person_id(person_id)
 
     if request.method == 'POST':
         return _handle_section_post(request, employee)
@@ -196,6 +221,16 @@ def employee_profile(request, person_id):
     audit_trail_page = Paginator(employee_audit_trail(employee), 25).get_page(
         request.GET.get('audit_page'))
 
+    # Final settlement — a live, read-only estimate (see services_final_settlement
+    # for what it deliberately refuses to guess). Imported lazily, same
+    # attendance→payroll cycle concern as perf_trend/sunday_entitlement above.
+    try:
+        from payroll.services_final_settlement import estimate as estimate_final_settlement
+        final_settlement = estimate_final_settlement(employee)
+    except Exception:
+        logger.exception('Final settlement estimate unavailable for employee %s', employee.pk)
+        final_settlement = None
+
     context = {
         'employee':           employee,
         'managers':           managers,
@@ -234,6 +269,7 @@ def employee_profile(request, person_id):
         'asset_type_choices':     EmployeeAsset.ASSET_TYPE_CHOICES,
         'asset_condition_choices': EmployeeAsset.CONDITION_CHOICES,
         'audit_trail_page':       audit_trail_page,
+        'final_settlement':       final_settlement,
         # Phase 10 — performance
         'perf_trend':    perf_trend,
         'perf_current':  perf_current,
@@ -910,7 +946,7 @@ def compliance_reveal(request, person_id):
     Reading an Emirates ID is an event. If nobody can answer "who looked at
     this and when", masking it on the page was theatre.
     """
-    employee = get_object_or_404(Employee, person_id=person_id)
+    employee = _get_employee_by_person_id(person_id)
     group = (request.POST.get('group') or '').strip()
     key = (request.POST.get('key') or '').strip()
 

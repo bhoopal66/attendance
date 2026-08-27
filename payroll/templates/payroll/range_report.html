@@ -95,7 +95,7 @@
 .rr-table td { padding: 9px 14px; border-bottom: 1px solid #f2f5f9; vertical-align: middle; }
 .rr-table td.num { text-align: right; font-family: monospace; }
 
-/* Phase E11 — matching hairline grid (see test_dashboard.html). */
+/* Phase E11 — matching hairline grid (see dashboard.html). */
 /* 1px, not 0.5px: Chromium clamps cell borders to one physical pixel, so
    thinness comes from the lighter tint rather than the declared width. */
 .rr-table th, .rr-table td { border-right: 1px solid #f2f5f9; }
@@ -140,6 +140,18 @@
 .rr-presets a:hover { background: var(--primary-color); color: #fff; border-color: var(--primary-color); }
 .rr-preset-note { font-weight: 400; opacity: .7; }
 .rr-window-note { font-size: .64rem; color: var(--text-secondary); margin-top: 3px; }
+</style>
+<style>
+/* Dark-mode overrides — hand-tuned to the shared app palette (see base.css
+   html[data-theme="dark"]) rather than a raw per-page HSL transform, so this
+   page's grays/accents match every other admin page exactly. */
+[data-theme="dark"] .rr-table td { border-bottom-color: var(--border-color); }
+[data-theme="dark"] .rr-table th, [data-theme="dark"] .rr-table td { border-right-color: var(--border-color); }
+[data-theme="dark"] .rr-table .val-negative { color: #fca5a5; }
+[data-theme="dark"] .rr-table .val-positive { color: #6ee7b7; }
+[data-theme="dark"] .rr-months-badge.complete { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+[data-theme="dark"] .rr-months-badge.partial  { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+[data-theme="dark"] .rr-presets a { background: var(--bg-light); color: var(--text-secondary); border-color: var(--border-color); }
 </style>
 {% endblock %}
 
@@ -288,7 +300,7 @@
                 <tr>
                     <td>
                         <span class="rr-emp-name" onclick="rrOpenBreakdown({{ forloop.counter0 }})">{{ row.employee_name }}</span>
-                        {% if row.currency_mismatch %}<span title="Currency changed during this range" style="color:#DC2626;">⚠</span>{% endif %}
+                        {% if row.currency_mismatch %}<span title="Currency changed during this range" style="color:var(--danger-color);">⚠</span>{% endif %}
                     </td>
                     <td class="muted">{{ row.department|default:"—" }}</td>
                     <td>

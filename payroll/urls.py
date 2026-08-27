@@ -12,12 +12,10 @@ from . import views_loans
 from . import views_rules
 from . import views_paid_holidays
 from . import views_headcount
-from . import views_debug
 from . import views_salary_cycle
 
 urlpatterns = [
-    path('', views.payroll_test_dashboard, name='payroll_dashboard'),
-    path('old/', views.payroll_dashboard, name='payroll_dashboard_old'),
+    path('', views.payroll_dashboard, name='payroll_dashboard'),
     # Bank management
     path('banks/', views.manage_banks, name='manage_banks'),
     path('api/banks/', views.banks_api, name='banks_api'),
@@ -73,8 +71,6 @@ urlpatterns = [
     # Freeze / unfreeze payroll month
     path('api/freeze/', views.freeze_payroll, name='freeze_payroll'),
     path('api/unfreeze/', views.unfreeze_payroll, name='unfreeze_payroll'),
-    # Legacy test URL — redirect to main for backward-compat
-    path('test/', views.payroll_test_dashboard, name='payroll_test_dashboard'),
     # Mark as Paid / Unmark
     path('api/mark-paid/', views.mark_paid_salary, name='mark_paid_salary'),
     path('api/unmark-paid/', views.unmark_paid_salary, name='unmark_paid_salary'),
@@ -130,7 +126,4 @@ urlpatterns = [
 
     # Phase D — Range / Annual Report
     path('range-report/', views_range_report.range_report, name='payroll_range_report'),
-
-    # TEMPORARY — Phase D investigation diagnostic (read-only). Remove after use.
-    path('api/debug/snapshot/', views_debug.inspect_snapshot, name='debug_snapshot'),
 ]

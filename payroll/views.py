@@ -57,6 +57,7 @@ from .models import (
 from .services_deduction_rules import check_proposed as check_proposed_deduction
 from .services import get_effective_salary_structure
 from .services import convert_employee_deduction_currency
+from .services import employed_in_month
 
 FOREIGN_CURRENCIES = ('INR', 'NPR')  # non-AED currencies with dashboard-level differentiation
 
@@ -129,29 +130,74 @@ def _leave_days_in_month(leave, month_start, month_end):
     return round(effective * overlap_span / full_span)
 
 
-def _annual_leave_day_counts(al, month_start, month_end):
-    """Return (total_days, 0) for the annual leave overlap with the month.
+def _annual_leave_day_counts(al, month_start, month_end, holiday_dates=None,
+                             excluded_dates=None):
+    """Return (working_days, non_working_days) for the annual leave overlap with the month.
 
-    total_days — all calendar days in the overlap (Mon–Sun, including holidays).
-                 MonthlySummary.leave_days now includes Sundays/holidays within
-                 AnnualLeave periods, so the base deduction already covers them.
-                 The second element is always 0; it exists only for call-site
-                 compatibility and has no financial effect.
+    working_days — Mon–Sat, non-holiday days in the overlap.
+    non_working_days — Sundays and custom holidays in the overlap.
+
+    excluded_dates — days outside the employment window (see not_employed_dates).
+    A leave span is routinely recorded running past someone's last day, and
+    those days are already charged in full, calendar day by calendar day, as
+    pro_rata_deduction. Counting them here as well billed the same day twice:
+    a leaver whose annual leave ran a month past their exit was charged the
+    Sundays of a month in which they were no longer employed, turning an
+    otherwise exactly-zero month negative and stamping a carryover that then
+    compounded into the following month.
+
+    Sundays/holidays inside an AnnualLeave span must never be folded into
+    working_days: doing so lets them get compensated at salary_pct% as if
+    they were an ordinary leave day, and annual_leave_extra_deduction (which
+    is supposed to charge (100 − salary_pct)% for them) silently comes out
+    to 0. Splitting the same way here as the cross-month path does keeps a
+    Sunday inside annual leave from ever reading as a paid "working" day,
+    regardless of the employee's pay cycle.
     """
     overlap_start = max(al.start_date, month_start)
     overlap_end = min(al.end_date, month_end)
     if overlap_end < overlap_start:
         return 0, 0
 
-    total_days = (overlap_end - overlap_start).days + 1
-    return total_days, 0
+    if holiday_dates is None:
+        holiday_dates = set(Holiday.objects.filter(
+            date__gte=overlap_start, date__lte=overlap_end
+        ).values_list('date', flat=True))
+
+    working_days = non_working_days = 0
+    d = overlap_start
+    while d <= overlap_end:
+        if excluded_dates and d in excluded_dates:
+            d += datetime.timedelta(days=1)
+            continue
+        if d.weekday() == 6 or d in holiday_dates:
+            non_working_days += 1
+        else:
+            working_days += 1
+        d += datetime.timedelta(days=1)
+    return working_days, non_working_days
 
 
-def _sales_annual_leave_compensation(emp, emp_type, year, month, month_start, month_end, daily_rate):
-    """Annual leave compensation for sales fixed-salary / attendance-based employees.
+def _sales_annual_leave_compensation(emp, emp_type, year, month, month_start, month_end,
+                                     daily_rate, excluded_dates=None):
+    """Annual leave compensation/charge-back for sales fixed-salary / attendance-based employees.
+
+    Returns (compensation, leave_working_days, extra_deduction).
 
     The sales absent_days calculation uses total_working_days (excluding Sundays/holidays),
     so compensation must also count only working days within each leave period.
+
+    Sundays/custom holidays INSIDE the leave span are never touched by
+    total_working_days (which already excludes them) or by working_days above
+    — so unlike the in-house calculation, nothing here charged them at all.
+    An employee on unpaid or partially-paid leave still got those days paid in
+    full for free. extra_deduction charges the missing (100 - salary_pct)% for
+    each such day, mirroring _get_inhouse_payroll_row's annual_leave_extra_deduction.
+
+    excluded_dates — days outside the employment window, skipped for the same
+    reason as in _annual_leave_day_counts: they are already charged in full
+    elsewhere (pro_rata_deduction, or the whole-month absence rule), so
+    counting them here bills the same day twice.
     """
     holiday_dates = set(
         Holiday.objects.filter(
@@ -168,21 +214,29 @@ def _sales_annual_leave_compensation(emp, emp_type, year, month, month_start, mo
         )
 
     compensation = 0.0
+    extra_deduction = 0.0
     leave_working_days = 0
     for al in al_qs:
         overlap_start = max(al.start_date, month_start)
         overlap_end = min(al.end_date, month_end)
         curr = overlap_start
         working_days = 0
+        non_working_days = 0
         while curr <= overlap_end:
+            if excluded_dates and curr in excluded_dates:
+                curr += datetime.timedelta(days=1)
+                continue
             if curr.weekday() != 6 and curr not in holiday_dates:
                 working_days += 1
+            else:
+                non_working_days += 1
             curr += datetime.timedelta(days=1)
         leave_working_days += working_days
         salary_pct = float(al.salary_percentage) if al.is_paid else 0.0
         compensation += daily_rate * working_days * salary_pct / 100.0
+        extra_deduction += daily_rate * non_working_days * (100.0 - salary_pct) / 100.0
 
-    return round(compensation, 2), leave_working_days
+    return round(compensation, 2), leave_working_days, round(extra_deduction, 2)
 
 
 # Legacy fallback if a foreign currency has no CommissionTierSettings row yet.
@@ -435,22 +489,83 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
         effective_work_days = full_days + half_days * 0.5
         days_in_month = days_in_period
     else:
-        summary = MonthlySummary.objects.filter(
-            employee=emp, year=year, month=month
-        ).first()
-        if summary:
-            half_days = summary.half_days or 0
-            full_days = summary.working_days - half_days
-            effective_work_days = full_days + (half_days * 0.5)
-            absent_days = summary.leave_days or 0
-            late_days = summary.late_days or 0
-        else:
-            full_days = 0
+        # Calendar-month period. These figures used to be read from the stored
+        # MonthlySummary row — a cache that nothing invalidated, so leave
+        # assigned (or a holiday declared, or punches uploaded) after the month
+        # was last summarised silently left payroll paying the pre-change
+        # numbers. Compute them live from the same shared calculator that
+        # writes that cache instead: identical arithmetic, but it cannot be
+        # stale, and an employee-month that was never summarised at all is now
+        # counted rather than silently treated as a full month worked.
+        from attendance.services_summary import compute as _compute_summary
+        summary = _compute_summary(emp, year, month)
+        # Fixed salary: punch-in alone = present, no late/half-day penalty —
+        # same rule the live report and the cross-month branch above apply.
+        if emp.is_fixed_salary:
             half_days = 0
-            effective_work_days = 0.0
-            absent_days = 0
-            late_days = 0
+            full_days = summary['working_days']
+        else:
+            half_days = summary['half_days'] or 0
+            full_days = summary['working_days'] - half_days
+        effective_work_days = full_days + (half_days * 0.5)
+        absent_days = summary['leave_days'] or 0
+        late_days = 0 if emp.is_fixed_salary else (summary['late_days'] or 0)
         days_in_month = calendar.monthrange(year, month)[1]
+
+    # Annual leave spans overlapping this month, fetched once and reused below
+    # both to strip Sundays/holidays back out of absent_days (calendar-month
+    # path only — the cross-month loop above already skips them) and to
+    # compute the compensation/extra-deduction split further down.
+    annual_leaves = AnnualLeave.objects.filter(
+        employee=emp,
+        start_date__lte=month_end,
+        end_date__gte=month_start,
+    )
+    # Days outside the employment window are charged once, as pro_rata_deduction.
+    # Annual leave overlapping them must not charge them a second time.
+    _al_excluded = not_employed_dates(emp, month_start, month_end)
+    if not _cross_month:
+        # MonthlySummary.leave_days (recalculate_summaries.py) already folds
+        # Sundays/custom holidays inside an AnnualLeave span into absent_days,
+        # deducting a full daily_rate for them. annual_leave_extra_deduction
+        # below separately charges only (100 - salary_pct)% for those same
+        # days. Left alone, that's a double deduction on top of the shortfall
+        # — strip them back out here so each such day is deducted exactly
+        # once, matching how the cross-month branch never counts them as
+        # absent in the first place.
+        _holiday_dates = set(Holiday.objects.filter(
+            date__gte=month_start, date__lte=month_end
+        ).values_list('date', flat=True))
+        _al_non_working_total = 0
+        for _al in annual_leaves:
+            # Deliberately NOT filtered by _al_excluded. This strip exists to
+            # keep a Sunday inside an annual-leave span out of absent_days so
+            # it is charged exactly once — by the charge-back when the day is
+            # inside employment, by pro_rata_deduction when it is outside.
+            # Filtering here would leave the out-of-employment Sundays sitting
+            # in absent_days and simply relocate the double charge.
+            _, _al_nw = _annual_leave_day_counts(
+                _al, month_start, month_end, _holiday_dates)
+            _al_non_working_total += _al_nw
+        absent_days = max(0, absent_days - _al_non_working_total)
+
+        # recalculate_summaries.py builds leave_days from raw AttendanceRecord
+        # rows with no idea of joining_date/leaving_date — a working day
+        # before someone joined or after they left has no record (or a blank
+        # one) and reads exactly like an ordinary absence, so it lands in
+        # leave_days too. pro_rata_deduction below charges daily_rate for
+        # EVERY calendar day outside the employment window separately — left
+        # unstripped, the same not-employed working days get charged twice
+        # (once as "absent", once as "not employed"), which is how a
+        # mid-month leaver can come out with a negative net_payroll. The
+        # cross-month branch above never has this problem because its loop
+        # skips `_unemployed` dates before they can be counted as absent.
+        _unemployed_for_strip = not_employed_dates(emp, month_start, month_end)
+        _unemployed_working_total = sum(
+            1 for d in _unemployed_for_strip
+            if d.weekday() != 6 and d not in _holiday_dates
+        )
+        absent_days = max(0, absent_days - _unemployed_working_total)
 
     salary = float(emp.salary) if emp.salary else 0.0
 
@@ -553,11 +668,6 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
     # - Unpaid leave: no compensation for working days (deduction stands),
     #   but also deduct Sundays + holidays within the leave period because
     #   those days are normally paid — on unpaid leave they should not be.
-    annual_leaves = AnnualLeave.objects.filter(
-        employee=emp,
-        start_date__lte=month_end,
-        end_date__gte=month_start,
-    )
     annual_leave_compensation = 0.0
     annual_leave_extra_deduction = 0.0
     annual_leave_days = 0
@@ -573,6 +683,9 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
             if al_overlap_end >= al_overlap_start:
                 _d = al_overlap_start
                 while _d <= al_overlap_end:
+                    if _d in _al_excluded:
+                        _d += datetime.timedelta(days=1)
+                        continue
                     if _d.weekday() == 6 or _d in _holiday_dates:
                         al_non_working += 1
                     else:
@@ -580,7 +693,8 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
                     _d += datetime.timedelta(days=1)
             working_days, non_working_days = al_working, al_non_working
         else:
-            working_days, non_working_days = _annual_leave_day_counts(al, month_start, month_end)
+            working_days, non_working_days = _annual_leave_day_counts(
+                al, month_start, month_end, _holiday_dates, _al_excluded)
         annual_leave_days += working_days
         salary_pct = float(al.salary_percentage) if al.is_paid else 0.0
         # Working days: compensate salary_pct% of daily rate (offsets absent-day deduction)
@@ -797,10 +911,10 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
         ) + bridge_sunday_count
         deduction = daily_rate * absent_days + pro_rata_deduction
         base_salary = round(salary - deduction, 2)
-        al_compensation, al_days = _sales_annual_leave_compensation(
-            emp, emp_type, year, month, _ms, _me, daily_rate
+        al_compensation, al_days, al_extra_deduction = _sales_annual_leave_compensation(
+            emp, emp_type, year, month, _ms, _me, daily_rate, _unemployed
         )
-        net_payroll = round(base_salary + al_compensation + incentives - reductions, 2)
+        net_payroll = round(base_salary + al_compensation - al_extra_deduction + incentives - reductions, 2)
 
         return {
             'employee': emp,
@@ -826,6 +940,7 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             'bridge_sunday_count': bridge_sunday_count,
             'deduction': round(deduction, 2),
             'annual_leave_compensation': al_compensation,
+            'annual_leave_extra_deduction': al_extra_deduction,
             'annual_leave_days': al_days,
             'base_salary': base_salary,
             'bank_counts_list': bank_counts_list,
@@ -940,8 +1055,9 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
                 elif minutes >= half_min:
                     half_days += 1
 
-        al_compensation, al_days = _sales_annual_leave_compensation(
-            emp, emp_type, year, month, _ms, _me, daily_rate
+        al_compensation, al_days, al_extra_deduction = _sales_annual_leave_compensation(
+            emp, emp_type, year, month, _ms, _me, daily_rate,
+            not_employed_dates(emp, _ms, _me)
         )
         # APPROVED LEAVE IS PAID LEAVE HERE TOO.
         # This branch used to derive absence purely from attendance, so an
@@ -964,7 +1080,7 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             ) + bridge_sunday_count
         deduction = daily_rate * absent_days
         base_salary = round(salary - deduction, 2)
-        net_payroll = round(base_salary + al_compensation + incentives - reductions, 2)
+        net_payroll = round(base_salary + al_compensation - al_extra_deduction + incentives - reductions, 2)
 
         return {
             'employee': emp,
@@ -981,6 +1097,7 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             'paid_leave_days': paid_leave_days_honoured,
             'deduction': round(deduction, 2),
             'annual_leave_compensation': al_compensation,
+            'annual_leave_extra_deduction': al_extra_deduction,
             'annual_leave_days': al_days,
             'base_salary': base_salary,
             'bank_counts_list': bank_counts_list,
@@ -1007,7 +1124,7 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
 
 def _get_sales_performance_test_row(emp, period_start, period_end, days_in_period, total_holidays, year=None, month=None):
     """EXPERIMENTAL — "Method 2" daily pay for remote Sales:Performance employees.
-    Not used anywhere outside the /payroll/test/ 'Sales: Performance Test' section.
+    Not used anywhere outside the payroll dashboard's 'Sales: Performance Test' section.
 
     Implements a per-day regime + grace-day gate model:
 
@@ -1326,755 +1443,6 @@ def _row_to_ns(d):
     return ns
 
 
-def _deserialize_payroll_context(snapshot, selected_month, selected_year):
-    """Rebuild a template-compatible context from a frozen JSON snapshot."""
-    banks = [SimpleNamespace(**b) for b in snapshot.get('banks', [])]
-    banks_json = json.dumps([
-        {
-            'id': b.id, 'name': b.name,
-            'rate': b.per_account_charge,
-            'inr_rate': b.inr_per_account_charge,
-        }
-        for b in banks
-    ])
-    meta = snapshot.get('meta', {})
-    return {
-        'total_holidays': meta.get('total_holidays', 0),
-        'inr_exchange_rate': meta.get('inr_exchange_rate'),
-        'banks': banks,
-        'banks_json': banks_json,
-        'admin_data': [_row_to_ns(r) for r in snapshot.get('admin_data', [])],
-        'total_admin': snapshot.get('total_admin', 0),
-        'admin_incentives_total': snapshot.get('admin_incentives_total', 0),
-        'admin_reductions_total': snapshot.get('admin_reductions_total', 0),
-        'admin_commission_data': [_row_to_ns(r) for r in snapshot.get('admin_commission_data', [])],
-        'total_admin_commission': snapshot.get('total_admin_commission', 0),
-        'all_sales_data': [_row_to_ns(r) for r in snapshot.get('all_sales_data', [])],
-        'total_sales_inhouse': snapshot.get('total_sales_inhouse', 0),
-        'total_remote': snapshot.get('total_remote', 0),
-        'total_sales': snapshot.get('total_sales', 0),
-        'total_sales_aed': snapshot.get('total_sales_aed', 0),
-        'total_sales_inr': snapshot.get('total_sales_inr', 0),
-        'total_sales_commission_aed': snapshot.get('total_sales_commission_aed', 0),
-        'total_sales_commission_inr': snapshot.get('total_sales_commission_inr', 0),
-        'sales_incentives_total': snapshot.get('sales_incentives_total', 0),
-        'sales_reductions_total': snapshot.get('sales_reductions_total', 0),
-        'total_sales_all_aed': snapshot.get('total_sales_all_aed', 0),
-        'section3_rows': [_row_to_ns(r) for r in snapshot.get('section3_rows', [])],
-        'all_deductions_list': [],  # edit modal disabled when frozen
-        'all_employees_json': '[]',
-        's3_total_ded': snapshot.get('s3_total_ded', 0),
-        's3_total_add': snapshot.get('s3_total_add', 0),
-        's3_net': snapshot.get('s3_net', 0),
-        's3_total_ded_aed': snapshot.get('s3_total_ded_aed', 0),
-        's3_total_ded_inr': snapshot.get('s3_total_ded_inr', 0),
-        's3_total_add_aed': snapshot.get('s3_total_add_aed', 0),
-        's3_total_add_inr': snapshot.get('s3_total_add_inr', 0),
-        's3_net_aed': snapshot.get('s3_net_aed', 0),
-        's3_net_inr': snapshot.get('s3_net_inr', 0),
-        'final_rows': [_row_to_ns(r) for r in snapshot.get('final_rows', [])],
-        'final_total': snapshot.get('final_total', 0),
-        'final_total_aed': snapshot.get('final_total_aed', 0),
-        'final_total_inr': snapshot.get('final_total_inr', 0),
-        'final_total_combined_aed': snapshot.get('final_total_combined_aed', 0),
-        'grand_total': snapshot.get('grand_total', 0),
-        'grand_total_aed': snapshot.get('grand_total_aed', 0),
-        'grand_total_inr': snapshot.get('grand_total_inr', 0),
-        # Carryover timeline is always live (spans all months, not specific to frozen month)
-        'all_carryovers': DeductionCarryover.objects.none(),
-        'carryover_timeline': [],
-        # Template navigation
-        'selected_month': selected_month,
-        'selected_year': selected_year,
-        'month_name': MONTH_NAMES[selected_month],
-        'months': MONTH_CHOICES,
-        'years': YEAR_RANGE,
-        'INR_COMMISSION_THRESHOLD': _get_tier_settings('INR')[0],
-        'INR_OVERFLOW_RATE': int(_get_tier_settings('INR')[1]),
-        'DEDUCTION_CATEGORY_CHOICES': DEDUCTION_CATEGORY_CHOICES,
-        'DEDUCTION_TYPE_GROUPS': deduction_type_groups(),
-        'DEDUCTION_TYPE_META': deduction_type_meta(),
-        'is_frozen': True,
-    }
-
-
-# ============================================
-# Main Dashboard
-# ============================================
-
-@login_required
-@user_passes_test(section_required('payroll'), login_url='/report/')
-def payroll_dashboard(request):
-    """Payroll dashboard showing Admin and Sales sections."""
-    selected_month, selected_year = get_selected_month_year(request)
-
-    # --- Frozen month: serve snapshot instead of recalculating ---
-    frozen_obj = FrozenPayrollMonth.objects.filter(
-        year=selected_year, month=selected_month
-    ).first()
-    if frozen_obj:
-        ctx = _deserialize_payroll_context(frozen_obj.snapshot, selected_month, selected_year)
-        ctx['frozen_at'] = frozen_obj.frozen_at
-        ctx['frozen_by'] = frozen_obj.frozen_by
-        return render(request, 'payroll/dashboard.html', ctx)
-
-    _, days_in_month = calendar.monthrange(selected_year, selected_month)
-    month_start = datetime.date(selected_year, selected_month, 1)
-    month_end = datetime.date(selected_year, selected_month, days_in_month)
-
-    total_holidays = _count_holidays(selected_year, selected_month, days_in_month)
-
-    # Fetch active banks for sales spreadsheet
-    banks = list(Bank.objects.filter(is_active=True).order_by('name'))
-    banks_json = json.dumps([
-        {
-            'id': b.id,
-            'name': b.name,
-            'rate': float(b.per_account_charge),
-            'inr_rate': float(b.inr_per_account_charge) if b.inr_per_account_charge else None,
-        }
-        for b in banks
-    ])
-
-    # --- Admin section (in-house Admin dept) ---
-    admin_employees = list(Employee.objects.filter(
-        department='Admin', is_active=True
-    ).order_by('name'))
-    admin_data = [
-        _get_inhouse_payroll_row(emp, selected_year, selected_month, month_start, month_end, total_holidays)
-        for emp in admin_employees
-    ]
-    total_admin, admin_incentives_total, admin_reductions_total, _ = _build_section_totals(admin_data)
-
-    # Admin commission spreadsheet data (for Sales tab sub-section)
-    admin_commission_data = []
-    for emp in admin_employees:
-        submissions_qs = BankSubmission.objects.filter(employee=emp, year=selected_year, month=selected_month)
-        bank_counts = {s.bank_id: s.submission_count for s in submissions_qs}
-        bank_counts_list = [bank_counts.get(b.id, 0) for b in banks]
-        commission = _get_commission(selected_year, selected_month, employee=emp, currency=emp.currency)
-        admin_commission_data.append({
-            'employee': emp,
-            'employee_type': 'inhouse',
-            'currency': emp.currency,
-            'bank_counts_list': bank_counts_list,
-            'commission': round(commission, 2),
-        })
-    total_admin_commission = round(sum(r['commission'] for r in admin_commission_data), 2)
-
-    # --- Sales section: in-house Sales employees (commission-only) ---
-    sales_inhouse_employees = Employee.objects.filter(
-        department='Sales', is_active=True
-    ).order_by('name')
-    sales_inhouse_data = [
-        _get_sales_payroll_row(emp, selected_year, selected_month, 'inhouse', banks, days_in_month, total_holidays)
-        for emp in sales_inhouse_employees
-    ]
-    total_sales_inhouse, _, _, _ = _build_section_totals(sales_inhouse_data)
-
-    # --- Sales section: remote employees (commission-only) ---
-    # Exclude remote employees whose tcr_id already appears as an in-house employee
-    # (same person tracked in both tables) to prevent duplicates
-    all_inhouse_tcr_ids = set(
-        Employee.objects.filter(is_active=True)
-        .exclude(tcr_id='')
-        .values_list('tcr_id', flat=True)
-    )
-    remote_employees = RemoteEmployee.objects.filter(is_active=True).order_by('name')
-    if all_inhouse_tcr_ids:
-        remote_employees = remote_employees.exclude(tcr_id__in=all_inhouse_tcr_ids)
-    remote_data = [
-        _get_sales_payroll_row(emp, selected_year, selected_month, 'remote', banks, days_in_month, total_holidays)
-        for emp in remote_employees
-    ]
-    total_remote, _, _, _ = _build_section_totals(remote_data)
-
-    # Combined sales data: salary-bearing rows (fixed / attendance-based) first,
-    # then pure commission rows
-    def _has_base_salary(r):
-        return r.get('is_fixed_salary') or r.get('is_attendance_based')
-
-    all_sales_data = sorted(
-        sales_inhouse_data + remote_data,
-        key=lambda r: (0 if _has_base_salary(r) else 1, r['employee'].name.lower())
-    )
-
-    # Combined Sales totals
-    all_sales_rows = sales_inhouse_data + remote_data
-    total_sales, sales_incentives_total, sales_reductions_total, _ = _build_section_totals(all_sales_rows)
-    total_sales_aed = round(sum(r['net_payroll'] for r in all_sales_rows if r.get('currency', 'AED') == 'AED'), 2)
-    total_sales_inr = round(sum(r['net_payroll'] for r in all_sales_rows if r.get('currency', 'AED') == 'INR'), 2)
-    # Tfoot totals split by currency. Salary-bearing rows surface net_payroll
-    # (they may have salary + commission), pure commission rows surface commission only.
-    def _sales_tfoot(rows, currency):
-        return round(
-            sum(r.get('commission', 0) for r in rows if not _has_base_salary(r) and r.get('currency', 'AED') == currency) +
-            sum(r['net_payroll'] for r in rows if _has_base_salary(r) and r.get('currency', 'AED') == currency),
-            2
-        )
-    total_sales_commission_aed = _sales_tfoot(all_sales_rows, 'AED')
-    total_sales_commission_inr = _sales_tfoot(all_sales_rows, 'INR')
-
-    # --- Exchange rate for INR → AED conversion (rate on 10th of the month) ---
-    inr_exchange_rate = None
-    inr_rate_obj = ExchangeRate.objects.filter(
-        currency='INR', year=selected_year, month=selected_month
-    ).first()
-    if inr_rate_obj:
-        inr_exchange_rate = float(inr_rate_obj.rate)
-
-    # Add net_payroll_aed to each sales row
-    for row in all_sales_data:
-        amount = row.get('net_payroll') if (row.get('is_fixed_salary') or row.get('is_attendance_based')) else row.get('commission', 0)
-        if row.get('currency', 'AED') == 'INR' and inr_exchange_rate and inr_exchange_rate > 0:
-            row['net_payroll_aed'] = round(amount / inr_exchange_rate, 2)
-        else:
-            row['net_payroll_aed'] = round(amount, 2)
-
-    total_sales_all_aed = round(sum(r['net_payroll_aed'] for r in all_sales_data), 2)
-
-    grand_total = round(total_admin + total_sales, 2)
-
-    # --- Section 3: Employee Deduction Spreadsheet ---
-    _month_names = {
-        1: 'Jan', 2: 'Feb', 3: 'Mar', 4: 'Apr', 5: 'May', 6: 'Jun',
-        7: 'Jul', 8: 'Aug', 9: 'Sep', 10: 'Oct', 11: 'Nov', 12: 'Dec',
-    }
-    # Table-backed since a hard-coded list KeyError'd the whole month the
-    # first time a custom type had a real entry. See models.deduction_column_codes.
-    _DED_COLS = deduction_column_codes()
-    _ADD_COLS = addition_column_codes()
-    _ALL_CATS = _DED_COLS + _ADD_COLS
-    target_idx = selected_year * 12 + (selected_month - 1)
-
-    # Load all DeductionEntry records; build active-this-month map and all-entries list
-    active_by_emp = _defaultdict(list)
-    all_deductions_list = []
-    for entry in DeductionEntry.objects.select_related('employee', 'remote_employee').order_by('-created_at'):
-        emp = entry.employee or entry.remote_employee
-        emp_type = 'inhouse' if entry.employee else 'remote'
-        start_idx = entry.start_year * 12 + (entry.start_month - 1)
-        if start_idx <= target_idx < start_idx + entry.split_months:
-            active_by_emp[(emp_type, emp.id)].append(entry)
-        end_y, end_m = entry.end_month_year()
-        all_deductions_list.append({
-            'id': entry.id,
-            'employee': emp,
-            'employee_type': emp_type,
-            'currency': emp.currency,
-            'category_display': entry.get_category_display(),
-            'entry_type': entry.entry_type,
-            'total_amount': float(entry.total_amount),
-            'split_months': entry.split_months,
-            'installment_amount': float(entry.installment_amount),
-            'start_month_name': _month_names[entry.start_month],
-            'start_year': entry.start_year,
-            'end_month_name': _month_names[end_m],
-            'end_year': end_y,
-            'note': entry.note,
-            'created_at': entry.created_at.strftime('%d %b %Y'),
-        })
-
-    # Pre-load monthly summaries for auto leave/late deductions (avoid N+1)
-    inhouse_summaries = {
-        s.employee_id: s
-        for s in MonthlySummary.objects.filter(year=selected_year, month=selected_month)
-    }
-
-    # Load incoming carryovers for the selected month (overflow from previous month)
-    incoming_carryovers = DeductionCarryover.objects.filter(
-        to_year=selected_year, to_month=selected_month
-    ).exclude(is_skipped=True)
-    carryover_by_emp = {}
-    for co in incoming_carryovers:
-        key = ('inhouse', co.employee_id) if co.employee_id else ('remote', co.remote_employee_id)
-        carryover_by_emp[key] = co.overflow_amount
-
-    # Use the same employee sets as the payroll sections (Admin + Sales dept for in-house,
-    # tcr_id-deduped for remote). Merge deductions from any same-name duplicates.
-    _payroll_inhouse = list(Employee.objects.filter(
-        is_active=True, department__in=['Admin', 'Sales']
-    ).order_by('department', 'name'))
-    _payroll_inhouse_ids = {e.id for e in _payroll_inhouse}
-    _payroll_inhouse_names = {e.name: e.id for e in _payroll_inhouse}
-
-    # Map: payroll employee id -> [duplicate employee ids with same name]
-    _inhouse_dupe_ids = _defaultdict(list)
-    for _emp in Employee.objects.filter(is_active=True).exclude(id__in=_payroll_inhouse_ids):
-        main_id = _payroll_inhouse_names.get(_emp.name)
-        if main_id:
-            _inhouse_dupe_ids[main_id].append(_emp.id)
-
-    # remote_employees is already deduped by tcr_id (defined above in sales section)
-    _remote_ids = {e.id for e in remote_employees}
-    _remote_names = {e.name: e.id for e in remote_employees}
-    _remote_dupe_ids = _defaultdict(list)
-    for _emp in RemoteEmployee.objects.filter(is_active=True).exclude(id__in=_remote_ids):
-        main_id = _remote_names.get(_emp.name)
-        if main_id:
-            _remote_dupe_ids[main_id].append(_emp.id)
-
-    section3_rows = []
-    for emp in _payroll_inhouse:
-        cat = {c: 0.0 for c in _ALL_CATS}
-        for ded_entry in active_by_emp.get(('inhouse', emp.id), []):
-            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
-        for dupe_id in _inhouse_dupe_ids.get(emp.id, []):
-            for ded_entry in active_by_emp.get(('inhouse', dupe_id), []):
-                cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
-        # Auto-compute leave/late from attendance (skip for performance-based payroll)
-        summary = inhouse_summaries.get(emp.id)
-        if emp.salary and emp.payroll_type != 'performance':
-            daily = float(emp.salary) / days_in_month
-            bridge_count = len(get_bridge_sunday_days(emp, month_start, month_end))
-            base_leave_days = (summary.leave_days if summary else 0) or 0
-            base_late_days = (summary.late_days if summary else 0) or 0
-            cat['leave_deduction'] = round(daily * (base_leave_days + bridge_count), 2)
-            cat['late_deduction'] = round(daily * (base_late_days // 3) * 0.5, 2)
-        # Exclude leave/late from total_deductions when payroll_net already bakes in the
-        # attendance deduction (Admin always; Sales when salary + non-performance payroll).
-        # Pure-commission Sales rows have payroll_net = commission with no attendance hit.
-        _has_attendance_salary = (
-            emp.salary and
-            getattr(emp, 'payroll_type', 'attendance') != 'performance'
-        )
-        if emp.department == 'Admin' or _has_attendance_salary:
-            ded_cols_for_total = [c for c in _DED_COLS if c not in ('leave_deduction', 'late_deduction')]
-        else:
-            ded_cols_for_total = _DED_COLS
-        total_ded = round(sum(cat[c] for c in ded_cols_for_total), 2)
-        carryover_in = float(carryover_by_emp.get(('inhouse', emp.id), 0))
-        for dupe_id in _inhouse_dupe_ids.get(emp.id, []):
-            carryover_in += float(carryover_by_emp.get(('inhouse', dupe_id), 0))
-        total_ded = round(total_ded + carryover_in, 2)
-        total_add = round(sum(cat[c] for c in _ADD_COLS), 2)
-        row = {'employee': emp, 'employee_type': 'inhouse', 'is_inhouse': True, 'currency': emp.currency}
-        row.update(cat)
-        row.update({'total_deductions': total_ded, 'total_additions': total_add, 'net': round(total_add - total_ded, 2), 'carryover_in': carryover_in})
-        section3_rows.append(row)
-
-    for emp in remote_employees:
-        cat = {c: 0.0 for c in _ALL_CATS}
-        for ded_entry in active_by_emp.get(('remote', emp.id), []):
-            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
-        for dupe_id in _remote_dupe_ids.get(emp.id, []):
-            for ded_entry in active_by_emp.get(('remote', dupe_id), []):
-                cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
-        total_ded = round(sum(cat[c] for c in _DED_COLS), 2)
-        carryover_in = float(carryover_by_emp.get(('remote', emp.id), 0))
-        for dupe_id in _remote_dupe_ids.get(emp.id, []):
-            carryover_in += float(carryover_by_emp.get(('remote', dupe_id), 0))
-        total_ded = round(total_ded + carryover_in, 2)
-        total_add = round(sum(cat[c] for c in _ADD_COLS), 2)
-        row = {'employee': emp, 'employee_type': 'remote', 'is_inhouse': False, 'currency': emp.currency}
-        row.update(cat)
-        row.update({'total_deductions': total_ded, 'total_additions': total_add, 'net': round(total_add - total_ded, 2), 'carryover_in': carryover_in})
-        section3_rows.append(row)
-
-    s3_total_ded = round(sum(r['total_deductions'] for r in section3_rows), 2)
-    s3_total_add = round(sum(r['total_additions'] for r in section3_rows), 2)
-    s3_net = round(s3_total_add - s3_total_ded, 2)
-    s3_total_ded_aed = round(sum(r['total_deductions'] for r in section3_rows if r.get('currency', 'AED') == 'AED'), 2)
-    s3_total_ded_inr = round(sum(r['total_deductions'] for r in section3_rows if r.get('currency', 'AED') == 'INR'), 2)
-    s3_total_add_aed = round(sum(r['total_additions'] for r in section3_rows if r.get('currency', 'AED') == 'AED'), 2)
-    s3_total_add_inr = round(sum(r['total_additions'] for r in section3_rows if r.get('currency', 'AED') == 'INR'), 2)
-    s3_net_aed = round(s3_total_add_aed - s3_total_ded_aed, 2)
-    s3_net_inr = round(s3_total_add_inr - s3_total_ded_inr, 2)
-
-    # All employees for Add modal dropdown (same sets as payroll sections)
-    all_employees_json = json.dumps([
-        {'id': emp.id, 'name': emp.name, 'type': 'inhouse', 'dept': emp.department or '', 'currency': emp.currency}
-        for emp in _payroll_inhouse
-    ] + [
-        {'id': emp.id, 'name': emp.name, 'type': 'remote', 'dept': 'Remote', 'currency': emp.currency}
-        for emp in remote_employees
-    ])
-
-    # --- Section 5: Final Summary ---
-    # Build lookup dicts keyed by (emp_type, emp_id) for payroll and deductions
-    payroll_by_emp = {}
-    for row in admin_data:
-        payroll_by_emp[('inhouse', row['employee'].id)] = row
-    for row in all_sales_data:
-        payroll_by_emp[(row['employee_type'], row['employee'].id)] = row
-
-    ded_by_emp = {}
-    for row in section3_rows:
-        ded_by_emp[(row['employee_type'], row['employee'].id)] = row
-
-    # Compute next calendar month for carryover targeting
-    if selected_month == 12:
-        _co_to_month, _co_to_year = 1, selected_year + 1
-    else:
-        _co_to_month, _co_to_year = selected_month + 1, selected_year
-
-    # Employees already marked paid for this month have a locked PaidSalaryRecord
-    # snapshot (including its own carryover_out at the time of payment). Don't
-    # recompute/delete their carryover rows using whatever the employee's *current*
-    # settings (salary, currency, cycle) are — that silently destroys real debt
-    # when those settings change after payment.
-    _paid_keys_this_month = set(
-        PaidSalaryRecord.objects.filter(year=selected_year, month=selected_month).values_list(
-            'employee_id', 'remote_employee_id'
-        )
-    )
-    _paid_emp_keys = {('inhouse', e) for e, r in _paid_keys_this_month if e} | {
-        ('remote', r) for e, r in _paid_keys_this_month if r
-    }
-
-    final_rows = []
-    for emp in _payroll_inhouse:
-        key = ('inhouse', emp.id)
-        p = payroll_by_emp.get(key)
-        d = ded_by_emp.get(key)
-        payroll_net = p['net_payroll'] if p else 0.0
-        total_ded = d['total_deductions'] if d else 0.0
-        total_add = d['total_additions'] if d else 0.0
-        carryover_in = d['carryover_in'] if d else 0.0
-        # Carryover tracking: use full total_ded (including carryover) to decide
-        # whether to create/delete a carryover record for next month.
-        accounting_net = round(payroll_net - total_ded + total_add, 2)
-        if key not in _paid_emp_keys:
-            if accounting_net < 0:
-                overflow = Decimal(str(abs(accounting_net)))
-                DeductionCarryover.objects.update_or_create(
-                    employee=emp, from_year=selected_year, from_month=selected_month,
-                    defaults={'overflow_amount': overflow, 'to_year': _co_to_year, 'to_month': _co_to_month,
-                              'remote_employee': None, 'currency': emp.currency},
-                )
-            else:
-                DeductionCarryover.objects.filter(
-                    employee=emp, from_year=selected_year, from_month=selected_month
-                ).delete()
-            if carryover_in > 0:
-                incoming_co = incoming_carryovers.filter(employee=emp).first()
-                if incoming_co:
-                    incoming_co.applied_amount = Decimal(str(min(carryover_in, float(incoming_co.overflow_amount))))
-                    incoming_co.save(update_fields=['applied_amount'])
-        # Displayed final salary matches the payslip:
-        # - Admin employees: payslip reconstructs attendance deductions without bridge Sunday,
-        #   so add it back here.
-        # - All employees: payslip does not deduct carryover, so exclude it.
-        if p and emp.department == 'Admin':
-            bridge_adj = (p.get('bridge_sunday_count') or 0) * (p.get('daily_rate') or 0.0)
-        else:
-            bridge_adj = 0.0
-        final_salary = round(payroll_net + bridge_adj - (total_ded - carryover_in) + total_add, 2)
-        if final_salary < 0:
-            final_salary = 0.0
-        final_rows.append({
-            'employee': emp,
-            'employee_type': 'inhouse',
-            'department': emp.department or 'In-House',
-            'currency': emp.currency,
-            'payroll_net': payroll_net,
-            'total_deductions': total_ded,
-            'total_additions': total_add,
-            'final_salary': final_salary,
-        })
-
-    for emp in remote_employees:
-        key = ('remote', emp.id)
-        p = payroll_by_emp.get(key)
-        d = ded_by_emp.get(key)
-        payroll_net = p['net_payroll'] if p else 0.0
-        total_ded = d['total_deductions'] if d else 0.0
-        total_add = d['total_additions'] if d else 0.0
-        carryover_in = d['carryover_in'] if d else 0.0
-        # Carryover tracking uses full total_ded.
-        accounting_net = round(payroll_net - total_ded + total_add, 2)
-        if key not in _paid_emp_keys:
-            if accounting_net < 0:
-                overflow = Decimal(str(abs(accounting_net)))
-                DeductionCarryover.objects.update_or_create(
-                    remote_employee=emp, from_year=selected_year, from_month=selected_month,
-                    defaults={'overflow_amount': overflow, 'to_year': _co_to_year, 'to_month': _co_to_month,
-                              'employee': None, 'currency': emp.currency},
-                )
-            else:
-                DeductionCarryover.objects.filter(
-                    remote_employee=emp, from_year=selected_year, from_month=selected_month
-                ).delete()
-            if carryover_in > 0:
-                incoming_co = incoming_carryovers.filter(remote_employee=emp).first()
-                if incoming_co:
-                    incoming_co.applied_amount = Decimal(str(min(carryover_in, float(incoming_co.overflow_amount))))
-                    incoming_co.save(update_fields=['applied_amount'])
-        # Displayed final salary: exclude carryover (matches payslip).
-        final_salary = round(payroll_net - (total_ded - carryover_in) + total_add, 2)
-        if final_salary < 0:
-            final_salary = 0.0
-        final_rows.append({
-            'employee': emp,
-            'employee_type': 'remote',
-            'department': 'Remote',
-            'currency': emp.currency,
-            'payroll_net': payroll_net,
-            'total_deductions': total_ded,
-            'total_additions': total_add,
-            'final_salary': final_salary,
-        })
-
-    final_total_aed = round(sum(r['final_salary'] for r in final_rows if r.get('currency', 'AED') == 'AED'), 2)
-    final_total_inr = round(sum(r['final_salary'] for r in final_rows if r.get('currency', 'AED') == 'INR'), 2)
-    final_total = round(sum(r['final_salary'] for r in final_rows), 2)
-    # Combined total: convert INR to AED and add
-    if inr_exchange_rate and inr_exchange_rate > 0 and final_total_inr > 0:
-        final_total_combined_aed = round(final_total_aed + (final_total_inr / inr_exchange_rate), 2)
-    else:
-        final_total_combined_aed = final_total_aed
-
-    # Carryover history for all active employees
-    from django.db.models import Q as _Q
-    all_carryovers = DeductionCarryover.objects.filter(
-        _Q(employee__in=Employee.objects.filter(is_active=True)) |
-        _Q(remote_employee__in=RemoteEmployee.objects.filter(is_active=True))
-    ).select_related('employee', 'remote_employee').order_by('-from_year', '-from_month')
-
-    # Pre-build deduction entry lookup for timeline breakdown
-    _all_ded_entries_raw = DeductionEntry.objects.select_related('employee', 'remote_employee').filter(
-        _Q(employee__in=Employee.objects.filter(is_active=True)) |
-        _Q(remote_employee__in=RemoteEmployee.objects.filter(is_active=True))
-    )
-    _entries_by_emp = defaultdict(list)
-    for _e in _all_ded_entries_raw:
-        _ek2 = ('inhouse', _e.employee_id) if _e.employee_id else ('remote', _e.remote_employee_id)
-        _entries_by_emp[_ek2].append(_e)
-
-    # Build per-employee 12-month deduction/carryover timeline for selected year
-    _co_timeline_dict = {}
-
-    # Helper: collect all entries for an employee (including duplicates)
-    def _get_emp_entries(_ek):
-        _entries = list(_entries_by_emp.get(_ek, []))
-        if _ek[0] == 'inhouse':
-            for _did in _inhouse_dupe_ids.get(_ek[1], []):
-                _entries.extend(_entries_by_emp.get(('inhouse', _did), []))
-        else:
-            for _did in _remote_dupe_ids.get(_ek[1], []):
-                _entries.extend(_entries_by_emp.get(('remote', _did), []))
-        return _entries
-
-    # Helper: build breakdown for a given month index from a list of entries
-    def _build_breakdown(_entries, _target_idx):
-        _brkd_ded, _brkd_add, _adv = {}, {}, []
-        for _e in _entries:
-            _e_start = _e.start_year * 12 + (_e.start_month - 1)
-            if _e_start <= _target_idx < _e_start + _e.split_months:
-                _amt = round(float(_e.installment_amount), 2)
-                if _e.category == 'advance':
-                    _adv.append({'entry_id': _e.id, 'amount': _amt, 'note': _e.note or 'Cash Advance'})
-                elif _e.entry_type == 'deduction':
-                    _cat = _e.get_category_display()
-                    _brkd_ded[_cat] = round(_brkd_ded.get(_cat, 0) + _amt, 2)
-                else:
-                    _cat = _e.get_category_display()
-                    _brkd_add[_cat] = round(_brkd_add.get(_cat, 0) + _amt, 2)
-        return _brkd_ded, _brkd_add, _adv
-
-    # Step 1: Build timeline from ALL employees with deduction entries
-    # Collect entries per employee: payroll employees (with duplicate merging) + any others
-    _timeline_emp_data = {}  # _ek -> (entries_list, name, dept, currency)
-    _covered_keys = set()
-    for emp in _payroll_inhouse:
-        _ek = ('inhouse', emp.id)
-        _all_entries = _get_emp_entries(_ek)
-        if _all_entries:
-            _timeline_emp_data[_ek] = (_all_entries, emp.name, emp.department or 'In-House', emp.currency)
-        _covered_keys.add(_ek)
-        for _did in _inhouse_dupe_ids.get(emp.id, []):
-            _covered_keys.add(('inhouse', _did))
-    for emp in remote_employees:
-        _ek = ('remote', emp.id)
-        _all_entries = _get_emp_entries(_ek)
-        if _all_entries:
-            _timeline_emp_data[_ek] = (_all_entries, emp.name, 'Remote', emp.currency)
-        _covered_keys.add(_ek)
-        for _did in _remote_dupe_ids.get(emp.id, []):
-            _covered_keys.add(('remote', _did))
-    # Include employees with entries that aren't in the payroll sets
-    for _ek, _entries in _entries_by_emp.items():
-        if _ek in _covered_keys:
-            continue
-        _eobj = _entries[0].employee if _ek[0] == 'inhouse' else _entries[0].remote_employee
-        _timeline_emp_data[_ek] = (
-            list(_entries), _eobj.name,
-            _eobj.department or 'Other' if _ek[0] == 'inhouse' else 'Remote',
-            _eobj.currency,
-        )
-
-    for _ek, (_all_entries, _ename, _edept, _ecurr) in _timeline_emp_data.items():
-        cells = [None] * 12
-        has_any = False
-        for _mi in range(12):
-            _tidx = selected_year * 12 + _mi
-            _bd, _ba, _adv = _build_breakdown(_all_entries, _tidx)
-            if _adv or _bd or _ba:
-                has_any = True
-                cells[_mi] = {
-                    'type': 'entries',
-                    'advance_items': _adv,
-                    'breakdown_ded': _bd,
-                    'breakdown_add': _ba,
-                }
-        if has_any:
-            _co_timeline_dict[_ek] = {
-                'name': _ename, 'dept': _edept, 'currency': _ecurr,
-                'emp_type': _ek[0], 'emp_id': _ek[1], 'cells': cells,
-            }
-
-    # Step 2: Overlay carryover data on top of entry cells
-    _co_year_qs = DeductionCarryover.objects.filter(
-        (_Q(employee__in=Employee.objects.filter(is_active=True)) |
-         _Q(remote_employee__in=RemoteEmployee.objects.filter(is_active=True))) &
-        (_Q(from_year=selected_year) | _Q(to_year=selected_year))
-    ).select_related('employee', 'remote_employee').order_by('from_year', 'from_month')
-    for _co in _co_year_qs:
-        if _co.employee_id:
-            _ek = ('inhouse', _co.employee_id)
-            _ename = _co.employee.name
-            _edept = _co.employee.department or 'In-House'
-            _ecurr = _co.employee.currency
-        else:
-            _ek = ('remote', _co.remote_employee_id)
-            _ename = _co.remote_employee.name
-            _edept = 'Remote'
-            _ecurr = _co.remote_employee.currency
-        if _ek not in _co_timeline_dict:
-            _co_timeline_dict[_ek] = {
-                'name': _ename, 'dept': _edept, 'currency': _ecurr,
-                'emp_type': _ek[0], 'emp_id': _ek[1],
-                'cells': [None] * 12,
-            }
-        _cells = _co_timeline_dict[_ek]['cells']
-        _status = 'applied' if _co.applied_amount >= _co.overflow_amount else ('partial' if _co.applied_amount > 0 else 'pending')
-        if _co.from_year == selected_year:
-            _existing = _cells[_co.from_month - 1]
-            # Grab entry breakdown from existing cell (entries or carryover-with-entries)
-            _brkd_ded = _existing.get('breakdown_ded', {}) if _existing else {}
-            _brkd_add = _existing.get('breakdown_add', {}) if _existing else {}
-            _advance_items = _existing.get('advance_items', []) if _existing else []
-            # Preserve incoming carryover info if overwriting a carryover cell
-            _incoming_co_info = None
-            if _existing and _existing.get('type') == 'carryover':
-                _incoming_co_info = {
-                    'amount': _existing['overflow'],
-                    'applied': _existing['applied'],
-                    'from_month_name': _existing['from_month_name'],
-                    'from_year': _existing['from_year'],
-                }
-            elif _existing and _existing.get('incoming_carryover'):
-                _incoming_co_info = _existing['incoming_carryover']
-            _cells[_co.from_month - 1] = {
-                'type': 'overflow',
-                'amount': float(_co.overflow_amount),
-                'to_month': _co.to_month,
-                'to_month_name': _month_names[_co.to_month],
-                'to_year': _co.to_year,
-                'cross_year': _co.to_year != selected_year,
-                'status': _status,
-                'breakdown_ded': _brkd_ded,
-                'breakdown_add': _brkd_add,
-                'advance_items': _advance_items,
-                'incoming_carryover': _incoming_co_info,
-            }
-        if _co.to_year == selected_year:
-            _existing = _cells[_co.to_month - 1]
-            # Don't overwrite an overflow cell (it already merged everything)
-            if not _existing or _existing.get('type') != 'overflow':
-                _carryover_cell = {
-                    'type': 'carryover',
-                    'applied': float(_co.applied_amount),
-                    'overflow': float(_co.overflow_amount),
-                    'remaining': round(float(_co.overflow_amount) - float(_co.applied_amount), 2),
-                    'from_month': _co.from_month,
-                    'from_month_name': _month_names[_co.from_month],
-                    'from_year': _co.from_year,
-                    'cross_year': _co.from_year != selected_year,
-                    'status': _status,
-                }
-                # Preserve entry breakdown if overwriting an entries cell
-                if _existing and _existing.get('type') == 'entries':
-                    _carryover_cell['advance_items'] = _existing['advance_items']
-                    _carryover_cell['breakdown_ded'] = _existing['breakdown_ded']
-                    _carryover_cell['breakdown_add'] = _existing['breakdown_add']
-                _cells[_co.to_month - 1] = _carryover_cell
-    carryover_timeline = list(_co_timeline_dict.values())
-
-    # Grand total split by currency
-    all_rows = admin_data + all_sales_data
-    grand_total_aed = round(sum(r['net_payroll'] for r in all_rows if r.get('currency', 'AED') == 'AED'), 2)
-    grand_total_inr = round(sum(r['net_payroll'] for r in all_rows if r.get('currency', 'AED') == 'INR'), 2)
-
-    context = {
-        'selected_month': selected_month,
-        'selected_year': selected_year,
-        'month_name': MONTH_NAMES[selected_month],
-        'months': MONTH_CHOICES,
-        'years': YEAR_RANGE,
-        'total_holidays': total_holidays,
-        # Admin
-        'admin_data': admin_data,
-        'total_admin': total_admin,
-        'admin_incentives_total': admin_incentives_total,
-        'admin_reductions_total': admin_reductions_total,
-        'admin_commission_data': admin_commission_data,
-        'total_admin_commission': total_admin_commission,
-        # Sales (spreadsheet)
-        'banks': banks,
-        'banks_json': banks_json,
-        'INR_COMMISSION_THRESHOLD': _get_tier_settings('INR')[0],
-        'INR_OVERFLOW_RATE': int(_get_tier_settings('INR')[1]),
-        'all_sales_data': all_sales_data,
-        'total_sales_inhouse': total_sales_inhouse,
-        'total_remote': total_remote,
-        'total_sales': total_sales,
-        'total_sales_aed': total_sales_aed,
-        'total_sales_inr': total_sales_inr,
-        'total_sales_commission_aed': total_sales_commission_aed,
-        'total_sales_commission_inr': total_sales_commission_inr,
-        'sales_incentives_total': sales_incentives_total,
-        'sales_reductions_total': sales_reductions_total,
-        'inr_exchange_rate': inr_exchange_rate,
-        'total_sales_all_aed': total_sales_all_aed,
-        # Deductions & Additions (Section 3)
-        'section3_rows': section3_rows,
-        'all_deductions_list': all_deductions_list,
-        's3_total_ded': s3_total_ded,
-        's3_total_add': s3_total_add,
-        's3_net': s3_net,
-        's3_total_ded_aed': s3_total_ded_aed,
-        's3_total_ded_inr': s3_total_ded_inr,
-        's3_total_add_aed': s3_total_add_aed,
-        's3_total_add_inr': s3_total_add_inr,
-        's3_net_aed': s3_net_aed,
-        's3_net_inr': s3_net_inr,
-        'all_employees_json': all_employees_json,
-        # Carryover schedule
-        'all_carryovers': all_carryovers,
-        'carryover_timeline': carryover_timeline,
-        # Final Summary
-        'final_rows': final_rows,
-        'final_total': final_total,
-        'final_total_aed': final_total_aed,
-        'final_total_inr': final_total_inr,
-        'final_total_combined_aed': final_total_combined_aed,
-        # Grand total
-        'grand_total': grand_total,
-        'grand_total_aed': grand_total_aed,
-        'grand_total_inr': grand_total_inr,
-        # Freeze state
-        'is_frozen': False,
-        'frozen_at': None,
-        'frozen_by': None,
-        'DEDUCTION_CATEGORY_CHOICES': DEDUCTION_CATEGORY_CHOICES,
-        'DEDUCTION_TYPE_GROUPS': deduction_type_groups(),
-        'DEDUCTION_TYPE_META': deduction_type_meta(),
-    }
-
-    return render(request, 'payroll/dashboard.html', context)
-
-
 # ============================================
 # Freeze / Unfreeze Payroll Month
 # ============================================
@@ -2237,7 +1605,7 @@ def freeze_payroll(request):
             daily = float(emp.salary) / days_in_month
             bridge_count = len(get_bridge_sunday_days(emp, month_start, month_end))
             base_leave_days = (summary.leave_days if summary else 0) or 0
-            base_late_days = (summary.late_days if summary else 0) or 0
+            base_late_days = 0 if emp.is_fixed_salary else (summary.late_days if summary else 0) or 0
             cat['leave_deduction'] = round(daily * (base_leave_days + bridge_count), 2)
             cat['late_deduction'] = round(daily * (base_late_days // 3) * 0.5, 2)
         _has_attendance_salary = (
@@ -3987,7 +3355,7 @@ def save_exchange_rate(request):
 
 @login_required
 @user_passes_test(section_required('payroll'), login_url='/report/')
-def payroll_test_dashboard(request):
+def payroll_dashboard(request):
     """Payroll dashboard with 4 tables by employee category."""
     selected_month, selected_year = get_selected_month_year(request)
 
@@ -4034,14 +3402,20 @@ def payroll_test_dashboard(request):
         for b in banks
     ])
 
+    # Roster is scoped to who was actually employed at some point during the
+    # selected month (joining_date/leaving_date), not `is_active` — otherwise
+    # every month shows today's active headcount regardless of which month is
+    # selected. See payroll.services.employed_in_month.
     all_inhouse_tcr_ids = set(
-        Employee.objects.filter(is_active=True)
+        employed_in_month(Employee.objects.all(), selected_year, selected_month)
         .exclude(tcr_id__isnull=True).exclude(tcr_id='')
         .values_list('tcr_id', flat=True)
     )
 
     # Table 1: Admin In-House
-    admin_inhouse_emps = list(Employee.objects.filter(department='Admin', is_active=True).order_by('name'))
+    admin_inhouse_emps = list(employed_in_month(
+        Employee.objects.filter(department='Admin'), selected_year, selected_month
+    ).order_by('name'))
     admin_inhouse_rows = []
     for emp in admin_inhouse_emps:
         p_start, p_end, p_days, p_hols = _emp_period(emp)
@@ -4050,7 +3424,9 @@ def payroll_test_dashboard(request):
         )
 
     # Table 2: Admin Remote
-    admin_remote_qs = RemoteEmployee.objects.filter(department='Admin', is_active=True)
+    admin_remote_qs = employed_in_month(
+        RemoteEmployee.objects.filter(department='Admin'), selected_year, selected_month
+    )
     if all_inhouse_tcr_ids:
         admin_remote_qs = admin_remote_qs.exclude(tcr_id__in=all_inhouse_tcr_ids)
     admin_remote_emps = list(admin_remote_qs.order_by('name'))
@@ -4062,12 +3438,14 @@ def payroll_test_dashboard(request):
         admin_remote_rows.append(_row)
 
     # Table 3: Sales - Fixed Salary (is_fixed_salary=True)
-    sales_fixed_inhouse_emps = list(Employee.objects.filter(
-        department='Sales', is_active=True, is_fixed_salary=True
+    sales_fixed_inhouse_emps = list(employed_in_month(
+        Employee.objects.filter(department='Sales', is_fixed_salary=True),
+        selected_year, selected_month
     ).order_by('name'))
-    sales_fixed_remote_qs = RemoteEmployee.objects.filter(
-        is_active=True, is_fixed_salary=True
-    ).exclude(department='Admin')
+    sales_fixed_remote_qs = employed_in_month(
+        RemoteEmployee.objects.filter(is_fixed_salary=True).exclude(department='Admin'),
+        selected_year, selected_month
+    )
     if all_inhouse_tcr_ids:
         sales_fixed_remote_qs = sales_fixed_remote_qs.exclude(tcr_id__in=all_inhouse_tcr_ids)
     sales_fixed_remote_emps = list(sales_fixed_remote_qs.order_by('name'))
@@ -4084,12 +3462,14 @@ def payroll_test_dashboard(request):
         sales_fixed_rows.append(_row)
 
     # Table 4: Sales - Performance Based (is_fixed_salary=False)
-    sales_perf_inhouse_emps = list(Employee.objects.filter(
-        department='Sales', is_active=True, is_fixed_salary=False
+    sales_perf_inhouse_emps = list(employed_in_month(
+        Employee.objects.filter(department='Sales', is_fixed_salary=False),
+        selected_year, selected_month
     ).order_by('name'))
-    sales_perf_remote_qs = RemoteEmployee.objects.filter(
-        is_active=True, is_fixed_salary=False
-    ).exclude(department='Admin')
+    sales_perf_remote_qs = employed_in_month(
+        RemoteEmployee.objects.filter(is_fixed_salary=False).exclude(department='Admin'),
+        selected_year, selected_month
+    )
     if all_inhouse_tcr_ids:
         sales_perf_remote_qs = sales_perf_remote_qs.exclude(tcr_id__in=all_inhouse_tcr_ids)
     sales_perf_remote_emps = list(sales_perf_remote_qs.order_by('name'))
@@ -4178,10 +3558,13 @@ def payroll_test_dashboard(request):
             'is_finished': is_finished,
         })
 
-    all_payroll_inhouse = list(Employee.objects.filter(
-        is_active=True, department__in=['Admin', 'Sales']
+    all_payroll_inhouse = list(employed_in_month(
+        Employee.objects.filter(department__in=['Admin', 'Sales']),
+        selected_year, selected_month
     ).order_by('department', 'name'))
-    all_payroll_remote_qs = RemoteEmployee.objects.filter(is_active=True)
+    all_payroll_remote_qs = employed_in_month(
+        RemoteEmployee.objects.all(), selected_year, selected_month
+    )
     if all_inhouse_tcr_ids:
         all_payroll_remote_qs = all_payroll_remote_qs.exclude(tcr_id__in=all_inhouse_tcr_ids)
     all_payroll_remote = list(all_payroll_remote_qs.order_by('name'))
@@ -5034,13 +4417,13 @@ def payroll_test_dashboard(request):
     sales_fixed_totals = _section_totals(sales_fixed_rows)
     sales_perf_totals = _section_totals(sales_perf_rows)
 
-    # Old-method Sales: Performance rows split by employee type: in-house gets its
-    # own tab (no talktime data, so it was never part of Method 2), remote is kept
-    # for reference against the live Method 2 tab.
+    # Sales: Performance rows split by employee type. In-house gets its own tab
+    # (no talktime data, so it was never part of the talktime-proportional model);
+    # the remote rows are only counted, since their pay is shown on the live
+    # Sales Performance — Remote tab.
     sales_perf_inhouse_rows = [r for r in sales_perf_rows if r['employee_type'] == 'inhouse']
     sales_perf_remote_rows = [r for r in sales_perf_rows if r['employee_type'] == 'remote']
     sales_perf_inhouse_totals = _section_totals(sales_perf_inhouse_rows)
-    sales_perf_remote_totals = _section_totals(sales_perf_remote_rows)
 
     # ---- XLSX download ----
     if request.GET.get('format') == 'xlsx':
@@ -5343,13 +4726,10 @@ def payroll_test_dashboard(request):
             for col, w in enumerate([28, 10, 10, 12, 14, 14, 14, 14, 14, 14, 14, 14, 8], 1):
                 ws.column_dimensions[_get_col_letter(col)].width = w
 
-        # ── Sales Performance (Old Method: all / in-house only / remote only) ──
-        elif tab in ('sales-perf', 'sales-perf-inhouse', 'sales-perf-remote'):
-            _sp_rows, _sp_totals, _sp_title = {
-                'sales-perf': (sales_perf_rows, sales_perf_totals, 'Sales — Performance Based (Old Method)'),
-                'sales-perf-inhouse': (sales_perf_inhouse_rows, sales_perf_inhouse_totals, 'Sales — Performance In-House (Old Method)'),
-                'sales-perf-remote': (sales_perf_remote_rows, sales_perf_remote_totals, 'Sales — Performance Remote (Old Method)'),
-            }[tab]
+        # ── Sales Performance (in-house) ──
+        elif tab == 'sales-perf-inhouse':
+            _sp_rows, _sp_totals, _sp_title = (
+                sales_perf_inhouse_rows, sales_perf_inhouse_totals, 'Sales — Performance In-House')
             ws = wb.active
             ws.title = 'Sales Performance'
             bank_headers = [b.name for b in banks]
@@ -5591,7 +4971,7 @@ def payroll_test_dashboard(request):
         key=lambda c: -c['count']
     )
 
-    return render(request, 'payroll/test_dashboard.html', {
+    return render(request, 'payroll/dashboard.html', {
         'selected_month': selected_month,
         'selected_year': selected_year,
         'month_name': MONTH_NAMES[selected_month],
@@ -5622,13 +5002,6 @@ def payroll_test_dashboard(request):
         'sales_perf_inhouse_bank_totals': [
             sum(row['bank_counts_list'][i] if row.get('bank_counts_list') and i < len(row['bank_counts_list']) else 0
                 for row in sales_perf_inhouse_rows)
-            for i in range(len(banks))
-        ],
-        'sales_perf_remote_rows': sales_perf_remote_rows,
-        'sales_perf_remote_totals': sales_perf_remote_totals,
-        'sales_perf_remote_bank_totals': [
-            sum(row['bank_counts_list'][i] if row.get('bank_counts_list') and i < len(row['bank_counts_list']) else 0
-                for row in sales_perf_remote_rows)
             for i in range(len(banks))
         ],
         'sales_perf_test_rows': sales_perf_test_rows,
@@ -5964,7 +5337,8 @@ def mark_paid_salary(request):
                 daily = float(emp.salary) / p_days
                 bridge_count = len(get_bridge_sunday_days(emp, p_start, p_end))
                 cat['leave_deduction'] = round(daily * ((summary.leave_days if summary else 0) + bridge_count), 2)
-                cat['late_deduction'] = round(daily * ((summary.late_days if summary else 0) // 3) * 0.5, 2)
+                _base_late = 0 if emp.is_fixed_salary else (summary.late_days if summary else 0)
+                cat['late_deduction'] = round(daily * (_base_late // 3) * 0.5, 2)
             _has_salary = emp.salary and emp.payroll_type != 'performance'
             ded_for_total = [c for c in _DED_COLS if c not in ('leave_deduction', 'late_deduction')] if (emp.department == 'Admin' or _has_salary) else _DED_COLS
         else:
@@ -6083,38 +5457,69 @@ def mark_paid_salary(request):
             _pm, request.user.username,
         )
 
-    # Process inhouse employees
-    if inhouse_ids:
-        all_inhouse_tcr = set(
-            Employee.objects.filter(is_active=True)
-            .exclude(tcr_id__isnull=True).exclude(tcr_id='')
-            .values_list('tcr_id', flat=True)
-        )
-        for emp in Employee.objects.filter(id__in=inhouse_ids, is_active=True):
+    # Anyone the caller asked for but we can't lock. Previously the roster here
+    # filtered on `is_active=True` while the dashboard lists whoever was
+    # employed during the month (see payroll.services.employed_in_month), so a
+    # deactivated leaver was shown, selected, silently dropped, and the UI
+    # reloaded onto the same unpaid row with no error. Same rule both sides
+    # now, and whatever still can't be saved is reported back by name.
+    skipped = []
+
+    _month_start = datetime.date(year, month, 1)
+    _month_end = datetime.date(year, month, calendar.monthrange(year, month)[1])
+    _month_label = f'{calendar.month_name[month]} {year}'
+
+    def _explain_missing(model, emp_id):
+        emp = model.objects.filter(id=emp_id).first()
+        if emp is None:
+            return f'Employee #{emp_id} no longer exists.'
+        if not emp.joining_date:
+            return f'{emp.name}: no joining date on record, so {_month_label} cannot be verified.'
+        if emp.joining_date > _month_end:
+            return f'{emp.name}: joined {emp.joining_date} — after {_month_label} ended.'
+        if emp.leaving_date and emp.leaving_date < _month_start:
+            return f'{emp.name}: left {emp.leaving_date} — before {_month_label} started.'
+        return f'{emp.name}: not part of the {_month_label} payroll roster.'
+
+    def _process(emp, emp_type):
+        """Lock one employee. A failure is reported, never silently swallowed."""
+        nonlocal count
+        try:
             p_start, p_end, p_days, p_hols = _emp_period_mp(emp)
-            if emp.department == 'Admin':
+            if emp_type == 'inhouse' and emp.department == 'Admin':
                 row = _get_inhouse_payroll_row(emp, year, month, p_start, p_end, p_hols, days_in_period=p_days)
             else:
-                row = _get_sales_payroll_row(emp, year, month, 'inhouse', banks, p_days, p_hols, period_start=p_start, period_end=p_end)
-            cat, carryover_in, total_ded, total_add = _compute_deductions(emp, 'inhouse', p_start, p_end, p_days)
-            _save_snapshot(emp, 'inhouse', row, cat, carryover_in, total_ded, total_add, p_start, p_end, p_days, p_hols)
-            count += 1
+                row = _get_sales_payroll_row(emp, year, month, emp_type, banks, p_days, p_hols, period_start=p_start, period_end=p_end)
+            cat, carryover_in, total_ded, total_add = _compute_deductions(emp, emp_type, p_start, p_end, p_days)
+            _save_snapshot(emp, emp_type, row, cat, carryover_in, total_ded, total_add, p_start, p_end, p_days, p_hols)
+        except Exception as exc:
+            logger.exception('mark_paid_salary failed for %s %s (%s/%s)', emp_type, emp.id, month, year)
+            skipped.append(f'{emp.name}: payroll calculation failed — {exc}')
+            return
+        count += 1
+
+    # Process inhouse employees
+    if inhouse_ids:
+        found = list(employed_in_month(Employee.objects.filter(id__in=inhouse_ids), year, month))
+        for emp in found:
+            _process(emp, 'inhouse')
+        for missing_id in sorted(inhouse_ids - {e.id for e in found}):
+            skipped.append(_explain_missing(Employee, missing_id))
 
     # Process remote employees
     if remote_ids:
-        all_inhouse_tcr = set(
-            Employee.objects.filter(is_active=True)
-            .exclude(tcr_id__isnull=True).exclude(tcr_id='')
-            .values_list('tcr_id', flat=True)
-        )
-        for emp in RemoteEmployee.objects.filter(id__in=remote_ids, is_active=True):
-            p_start, p_end, p_days, p_hols = _emp_period_mp(emp)
-            row = _get_sales_payroll_row(emp, year, month, 'remote', banks, p_days, p_hols, period_start=p_start, period_end=p_end)
-            cat, carryover_in, total_ded, total_add = _compute_deductions(emp, 'remote', p_start, p_end, p_days)
-            _save_snapshot(emp, 'remote', row, cat, carryover_in, total_ded, total_add, p_start, p_end, p_days, p_hols)
-            count += 1
+        found = list(employed_in_month(RemoteEmployee.objects.filter(id__in=remote_ids), year, month))
+        for emp in found:
+            _process(emp, 'remote')
+        for missing_id in sorted(remote_ids - {e.id for e in found}):
+            skipped.append(_explain_missing(RemoteEmployee, missing_id))
 
-    return JsonResponse({'success': True, 'count': count})
+    if skipped and not count:
+        return JsonResponse(
+            {'error': 'Nothing was marked as paid. ' + ' '.join(skipped), 'skipped': skipped},
+            status=400,
+        )
+    return JsonResponse({'success': True, 'count': count, 'skipped': skipped})
 
 
 @login_required
@@ -6131,15 +5536,22 @@ def unmark_paid_salary(request):
     except (KeyError, ValueError, json.JSONDecodeError) as e:
         return JsonResponse({'error': str(e)}, status=400)
 
+    removed = 0
     for emp in employees:
         emp_id = int(emp['id'])
         emp_type = emp['type']
         if emp_type == 'inhouse':
-            PaidSalaryRecord.objects.filter(employee_id=emp_id, year=year, month=month).delete()
+            deleted, _ = PaidSalaryRecord.objects.filter(employee_id=emp_id, year=year, month=month).delete()
         else:
-            PaidSalaryRecord.objects.filter(remote_employee_id=emp_id, year=year, month=month).delete()
+            deleted, _ = PaidSalaryRecord.objects.filter(remote_employee_id=emp_id, year=year, month=month).delete()
+        removed += deleted
 
-    return JsonResponse({'success': True})
+    # A no-op unmark used to report success, leaving the UI to reload onto an
+    # unchanged row with nothing to explain it.
+    if employees and not removed:
+        return JsonResponse(
+            {'error': 'No paid record found for this employee in the selected month.'}, status=404)
+    return JsonResponse({'success': True, 'count': removed})
 
 
 @login_required

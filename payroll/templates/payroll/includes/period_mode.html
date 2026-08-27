@@ -53,6 +53,19 @@ Usage:
     color: #fff;
     cursor: default;
 }
+
+/* Dark mode — same tokens as every other admin page (see base.css
+   html[data-theme="dark"]); .active stays orange in both themes so it's
+   untouched here. */
+[data-theme="dark"] .period-mode { border-color: var(--border-color); background: var(--surface-color); }
+[data-theme="dark"] .period-mode > button,
+[data-theme="dark"] .period-mode > a {
+    border-right-color: var(--border-color);
+    background: var(--surface-color);
+    color: var(--text-muted);
+}
+[data-theme="dark"] .period-mode > button:hover,
+[data-theme="dark"] .period-mode > a:hover { background: var(--hover-color); color: var(--text-color); }
 </style>
 <div class="period-mode">
     {% if active == 'month' %}

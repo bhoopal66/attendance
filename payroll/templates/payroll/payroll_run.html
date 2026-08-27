@@ -241,6 +241,39 @@
     .stepper-step { flex: 0 0 calc(33% - .5rem); }
 }
 </style>
+<style>
+/* Dark-mode overrides — hand-tuned to the shared app palette (see base.css
+   html[data-theme="dark"]) rather than a raw per-page HSL transform, so this
+   page's grays/accents match every other admin page exactly. */
+[data-theme="dark"] .step-dot { background: var(--bg-light); color: var(--text-muted); border-color: var(--border-color); }
+[data-theme="dark"] .step-dot.current { background: var(--card-bg); }
+[data-theme="dark"] .step-label { color: var(--text-muted); }
+[data-theme="dark"] .btn-advance { background: var(--primary-gradient, linear-gradient(135deg,#F97316,#FB923C)); }
+[data-theme="dark"] .pill-draft  { background: var(--bg-light); color: var(--text-muted); }
+[data-theme="dark"] .pill-review   { color: #fde68a; }
+[data-theme="dark"] .pill-approved { color: #6ee7b7; }
+[data-theme="dark"] .pill-locked   { color: #fdba74; }
+[data-theme="dark"] .pill-paid     { color: #6ee7b7; }
+[data-theme="dark"] .pill-posted   { color: var(--text-secondary); }
+[data-theme="dark"] .run-notes { color: var(--text-muted); }
+[data-theme="dark"] .fully-posted-msg { color: #6ee7b7; }
+[data-theme="dark"] .exc-clear { background: rgba(16,185,129,.12); border-color: rgba(16,185,129,.3); color: #6ee7b7; }
+[data-theme="dark"] .exc-badge-blocker { background: rgba(239,68,68,.16); color: #fca5a5; }
+[data-theme="dark"] .exc-badge-warning { background: rgba(245,158,11,.16); color: #fde68a; }
+[data-theme="dark"] .exc-check-name { color: var(--text-color); }
+[data-theme="dark"] .exc-detail { color: var(--text-muted); }
+[data-theme="dark"] .exc-items li { color: var(--text-secondary); background: var(--bg-light); }
+[data-theme="dark"] .exc-items li.blocker { border-color: #ef4444; }
+[data-theme="dark"] .exc-items li.warning { border-color: #f59e0b; }
+[data-theme="dark"] .audit-table th { background: var(--bg-light); color: var(--text-muted); }
+[data-theme="dark"] .audit-table td { color: var(--text-secondary); border-bottom-color: var(--border-color); }
+[data-theme="dark"] .audit-done { color: #6ee7b7; }
+[data-theme="dark"] .audit-pending { color: var(--text-light); }
+[data-theme="dark"] .notes-input { background: var(--bg-light); color: var(--text-color); border-color: var(--border-color); }
+[data-theme="dark"] .btn-reopen { background: rgba(239,68,68,.14); color: #fca5a5; border-color: rgba(239,68,68,.35); }
+[data-theme="dark"] .btn-reopen:hover { background: rgba(239,68,68,.22); }
+[data-theme="dark"] .reopen-notice { background: rgba(245,158,11,.14); border-color: rgba(245,158,11,.35); color: #fde68a; }
+</style>
 {% endblock %}
 
 {% block content %}
@@ -292,7 +325,7 @@
             <button class="btn-advance" id="btn-advance" onclick="advanceRun()">
                 {{ next_action }} →
             </button>
-            <span style="font-size:.8rem; color:#94a3b8;">
+            <span style="font-size:.8rem; color:var(--text-muted);">
                 This will move the run from <strong>{{ run.get_status_display }}</strong>
                 to <strong>{{ next_status|title }}</strong>.
             </span>

@@ -76,6 +76,16 @@
 
 .empty-note { padding: 1.5rem; text-align: center; color: var(--text-secondary); font-size: .85rem; }
 </style>
+<style>
+/* Dark-mode overrides — hand-tuned to the shared app palette (see base.css
+   html[data-theme="dark"]) rather than a raw per-page HSL transform, so this
+   page's grays/accents match every other admin page exactly. */
+[data-theme="dark"] .action-badge.create     { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+[data-theme="dark"] .action-badge.update     { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+[data-theme="dark"] .action-badge.delete     { background: rgba(239, 68, 68, 0.16);  color: #fca5a5; }
+[data-theme="dark"] .action-badge.transition { background: rgba(249, 115, 22, 0.16); color: #fdba74; }
+[data-theme="dark"] .audit-changes code { background: var(--bg-light); }
+</style>
 {% endblock %}
 
 {% block content %}

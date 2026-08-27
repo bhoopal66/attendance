@@ -225,6 +225,41 @@ from the context entirely, so there is nothing in this markup to hide.
 .cmp-form-note { font-size:0.72rem; color:#94a3b8; flex:1; min-width:220px; line-height:1.45; }
 .cmp-msg { font-size:0.78rem; color:#64748b; margin-top:10px; }
 .cmp-msg-bad { color:#b91c1c; }
+
+/* Dark mode — this include ships its own .cmp-* classes rather than
+   reusing the shared design tokens, so it needs its own override block
+   following the same dark palette as base.css / employee_profile.html. */
+[data-theme="dark"] .cmp-role,
+[data-theme="dark"] .cmp-note-block,
+[data-theme="dark"] .cmp-table th,
+[data-theme="dark"] .cmp-reveal,
+[data-theme="dark"] .cmp-label,
+[data-theme="dark"] .cmp-msg { color: var(--text-muted); }
+[data-theme="dark"] .cmp-sub { color: var(--text-secondary); }
+[data-theme="dark"] .cmp-value { color: var(--text-color); }
+[data-theme="dark"] .cmp-note-block { background: var(--bg-light); border-color: var(--border-color); }
+[data-theme="dark"] .cmp-empty { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.35); color: var(--text-secondary); }
+[data-theme="dark"] .cmp-table th { border-bottom-color: var(--border-color); }
+[data-theme="dark"] .cmp-table td { border-bottom-color: var(--border-light); }
+[data-theme="dark"] .cmp-reveal { border-color: var(--border-color); background: var(--bg-light); }
+[data-theme="dark"] .cmp-reveal:hover { background: var(--hover-color); }
+[data-theme="dark"] .cmp-expired { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+[data-theme="dark"] .cmp-tier30  { background: rgba(249, 115, 22, 0.16); color: #fdba74; }
+[data-theme="dark"] .cmp-tier60  { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+[data-theme="dark"] .cmp-tier90  { background: rgba(234, 179, 8, 0.16);  color: #fde047; }
+[data-theme="dark"] .cmp-valid   { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+[data-theme="dark"] .cmp-grey    { background: var(--bg-light); color: var(--text-muted); }
+[data-theme="dark"] .cmp-amber   { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+[data-theme="dark"] .cmp-green   { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+[data-theme="dark"] .cmp-tick    { color: #6ee7b7; }
+[data-theme="dark"] .cmp-field   { background: var(--bg-light); border-color: var(--border-color); }
+[data-theme="dark"] .cmp-warn    { color: #fbbf24; }
+[data-theme="dark"] .cmp-bank    { background: rgba(99, 102, 241, 0.18); color: #a5b4fc; }
+[data-theme="dark"] .cmp-form select,
+[data-theme="dark"] .cmp-form input[type=text],
+[data-theme="dark"] .cmp-form input[type=date] { border-color: var(--border-color); }
+[data-theme="dark"] .cmp-confirm { background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.35); color: #6ee7b7; }
+[data-theme="dark"] .cmp-msg-bad { color: #fca5a5; }
 </style>
 
 <script>

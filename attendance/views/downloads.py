@@ -160,8 +160,11 @@ def download_report(request):
         paid_leave_dates = _get_approved_leave_dates(employee, month_start, month_end)
         paid_leave_count = len(paid_leave_dates)
 
-        half_days = summary.half_days or 0
-        late_days = summary.late_days or 0
+        # Fixed salary: punch-in alone = present, no late/half-day penalty —
+        # ignore the cached summary fields, which can go stale if is_fixed_salary
+        # was toggled after this month was last summarized.
+        half_days = 0 if employee.is_fixed_salary else (summary.half_days or 0)
+        late_days = 0 if employee.is_fixed_salary else (summary.late_days or 0)
         late_half_days = late_days // 3
         late_penalty = late_half_days * 0.5
         leave_days = summary.leave_days or 0
@@ -257,6 +260,21 @@ def download_employee_report(request, employee_id):
             first_in = record.first_in.strftime("%H:%M") if record.first_in else "-"
             last_out = record.last_out.strftime("%H:%M") if record.last_out else "-"
             duration = str(record.work_duration) if record.work_duration else "-"
+
+            # Fixed salary: punch-in alone = present, no late/half-day penalty —
+            # same rule the on-screen calendar report applies.
+            if employee.is_fixed_salary:
+                if record.first_in:
+                    status = "Present"
+                    fill = GREEN_FILL
+                    full_days += 1
+                else:
+                    status = "Leave"
+                    fill = RED_FILL
+                    leave_days += 1
+                ws.append([date.strftime("%Y-%m-%d"), day_name, first_in, last_out, duration, status])
+                _style_data_row(ws, ws.max_row, 6, fill=fill, center_from=1)
+                continue
 
             total_secs = record.work_duration.total_seconds() if record.work_duration else 0
             arrived_after_noon = record.first_in and record.first_in.hour >= 12 and not is_saturday

@@ -3,20 +3,58 @@ Cross-cutting payroll helpers that need to run outside payroll/views.py
 (e.g. from attendance/views/employee_management.py when an employee's
 currency is changed there).
 """
+import calendar
 import datetime
 from decimal import Decimal, ROUND_HALF_UP
+
+from django.db.models import Q
 
 from .models import DeductionEntry, DeductionCarryover, ExchangeRate
 
 
+def employed_in_month(queryset, year, month):
+    """Restrict an Employee/RemoteEmployee queryset to people actually employed
+    at some point during the given calendar month.
+
+    Every payroll roster query used to filter on `is_active=True` alone, so
+    the same headcount showed up for every month regardless of which one was
+    selected — someone who joined in June appeared in January's payroll, and
+    someone who left in March still appeared in April's
+    (see `services_headcount.py`, which was built specifically to surface this
+    gap in a report rather than fix it at the source).
+
+    A person counts for month X if their `joining_date` falls on or before the
+    month's last day AND (they have no `leaving_date`, or it falls on or after
+    the month's first day) — i.e. their employment overlaps the month at all.
+    `is_active` plays no part: someone who left mid-month still belongs in that
+    month's payroll, and someone reactivated later still shouldn't appear in a
+    month before they ever joined.
+    """
+    month_start = datetime.date(year, month, 1)
+    month_end = datetime.date(year, month, calendar.monthrange(year, month)[1])
+    return queryset.filter(joining_date__lte=month_end).filter(
+        Q(leaving_date__isnull=True) | Q(leaving_date__gte=month_start)
+    )
+
+
 def get_effective_salary_structure(employee, as_of_date):
     """Return the SalaryStructure row effective for `employee` as of `as_of_date`,
-    or None if the employee has no approved salary structure covering that date.
+    or None if the employee has no salary structure covering that date.
 
     Used by the payroll dashboard and the payslip generator (both in the
     payroll/views.py monolith) so the real Basic/Housing/Transport/Phone/Other
     breakdown entered via the employee's Salary tab (Phase 5) is shown instead
     of a synthetic percentage split of the flat Employee.salary gross figure.
+
+    Deliberately does NOT filter on status='approved'. Only one row is ever
+    'approved' at a time — saving a revision immediately flips every prior row
+    to 'superseded' (see _save_salary), regardless of that row's effective_from.
+    'superseded' means "no longer the current rate", not "was never valid" —
+    a row covering, say, Dec 2025-Aug 2026 is still the historically correct
+    rate for a March 2026 payslip even after a later revision supersedes it.
+    Filtering on status here previously made every period before an employee's
+    MOST RECENT revision's effective_from resolve to "no structure" the moment
+    a second revision was ever saved.
 
     `employee` must be an attendance.models.Employee instance (in-house only —
     RemoteEmployee has no salary_structures relation; callers should skip this
@@ -24,7 +62,7 @@ def get_effective_salary_structure(employee, as_of_date):
     """
     return (
         employee.salary_structures
-        .filter(status='approved', effective_from__lte=as_of_date)
+        .filter(effective_from__lte=as_of_date)
         .order_by('-effective_from', '-created_at')
         .first()
     )
