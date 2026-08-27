@@ -133,12 +133,11 @@ creating anything. Preview writes nothing.
 
 ## 6. Not in this build
 
-- D21 reduction retirement — monolith edit, needs `payroll/views.py`.
+- ~~D21 reduction retirement~~ **done 27 Aug (minimal)**: the Add Adjustment form no longer offers Reduction and the API refuses `type='reduction'`; history untouched. Re-tagging old rows into DeductionEntry is a separate data-migration task if ever wanted.
 - Remote profile: Emirates ID slot → National ID — needs `employee_profile.html` / `compliance_access.py`.
-- `unpaid_salary` from the engine — needs the Phase 1 seam function.
-- Post-resignation block on the payroll dashboard — `S.payments_for_month(year, month)` is ready;
-  the template edit needs `test_dashboard.html`.
-- Admin registration for `GratuityRuleVersion` (tiers editable in the admin) — one `admin.py` import line; say if wanted.
+- ~~`unpaid_salary` from the engine~~ **done 27 Aug**: `services_payroll_engine.unpaid_salary_to_date` — engine row for the pay period containing the exit; None until `leaving_date` = resignation date; 0 if that period is already paid.
+- ~~Post-resignation block on the payroll dashboard~~ **done 27 Aug** (Deductions tab, `dashboard.html`; uncommitted with `views.py`).
+- ~~Admin registration for `GratuityRuleVersion`~~ **done 27 Aug** (`payroll/admin_eos.py`).
 - Unpaid absence days (Art. 51(4)) are typed on the form; deriving them from the attendance
   calendar needs the engine's absent-day list.
 

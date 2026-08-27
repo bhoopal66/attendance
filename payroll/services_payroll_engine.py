@@ -332,3 +332,56 @@ def build_all_sections(year, month):
                 ))
         out[section] = rows
     return out
+
+
+# ------------------------------------------------- final settlement seam (D11)
+
+def unpaid_salary_to_date(person, resignation_date):
+    """Net salary for the pay period in which `resignation_date` falls, as the
+    payroll dashboard would show it — used by the final-settlement engine
+    (payroll.services_eos_adapters.unpaid_salary_to_last_day).
+
+    Returns Decimal, or None when the figure would be dishonest:
+      * `leaving_date` is not set, or differs from `resignation_date` — the
+        engine scales the leaving month by `leaving_date` (employment_window /
+        not_employed_dates), so without it the row would pay the full period.
+      * no pay period containing the date can be resolved.
+    Returns Decimal('0') when a PaidSalaryRecord already exists for that period
+    (already paid through regular payroll — the settlement's double-pay guard
+    also flags this).
+
+    Leaving period only: earlier unpaid months stay on the Unpaid Salary Report.
+    """
+    from decimal import Decimal
+    from payroll.models import PaidSalaryRecord
+
+    leaving = getattr(person, 'leaving_date', None)
+    if leaving is None or leaving != resignation_date:
+        return None
+
+    is_remote = person.__class__.__name__ == 'RemoteEmployee'
+    employee_type = 'remote' if is_remote else 'inhouse'
+
+    # The period containing the date is normally the calendar month's period,
+    # but on a 21st-style cycle a late-month exit falls in the NEXT month's period.
+    y, m = resignation_date.year, resignation_date.month
+    candidates = [(y, m), (y + (m // 12), m % 12 + 1)]
+    period = None
+    for cy, cm in candidates:
+        try:
+            p = get_pay_period(person, cy, cm)
+        except Exception:
+            continue
+        if p.start <= resignation_date <= p.end:
+            period, y, m = p, cy, cm
+            break
+    if period is None:
+        return None
+
+    paid_filter = {'remote_employee': person} if is_remote else {'employee': person}
+    if PaidSalaryRecord.objects.filter(year=y, month=m, **paid_filter).exists():
+        return Decimal('0')
+
+    row = calculate_employee_payroll(person, employee_type, y, m, period=period)
+    net = row.get('net_payroll')
+    return None if net is None else Decimal(str(net)).quantize(Decimal('0.01'))

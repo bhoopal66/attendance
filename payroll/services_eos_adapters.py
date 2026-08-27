@@ -155,10 +155,11 @@ def leaving_month_already_paid(person, resignation_date):
 
 
 def unpaid_salary_to_last_day(person, resignation_date):
-    """Pro-rata salary for the leaving pay period up to resignation_date (D11).
-    The exact figure comes from the payroll engine through the Phase 1 seam
-    (services_payroll_engine). Until that call is wired, return None so the line
-    reads *unevaluated* and can be entered as a manual line — never a guessed number."""
+    """Net salary for the leaving pay period (D11) from
+    services_payroll_engine.unpaid_salary_to_date — WIRED 27 Aug. The engine scales
+    the period by Employee.leaving_date, so it returns None (line *unevaluated*)
+    until leaving_date is set equal to the resignation date; 0 when the period
+    was already paid through regular payroll."""
     try:
         from . import services_payroll_engine as eng
     except ImportError:

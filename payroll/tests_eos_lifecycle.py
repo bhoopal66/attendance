@@ -110,3 +110,47 @@ class SettlementLifecycleTests(TestCase):
             S.add_manual_line(fs, "x", D("1"), "r", "acct")
         with self.assertRaises(S.SettlementError):
             S.reopen(fs, "it.admin", "not closed yet")
+
+
+class UnpaidSalarySeamTests(TestCase):
+    """services_payroll_engine.unpaid_salary_to_date — the D11 seam."""
+    def setUp(self):
+        self.exit = date(2026, 3, 25)
+        self.emp = Employee.objects.create(
+            tcr_id="T-EOS-2", person_id="P-EOS-2", name="Seam Leaver",
+            joining_date=date(2022, 1, 1), labour_jurisdiction="mohre", leaving_date=self.exit)
+
+    def _period(self, y, m):
+        from payroll.services_payroll_engine import PayPeriod
+        import calendar
+        return PayPeriod(date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1]), calendar.monthrange(y, m)[1], 0)
+
+    def test_none_without_matching_leaving_date(self):
+        from payroll.services_payroll_engine import unpaid_salary_to_date
+        self.emp.leaving_date = None
+        self.assertIsNone(unpaid_salary_to_date(self.emp, self.exit))
+        self.emp.leaving_date = self.exit + timedelta(days=1)
+        self.assertIsNone(unpaid_salary_to_date(self.emp, self.exit))
+
+    def test_engine_row_for_leaving_period(self):
+        from payroll import services_payroll_engine as eng
+        with mock.patch.object(eng, "get_pay_period", side_effect=lambda e, y, m: self._period(y, m)), \
+             mock.patch.object(eng, "calculate_employee_payroll", return_value={"net_payroll": 4032.258}) as calc:
+            v = eng.unpaid_salary_to_date(self.emp, self.exit)
+        self.assertEqual(v, D("4032.26"))
+        self.assertEqual(calc.call_args.args[:4], (self.emp, "inhouse", 2026, 3))
+
+    def test_zero_when_period_already_paid(self):
+        from payroll import services_payroll_engine as eng
+        from payroll.models import PaidSalaryRecord
+        PaidSalaryRecord.objects.create(employee=self.emp, year=2026, month=3, final_salary=D("5000"),
+                                        paid_at=timezone.now())
+        with mock.patch.object(eng, "get_pay_period", side_effect=lambda e, y, m: self._period(y, m)), \
+             mock.patch.object(eng, "calculate_employee_payroll") as calc:
+            v = eng.unpaid_salary_to_date(self.emp, self.exit)
+        self.assertEqual(v, D("0")); calc.assert_not_called()
+
+    def test_adapter_passes_through(self):
+        from payroll import services_eos_adapters as A, services_payroll_engine as eng
+        with mock.patch.object(eng, "unpaid_salary_to_date", return_value=D("1234.50")):
+            self.assertEqual(A.unpaid_salary_to_last_day(self.emp, self.exit), D("1234.50"))
