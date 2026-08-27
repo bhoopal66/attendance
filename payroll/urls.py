@@ -127,3 +127,4 @@ urlpatterns = [
     # Phase D — Range / Annual Report
     path('range-report/', views_range_report.range_report, name='payroll_range_report'),
 ]
+from .urls_eos import urlpatterns as _eos_urls; urlpatterns += _eos_urls  # final settlement

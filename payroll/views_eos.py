@@ -1,0 +1,365 @@
+"""
+Final settlement views. Section gate follows the standing rule:
+    @user_passes_test(section_required('payroll'), login_url='/report/')
+Wire into payroll/urls.py AND base.html in the same deploy.
+"""
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from io import BytesIO
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required, user_passes_test
+from django.http import HttpResponse, JsonResponse, Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
+
+from attendance.models import Employee, RemoteEmployee
+from attendance.views.utils import section_required
+
+from . import services_eos as S
+from .models_eos import FinalSettlement, SettlementPayment, EXIT_TYPES, SETTLEMENT_PAYMENT_METHODS
+
+_gate = user_passes_test(section_required("payroll"), login_url="/report/")
+
+
+def is_hr(user):
+    """D22: HR closes. UserProfile.role hr_admin or exec_director (verified 27 Aug)."""
+    p = getattr(user, "profile", None)
+    return bool(user.is_authenticated and user.is_superuser and p is not None
+                and p.role in ("hr_admin", "exec_director"))
+
+
+def is_admin(user):
+    """D22: admin re-opens. UserProfile.is_it_admin — the system's admin flag."""
+    p = getattr(user, "profile", None)
+    return bool(user.is_authenticated and user.is_superuser and p is not None and p.is_it_admin)
+
+
+_hr_gate = user_passes_test(is_hr, login_url="/report/")
+_admin_gate = user_passes_test(is_admin, login_url="/report/")
+
+
+def _person(kind, pk):
+    model = RemoteEmployee if kind == "remote" else Employee
+    return get_object_or_404(model, pk=pk)
+
+
+def _parse_date(s):
+    try:
+        return date.fromisoformat((s or "").strip())
+    except ValueError:
+        return None
+
+
+def _parse_money(s):
+    try:
+        return Decimal(str(s).replace(",", "").strip())
+    except (InvalidOperation, AttributeError):
+        return None
+
+
+# ---------------------------------------------------------------- register
+
+@login_required
+@_gate
+def settlement_register(request):
+    status = request.GET.get("status") or None
+    year = request.GET.get("year") or None
+    etype = request.GET.get("type") or None
+    overdue = request.GET.get("overdue")
+    rows = S.register(status=status, year=int(year) if year and year.isdigit() else None,
+                      employee_type=etype, overdue_days=int(overdue) if overdue and overdue.isdigit() else None)
+    if request.GET.get("format") == "csv":
+        import csv
+        resp = HttpResponse(content_type="text/csv")
+        resp["Content-Disposition"] = 'attachment; filename="final_settlement_register.csv"'
+        w = csv.writer(resp)
+        w.writerow(["ID", "Employee", "TCR", "Type", "Resignation/Settlement date", "Approved at", "Status",
+                    "Net", "Paid", "Outstanding", "Last payment", "Days to last payment", "Days open",
+                    "Vouchers", "Window closes", "Overpaid by"])
+        for r in rows:
+            w.writerow([r["settlement"].pk, r["person"], getattr(r["person"], "tcr_id", ""),
+                        "Remote" if r["is_remote"] else "In-house", r["resignation_date"],
+                        r["approved_at"].strftime("%Y-%m-%d %H:%M") if r["approved_at"] else "",
+                        r["status"], r["net"], r["paid"], r["outstanding"], r["last_payment_date"] or "",
+                        r["days_to_last_payment"] if r["days_to_last_payment"] is not None else "",
+                        r["days_open"] if r["days_open"] is not None else "",
+                        " ".join(v for v in r["vouchers"] if v), r["window_closes"], r["overpaid_by"]])
+        return resp
+    years = sorted({fs.resignation_date.year for fs in FinalSettlement.objects.only("resignation_date")}, reverse=True)
+    return render(request, "payroll/settlement_register.html",
+                  {"rows": rows, "status": status, "year": year, "etype": etype, "years": years,
+                   "statuses": FinalSettlement._meta.get_field("status").choices})
+
+
+# ---------------------------------------------------------------- create
+
+@login_required
+@_gate
+def settlement_new(request, kind, pk):
+    person = _person(kind, pk)
+    ctx = {"person": person, "kind": kind, "exit_types": EXIT_TYPES,
+           "default_date": person.leaving_date or date.today()}
+    if request.method == "POST":
+        rdate = _parse_date(request.POST.get("resignation_date"))
+        if rdate is None:
+            messages.error(request, "Resignation date is required.")
+            return render(request, "payroll/settlement_form.html", ctx)
+        try:
+            unpaid = int(request.POST.get("unpaid_days") or 0)
+        except ValueError:
+            unpaid = 0
+        inc = request.POST.get("include_unpaid_salary")
+        inc = None if inc in (None, "", "auto") else inc == "yes"
+        action = request.POST.get("action", "preview")
+        if action == "preview":
+            calc, rule_row, regime, jur, period, inc_eff = S.preview(person, rdate, unpaid, inc)
+            ctx.update(preview=calc, rule_row=rule_row, regime=regime, jurisdiction=jur, period=period,
+                       include_unpaid_salary=inc_eff, resignation_date=rdate, unpaid_days=unpaid,
+                       exit_type=request.POST.get("exit_type", "resignation"))
+            return render(request, "payroll/settlement_form.html", ctx)
+        try:
+            fs = S.create_settlement(person, rdate, request.user.get_username(),
+                                     exit_type=request.POST.get("exit_type", "resignation"),
+                                     unpaid_days=unpaid, include_unpaid_salary=inc,
+                                     notes=request.POST.get("notes", ""))
+        except Exception as e:  # ValidationError from clean(): open settlement exists, date before joining
+            messages.error(request, f"Could not create settlement: {getattr(e, 'message', None) or e}")
+            return render(request, "payroll/settlement_form.html", ctx)
+        messages.success(request, f"Settlement #{fs.pk} drafted as of {fs.resignation_date}.")
+        return redirect("settlement_detail", pk=fs.pk)
+    return render(request, "payroll/settlement_form.html", ctx)
+
+
+# ---------------------------------------------------------------- detail & actions
+
+@login_required
+@_gate
+def settlement_detail(request, pk):
+    fs = get_object_or_404(FinalSettlement.objects.select_related("employee", "remote_employee", "rule_version"), pk=pk)
+    lines = list(fs.lines.all())
+    payments = list(fs.payments.all())
+    paid = sum((p.amount for p in payments), Decimal("0"))
+    from .eos_rules import payment_position, PAYMENT_WINDOW_DAYS
+    from datetime import timedelta
+    pos = payment_position(fs.net_amount, tuple(p.amount for p in payments))
+    return render(request, "payroll/settlement_detail.html", {
+        "fs": fs, "lines": lines, "payments": payments, "paid": paid, "position": pos,
+        "unevaluated": [l for l in lines if l.status == "unevaluated"],
+        "window_closes": fs.resignation_date + timedelta(days=PAYMENT_WINDOW_DAYS),
+        "methods": SETTLEMENT_PAYMENT_METHODS, "today": date.today(),
+        "calc": fs.calculation,
+        "close_eligible_from": fs.close_eligible_from, "can_close": fs.can_close,
+        "user_is_hr": is_hr(request.user), "user_is_admin": is_admin(request.user),
+    })
+
+
+@login_required
+@_gate
+@require_POST
+def settlement_add_line(request, pk):
+    fs = get_object_or_404(FinalSettlement, pk=pk)
+    amount = _parse_money(request.POST.get("amount"))
+    if request.POST.get("direction") == "deduction" and amount is not None:
+        amount = -abs(amount)
+    try:
+        if amount is None:
+            raise S.SettlementError("Amount is required.")
+        S.add_manual_line(fs, request.POST.get("label", ""), amount, request.POST.get("reason", ""),
+                          request.user.get_username())
+        messages.success(request, "Line added.")
+    except (S.SettlementError, ValueError) as e:
+        messages.error(request, str(e))
+    return redirect("settlement_detail", pk=pk)
+
+
+@login_required
+@_gate
+@require_POST
+def settlement_resolve_line(request, pk):
+    fs = get_object_or_404(FinalSettlement, pk=pk)
+    amount = _parse_money(request.POST.get("amount"))
+    try:
+        if amount is None:
+            raise S.SettlementError("Amount is required.")
+        S.resolve_unevaluated(fs, request.POST.get("code", ""), amount, request.POST.get("reason", ""),
+                              request.user.get_username())
+        messages.success(request, "Line resolved.")
+    except S.SettlementError as e:
+        messages.error(request, str(e))
+    return redirect("settlement_detail", pk=pk)
+
+
+@login_required
+@_gate
+@require_POST
+def settlement_approve(request, pk):
+    fs = get_object_or_404(FinalSettlement, pk=pk)
+    try:
+        S.approve(fs, request.user.get_username())
+        messages.success(request, f"Settlement #{fs.pk} approved. Net {fs.currency} {fs.net_amount:,.2f}.")
+    except S.SettlementError as e:
+        messages.error(request, str(e))
+    return redirect("settlement_detail", pk=pk)
+
+
+@login_required
+@_gate
+@require_POST
+def settlement_cancel(request, pk):
+    fs = get_object_or_404(FinalSettlement, pk=pk)
+    try:
+        S.cancel(fs, request.user.get_username(), request.POST.get("reason", ""))
+        messages.success(request, "Settlement cancelled.")
+    except S.SettlementError as e:
+        messages.error(request, str(e))
+    return redirect("settlement_detail", pk=pk)
+
+
+@login_required
+@_gate
+@require_POST
+def settlement_pay(request, pk):
+    fs = get_object_or_404(FinalSettlement, pk=pk)
+    pdate = _parse_date(request.POST.get("payment_date"))
+    amount = _parse_money(request.POST.get("amount"))
+    try:
+        if pdate is None:
+            raise S.SettlementError("Payment date is required.")
+        if amount is None:
+            raise S.SettlementError("Amount is required.")
+        pay, pos = S.record_payment(fs, pdate, amount, request.user.get_username(),
+                                    method=request.POST.get("method", "bank"),
+                                    reference=request.POST.get("reference", ""),
+                                    note=request.POST.get("note", ""))
+        msg = f"Payment {pay.voucher_number} recorded — accounted in {pay.accounting_year}-{pay.accounting_month:02d}, {pay.days_after_exit} days after exit."
+        if pos.overpaid_by:
+            msg += f" WARNING: overpaid by {pos.overpaid_by:,.2f}."
+            messages.warning(request, msg)
+        else:
+            messages.success(request, msg)
+    except S.SettlementError as e:
+        messages.error(request, str(e))
+    return redirect("settlement_detail", pk=pk)
+
+
+@login_required
+@_gate
+@_hr_gate
+@require_POST
+def settlement_close(request, pk):
+    fs = get_object_or_404(FinalSettlement, pk=pk)
+    try:
+        S.close(fs, request.user.get_username(), request.POST.get("note", ""))
+        messages.success(request, f"Settlement #{fs.pk} closed.")
+    except S.SettlementError as e:
+        messages.error(request, str(e))
+    return redirect("settlement_detail", pk=pk)
+
+
+@login_required
+@_gate
+@_admin_gate
+@require_POST
+def settlement_reopen(request, pk):
+    fs = get_object_or_404(FinalSettlement, pk=pk)
+    try:
+        S.reopen(fs, request.user.get_username(), request.POST.get("reason", ""))
+        messages.warning(request, f"Settlement #{fs.pk} re-opened for correction. HR must close it again when done.")
+    except S.SettlementError as e:
+        messages.error(request, str(e))
+    return redirect("settlement_detail", pk=pk)
+
+
+# ---------------------------------------------------------------- voucher (xlsx)
+
+@login_required
+@_gate
+def settlement_voucher(request, payment_id):
+    pay = get_object_or_404(SettlementPayment.objects.select_related("settlement"), pk=payment_id)
+    fs = pay.settlement
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, Alignment, PatternFill
+    except ImportError:
+        raise Http404("openpyxl not installed")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Settlement Voucher"
+    orange = PatternFill("solid", fgColor="F97316")
+    bold = Font(bold=True)
+    ws["A1"] = "FINAL SETTLEMENT PAYMENT VOUCHER"; ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = pay.voucher_number; ws["A2"].font = bold
+    ws["A1"].fill = orange; ws["B1"].fill = orange; ws["C1"].fill = orange; ws["D1"].fill = orange
+    r = 4
+    person = fs.person
+    for k, v in [
+        ("Employee", str(person)), ("TCR ID", getattr(person, "tcr_id", "")),
+        ("Employee type", "Remote" if fs.is_remote else "In-house"),
+        ("Visa sponsor", fs.visa_sponsor or "—"), ("Labour jurisdiction", fs.labour_jurisdiction or "—"),
+        ("Exit type", fs.get_exit_type_display()),
+        ("Resignation date (settlement date)", fs.resignation_date.isoformat()),
+        ("Approved by / at", f"{fs.approved_by} / {fs.approved_at:%Y-%m-%d %H:%M}" if fs.approved_at else "—"),
+        ("Payment date", pay.payment_date.isoformat()),
+        ("Accounted in payroll month", f"{pay.accounting_year}-{pay.accounting_month:02d}"),
+        ("Days after exit", pay.days_after_exit), ("Method", pay.get_method_display()),
+        ("Reference", pay.reference or "—"), ("Paid by / at", f"{pay.paid_by} / {pay.paid_at:%Y-%m-%d %H:%M}"),
+    ]:
+        ws.cell(row=r, column=1, value=k).font = bold
+        ws.cell(row=r, column=2, value=v)
+        r += 1
+    r += 1
+    ws.cell(row=r, column=1, value="Settlement lines").font = bold; r += 1
+    for h, c in zip(["Line", "Kind", "Amount", "Note"], range(1, 5)):
+        ws.cell(row=r, column=c, value=h).font = bold
+    r += 1
+    for l in fs.lines.all():
+        ws.cell(row=r, column=1, value=l.label)
+        ws.cell(row=r, column=2, value=l.get_kind_display() if l.kind == "manual" else l.status)
+        ws.cell(row=r, column=3, value=float(l.amount)).number_format = "#,##0.00"
+        ws.cell(row=r, column=4, value=l.reason)
+        r += 1
+    r += 1
+    for k, v in [("Total earnings", fs.total_earnings), ("Total deductions", fs.total_deductions),
+                 ("NET SETTLEMENT", fs.net_amount), ("This payment", pay.amount),
+                 ("Paid to date (incl. this)", sum((p.amount for p in fs.payments.filter(id__lte=pay.id)), Decimal("0"))),
+                 ("Outstanding after this payment", max(Decimal("0"), fs.net_amount - sum((p.amount for p in fs.payments.filter(id__lte=pay.id)), Decimal("0"))))]:
+        ws.cell(row=r, column=1, value=k).font = bold
+        ws.cell(row=r, column=3, value=float(v)).number_format = "#,##0.00"
+        r += 1
+    r += 2
+    ws.cell(row=r, column=1, value="Currency: " + fs.currency)
+    r += 2
+    for c, t in [(1, "Prepared by"), (3, "Approved by"), (5, "Received by")]:
+        ws.cell(row=r, column=c, value=t).font = bold
+        ws.cell(row=r + 1, column=c, value="_______________________")
+    ws.column_dimensions["A"].width = 36; ws.column_dimensions["B"].width = 30
+    ws.column_dimensions["C"].width = 16; ws.column_dimensions["D"].width = 50
+    buf = BytesIO(); wb.save(buf)
+    resp = HttpResponse(buf.getvalue(),
+                        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp["Content-Disposition"] = f'attachment; filename="{pay.voucher_number}.xlsx"'
+    return resp
+
+
+# ---------------------------------------------------------------- profile card (JSON for the profile section)
+
+@login_required
+@_gate
+def eos_profile_card(request, kind, pk):
+    person = _person(kind, pk)
+    info = S.accrued_gratuity(person)
+    g = info.get("gratuity")
+    open_fs = FinalSettlement.objects.filter(status__in=("draft", "approved", "partly_paid"),
+                                           **({"remote_employee": person} if kind == "remote" else {"employee": person})).first()
+    return JsonResponse({
+        "regime": info["regime"], "reason": info["reason"], "jurisdiction": info["jurisdiction"],
+        "sponsor": info["sponsor"], "as_of": info["as_of"].isoformat(),
+        "service_years": str(info.get("service_years")) if info.get("service_years") is not None else None,
+        "gratuity": None if g is None else {"status": g.status, "reason": g.reason, "amount": str(g.amount),
+                                            "basic": str(g.basic_monthly) if g.basic_monthly is not None else None,
+                                            "cap_applied": g.cap_applied},
+        "rule": str(info["rule"]) if info.get("rule") else None,
+        "open_settlement_id": open_fs.pk if open_fs else None,
+        "open_settlement_status": open_fs.status if open_fs else None,
+    })

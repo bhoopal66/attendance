@@ -356,3 +356,5 @@ class PaidHolidayDeclarationAdmin(admin.ModelAdmin):
     list_filter = ('status', 'year')
     readonly_fields = ('confirmed_by', 'confirmed_at', 'withdrawn_by', 'withdrawn_at')
     inlines = [PaidHolidayAwardInline]
+
+from . import admin_eos  # noqa: E402,F401  -- gratuity rule versions (final settlement)

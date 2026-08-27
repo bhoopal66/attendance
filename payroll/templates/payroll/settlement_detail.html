@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Settlement #{{ fs.pk }}{% endblock %}
+{% block content %}
+{% include "payroll/_eos_style.html" %}
+<div class="eos-wrap">
+  {% if messages %}{% for m in messages %}<div class="{% if m.tags == 'error' %}eos-alert{% else %}eos-warn{% endif %}">{{ m }}</div>{% endfor %}{% endif %}
+  <div class="eos-card">
+    <h1 class="eos-h">Final settlement #{{ fs.pk }} — {{ fs.person }} <span class="eos-badge b-{{ fs.status }}">{{ fs.get_status_display }}</span></h1>
+    <div class="eos-kv" style="margin-top:8px">
+      <div><b>Resignation / settlement date</b>{{ fs.resignation_date|date:"d M Y" }} <span class="eos-stamp">({{ fs.days_since_exit }} days ago)</span></div>
+      <div><b>Exit type</b>{{ fs.get_exit_type_display }}</div>
+      <div><b>Regime</b><span class="eos-badge b-{{ fs.regime }}">{{ fs.regime }}</span> {{ fs.regime_reason }}</div>
+      <div><b>Jurisdiction / sponsor</b>{{ fs.labour_jurisdiction|default:"—" }} / {{ fs.visa_sponsor|default:"—" }}</div>
+      <div><b>Rule version</b>{{ fs.rule_version|default:"—" }}</div>
+      <div><b>Currency</b>{{ fs.currency }}</div>
+      <div><b>Prepared</b><span class="eos-stamp">{{ fs.prepared_by }} · {{ fs.prepared_at|date:"d M Y H:i" }}</span></div>
+      <div><b>Approved</b><span class="eos-stamp">{% if fs.approved_at %}{{ fs.approved_by }} · {{ fs.approved_at|date:"d M Y H:i" }}{% else %}—{% endif %}</span></div>
+      <div><b>Due by (Art. 53)</b>{{ fs.due_by|date:"d M Y" }}</div>
+      <div><b>Payment window closes</b>{{ window_closes|date:"d M Y" }}</div>
+      {% if fs.closed_at %}<div style="grid-column:1/-1"><b>Closed</b><span class="eos-stamp">{{ fs.closed_by }} · {{ fs.closed_at|date:"d M Y H:i" }}</span>{% if fs.close_note %} — {{ fs.close_note }}{% endif %}</div>{% endif %}
+      {% if fs.reopened_at %}<div style="grid-column:1/-1"><b>Re-opened</b><span class="eos-stamp">{{ fs.reopened_by }} · {{ fs.reopened_at|date:"d M Y H:i" }}</span> — {{ fs.reopen_reason }}</div>{% endif %}
+      {% if fs.status == "cancelled" %}<div style="grid-column:1/-1"><b>Cancelled</b><span class="eos-stamp">{{ fs.cancelled_by }} · {{ fs.cancelled_at|date:"d M Y H:i" }}</span> — {{ fs.cancel_reason }}</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="eos-card">
+    <h2 class="eos-h">Lines</h2>
+    {% if unevaluated %}<div class="eos-alert">{{ unevaluated|length }} line(s) unevaluated — resolve each with a figure and a reason before approval.</div>{% endif %}
+    <table class="eos-table">
+      <thead><tr><th>Line</th><th>Kind</th><th class="eos-num">Amount</th><th>Note</th><th>Entered</th></tr></thead>
+      <tbody>{% for l in lines %}
+        <tr><td>{{ l.label }}</td><td><span class="eos-badge b-{{ l.status }}">{{ l.status }}</span></td>
+            <td class="eos-num {% if l.amount < 0 %}eos-neg{% elif l.amount > 0 %}eos-pos{% endif %}">{{ l.amount|floatformat:2 }}</td>
+            <td class="eos-sub">{{ l.reason }}</td>
+            <td class="eos-stamp">{{ l.entered_by }} · {{ l.entered_at|date:"d M Y H:i" }}{% if l.kind == "manual" and fs.approved_at and l.entered_at > fs.approved_at %}<br><span class="eos-badge b-approved">post-approval</span>{% endif %}</td></tr>
+        {% if l.status == "unevaluated" and fs.status == "draft" %}
+        <tr><td colspan="5"><form method="post" action="{% url 'settlement_resolve_line' fs.pk %}" class="eos-form">{% csrf_token %}<input type="hidden" name="code" value="{{ l.code }}">
+          <div><label>Figure for "{{ l.label }}"</label><input name="amount" required placeholder="0.00"></div><div style="grid-column:span 2"><label>Reason / source</label><input name="reason" required></div><div><button class="eos-btn sec">Resolve</button></div></form></td></tr>
+        {% endif %}
+      {% endfor %}</tbody>
+      <tfoot><tr><td colspan="2"><b>Net settlement</b></td><td class="eos-num eos-total">{{ fs.net_amount|floatformat:2 }}</td><td class="eos-sub" colspan="2">earnings {{ fs.total_earnings|floatformat:2 }} − deductions {{ fs.total_deductions|floatformat:2 }}</td></tr></tfoot>
+    </table>
+    {% if fs.status != "paid" and fs.status != "closed" and fs.status != "cancelled" %}
+    <form method="post" action="{% url 'settlement_add_line' fs.pk %}" class="eos-form" style="margin-top:12px">{% csrf_token %}
+      <div><label>Manual line — label</label><input name="label" required></div>
+      <div><label>Direction</label><select name="direction"><option value="deduction">Deduction (other)</option><option value="addition">Addition</option></select></div>
+      <div><label>Amount</label><input name="amount" required placeholder="0.00"></div>
+      <div style="grid-column:span 2"><label>Reason (mandatory, audited)</label><input name="reason" required></div>
+      <div><button class="eos-btn sec">Add line</button></div>
+    </form>
+    {% endif %}
+  </div>
+
+  <div class="eos-card">
+    <h2 class="eos-h">Payments</h2>
+    <div class="eos-kv"><div><b>Net</b>{{ fs.net_amount|floatformat:2 }}</div><div><b>Paid</b>{{ paid|floatformat:2 }}</div><div><b>Outstanding</b><span class="{% if position.outstanding %}eos-neg{% endif %}">{{ position.outstanding|floatformat:2 }}</span></div>{% if position.overpaid_by %}<div><b>Overpaid by</b><span class="eos-neg">{{ position.overpaid_by|floatformat:2 }}</span></div>{% endif %}</div>
+    <table class="eos-table" style="margin-top:10px">
+      <thead><tr><th>Voucher</th><th>Payment date</th><th>Accounted in</th><th>After exit</th><th class="eos-num">Amount</th><th>Method / ref</th><th>Recorded</th></tr></thead>
+      <tbody>{% for p in payments %}<tr>
+        <td><a href="{% url 'settlement_voucher' p.pk %}">{{ p.voucher_number }}</a></td><td>{{ p.payment_date|date:"d M Y" }}</td>
+        <td>{{ p.accounting_year }}-{{ p.accounting_month|stringformat:"02d" }}</td><td class="eos-stamp">+{{ p.days_after_exit }} days</td>
+        <td class="eos-num">{{ p.amount|floatformat:2 }}</td><td>{{ p.get_method_display }} {{ p.reference }}</td>
+        <td class="eos-stamp">{{ p.paid_by }} · {{ p.paid_at|date:"d M Y H:i" }}</td></tr>
+      {% empty %}<tr><td colspan="7" class="eos-sub">No payments yet.</td></tr>{% endfor %}</tbody>
+    </table>
+    {% if fs.status == "approved" or fs.status == "partly_paid" or fs.status == "reopened" %}
+    <form method="post" action="{% url 'settlement_pay' fs.pk %}" class="eos-form" style="margin-top:12px">{% csrf_token %}
+      <div><label>Payment date</label><input type="date" name="payment_date" required value="{{ today|date:'Y-m-d' }}"></div>
+      <div><label>Amount</label><input name="amount" required value="{{ position.outstanding|floatformat:2 }}"></div>
+      <div><label>Method</label><select name="method">{% for k,v in methods %}<option value="{{k}}">{{v}}</option>{% endfor %}</select></div>
+      <div><label>Reference</label><input name="reference"></div>
+      <div><button class="eos-btn">Record payment &amp; generate voucher</button></div>
+    </form>
+    {% endif %}
+  </div>
+
+  <div class="eos-card" style="display:flex;gap:10px">
+    {% if fs.status == "draft" %}
+      <form method="post" action="{% url 'settlement_approve' fs.pk %}">{% csrf_token %}<button class="eos-btn" {% if unevaluated %}disabled title="Resolve unevaluated lines first"{% endif %}>Approve settlement</button></form>
+      <form method="post" action="{% url 'settlement_cancel' fs.pk %}" style="display:flex;gap:6px">{% csrf_token %}<input name="reason" placeholder="Cancellation reason" required><button class="eos-btn danger">Cancel</button></form>
+    {% elif fs.status == "approved" %}
+      <form method="post" action="{% url 'settlement_cancel' fs.pk %}" style="display:flex;gap:6px">{% csrf_token %}<input name="reason" placeholder="Cancellation reason" required><button class="eos-btn danger">Cancel (no payments yet)</button></form>
+    {% elif fs.status == "paid" or fs.status == "reopened" %}
+      {% if can_close %}
+        {% if user_is_hr %}<form method="post" action="{% url 'settlement_close' fs.pk %}" style="display:flex;gap:6px">{% csrf_token %}<input name="note" placeholder="Close note (optional)"><button class="eos-btn">Close settlement (HR)</button></form>
+        {% else %}<span class="eos-sub">Eligible to close since {{ close_eligible_from|date:"d M Y" }} — HR approval required.</span>{% endif %}
+      {% elif close_eligible_from %}<span class="eos-sub">Can be closed by HR from {{ close_eligible_from|date:"d M Y" }} (six months after the last payment).</span>
+      {% else %}<span class="eos-sub">Closes after full payment + six months.</span>{% endif %}
+    {% elif fs.status == "closed" %}
+      {% if user_is_admin %}<form method="post" action="{% url 'settlement_reopen' fs.pk %}" style="display:flex;gap:6px">{% csrf_token %}<input name="reason" placeholder="Reason for re-opening" required><button class="eos-btn danger">Re-open for correction (admin)</button></form>
+      {% else %}<span class="eos-sub">Closed — only an admin can re-open it for correction.</span>{% endif %}
+    {% endif %}
+    <a class="eos-btn sec" href="{% url 'settlement_register' %}" style="text-decoration:none">Register</a>
+  </div>
+</div>
+{% endblock %}

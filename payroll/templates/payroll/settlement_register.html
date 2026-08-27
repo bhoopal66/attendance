@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Final Settlement Register{% endblock %}
+{% block content %}
+{% include "payroll/_eos_style.html" %}
+<div class="eos-wrap">
+  <div class="eos-card">
+    <h1 class="eos-h">Final Settlement Register</h1>
+    <div class="eos-sub">Every end-of-service case. Settlement date = resignation date (D17). Payments accounted in the month paid, up to one year after exit (D19). Timestamps are permanent.</div>
+    <form method="get" class="eos-form" style="margin-top:12px">
+      <div><label>Status</label><select name="status"><option value="">All</option>{% for k,v in statuses %}<option value="{{k}}" {% if status == k %}selected{% endif %}>{{v}}</option>{% endfor %}</select></div>
+      <div><label>Resignation year</label><select name="year"><option value="">All</option>{% for y in years %}<option value="{{y}}" {% if year == y|stringformat:"s" %}selected{% endif %}>{{y}}</option>{% endfor %}</select></div>
+      <div><label>Employee type</label><select name="type"><option value="">All</option><option value="inhouse" {% if etype == "inhouse" %}selected{% endif %}>In-house</option><option value="remote" {% if etype == "remote" %}selected{% endif %}>Remote</option></select></div>
+      <div><label>Open for ≥ days</label><input type="number" name="overdue" min="0" value="{{ request.GET.overdue }}"></div>
+      <div><button class="eos-btn" type="submit">Filter</button> <a class="eos-btn sec" href="?{{ request.GET.urlencode }}&format=csv" style="text-decoration:none">CSV</a></div>
+    </form>
+  </div>
+  <div class="eos-card">
+    <table class="eos-table">
+      <thead><tr><th>#</th><th>Employee</th><th>Type</th><th>Resignation / settlement date</th><th>Approved</th><th>Status</th><th class="eos-num">Net</th><th class="eos-num">Paid</th><th class="eos-num">Outstanding</th><th>Payments</th><th>Timing</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td><a href="{% url 'settlement_detail' r.settlement.pk %}">{{ r.settlement.pk }}</a></td>
+          <td>{{ r.person }}<div class="eos-sub">{{ r.person.tcr_id }}</div></td>
+          <td>{% if r.is_remote %}Remote{% else %}In-house{% endif %}</td>
+          <td>{{ r.resignation_date|date:"d M Y" }}</td>
+          <td class="eos-stamp">{% if r.approved_at %}{{ r.approved_at|date:"d M Y H:i" }}<br>{{ r.settlement.approved_by }}{% else %}—{% endif %}</td>
+          <td><span class="eos-badge b-{{ r.status }}">{{ r.settlement.get_status_display }}</span></td>
+          <td class="eos-num">{{ r.net|floatformat:2 }}</td>
+          <td class="eos-num">{{ r.paid|floatformat:2 }}</td>
+          <td class="eos-num {% if r.outstanding %}eos-neg{% endif %}">{{ r.outstanding|floatformat:2 }}{% if r.overpaid_by %}<div class="eos-alert" style="margin:4px 0 0">overpaid {{ r.overpaid_by|floatformat:2 }}</div>{% endif %}</td>
+          <td>{% for p in r.payments %}<div class="eos-stamp"><a href="{% url 'settlement_voucher' p.pk %}">{{ p.voucher_number }}</a> {{ p.payment_date|date:"d M Y" }} · {{ p.amount|floatformat:2 }} · acct {{ p.accounting_year }}-{{ p.accounting_month|stringformat:"02d" }} · +{{ p.days_after_exit }}d</div>{% empty %}—{% endfor %}</td>
+          <td class="eos-stamp">{% if r.days_open is not None %}open {{ r.days_open }}d · window closes {{ r.window_closes|date:"d M Y" }}{% elif r.days_to_last_payment is not None %}paid {{ r.days_to_last_payment }}d after exit{% else %}—{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="11" class="eos-sub">No settlements match.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

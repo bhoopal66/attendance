@@ -370,6 +370,10 @@ instead of nine screens down.
       {% include "attendance/includes/profile_section_compliance.html" %}
       {% include "attendance/includes/profile_section_visa.html" %}
       {% include "attendance/includes/profile_section_recoverables.html" %}
+      <div class="section-card full-width" id="psec-eos">
+        {% include "payroll/_eos_style.html" %}
+        {% include "payroll/profile_section_eos.html" with person=employee kind="inhouse" %}
+      </div>
       {% include "attendance/includes/profile_section_leave.html" %}
       {% include "attendance/includes/profile_section_performance.html" %}
       {% include "attendance/includes/profile_section_warnings.html" %}

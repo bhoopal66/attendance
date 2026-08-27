@@ -2239,3 +2239,4 @@ class EmployeePartnerBank(models.Model):
                 'Partner banks do not apply to Admin-department staff — they '
                 'carry no RO target and no commission plan.'
             )
+from .models_eos import *  # noqa  -- final settlement (D13-D20)

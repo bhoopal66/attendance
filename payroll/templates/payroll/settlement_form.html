@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}New Final Settlement{% endblock %}
+{% block content %}
+{% include "payroll/_eos_style.html" %}
+<div class="eos-wrap">
+  <div class="eos-card">
+    <h1 class="eos-h">Final settlement — {{ person }}</h1>
+    <div class="eos-sub">{{ person.tcr_id }} · joined {{ person.joining_date|date:"d M Y"|default:"not recorded" }} · {% if kind == "remote" %}Remote{% else %}In-house{% endif %}</div>
+    <form method="post" class="eos-form" style="margin-top:12px">{% csrf_token %}
+      <div><label>Resignation date (= settlement date)</label><input type="date" name="resignation_date" required value="{{ resignation_date|date:'Y-m-d'|default:default_date|date:'Y-m-d' }}"></div>
+      <div><label>Exit type</label><select name="exit_type">{% for k,v in exit_types %}<option value="{{k}}" {% if exit_type == k %}selected{% endif %}>{{v}}</option>{% endfor %}</select></div>
+      <div><label>Unpaid absence days to exclude (Art. 51(4))</label><input type="number" name="unpaid_days" min="0" value="{{ unpaid_days|default:0 }}"></div>
+      <div><label>Salary to last working day</label><select name="include_unpaid_salary"><option value="auto">Auto (skip if month already paid)</option><option value="yes">Include</option><option value="no">Exclude — paid via regular payroll</option></select></div>
+      <div style="grid-column:1/-1"><label>Notes</label><textarea name="notes" rows="2"></textarea></div>
+      <div><button class="eos-btn sec" type="submit" name="action" value="preview">Preview</button> <button class="eos-btn" type="submit" name="action" value="create">Create draft</button></div>
+    </form>
+  </div>
+  {% if preview %}
+  <div class="eos-card">
+    <h2 class="eos-h">Preview as of {{ resignation_date|date:"d M Y" }}</h2>
+    <div class="eos-kv">
+      <div><b>Regime</b><span class="eos-badge b-{{ regime.regime }}">{{ regime.regime }}</span> {{ regime.reason }}</div>
+      <div><b>Jurisdiction</b>{{ jurisdiction|default:"not recorded" }}</div>
+      <div><b>Rule</b>{{ rule_row|default:"none active" }}</div>
+      <div><b>Service</b>{% if period %}{{ period.counted_days }} days ({{ period.years }} yrs){% if period.unpaid_days %}, {{ period.unpaid_days }} unpaid excluded{% endif %}{% else %}cannot be determined{% endif %}</div>
+      <div><b>Salary to last day</b>{% if include_unpaid_salary %}included{% else %}excluded (leaving month already paid){% endif %}</div>
+    </div>
+    {% if not preview.complete %}<div class="eos-warn">Some lines could not be evaluated — the draft can be created, but each must be resolved with a reason before approval.</div>{% endif %}
+    <table class="eos-table" style="margin-top:10px">
+      <thead><tr><th>Line</th><th>Status</th><th class="eos-num">Amount</th><th>Note</th></tr></thead>
+      <tbody>{% for l in preview.lines %}<tr><td>{{ l.label }}</td><td><span class="eos-badge b-{{ l.status }}">{{ l.status }}</span></td><td class="eos-num {% if l.amount < 0 %}eos-neg{% endif %}">{{ l.amount|floatformat:2 }}</td><td class="eos-sub">{{ l.reason }}</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><td colspan="2"><b>Net settlement</b></td><td class="eos-num eos-total">{{ preview.net|floatformat:2 }}</td><td class="eos-sub">earnings {{ preview.total_earnings|floatformat:2 }} − deductions {{ preview.total_deductions|floatformat:2 }} · due by {{ preview.due_by|date:"d M Y" }} (Art. 53)</td></tr></tfoot>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

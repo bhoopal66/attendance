@@ -1,0 +1,29 @@
+{# End of Service section for the Employee Profile. Include with:
+   {% include "payroll/profile_section_eos.html" with person=employee kind="inhouse" %}
+   or kind="remote". Loads its figures from the eos_profile_card JSON endpoint. #}
+<div class="eos-card" id="eos-card" data-url="{% url 'eos_profile_card' kind person.pk %}">
+  <h2 class="eos-h">End of Service</h2>
+  <div class="eos-kv" id="eos-kv"><div class="eos-sub">Loading…</div></div>
+  <div style="margin-top:10px;display:flex;gap:8px">
+    <a class="eos-btn" id="eos-new" href="{% url 'settlement_new' kind person.pk %}" style="text-decoration:none">Calculate final settlement</a>
+    <a class="eos-btn sec" id="eos-open" href="#" style="text-decoration:none;display:none">Open settlement</a>
+  </div>
+</div>
+<script>
+(function(){
+  var card=document.getElementById('eos-card'); if(!card) return;
+  fetch(card.dataset.url,{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){
+    var kv=document.getElementById('eos-kv'); var h='';
+    function row(k,v){h+='<div><b>'+k+'</b>'+(v==null?'—':v)+'</div>';}
+    row('Regime','<span class="eos-badge b-'+d.regime+'">'+d.regime.replace('_',' ')+'</span> '+d.reason);
+    row('Labour jurisdiction',d.jurisdiction); row('Visa sponsor',d.sponsor);
+    if(d.regime==='statutory'){
+      row('Service',d.service_years? d.service_years+' yrs':null);
+      if(d.gratuity){ row('Accrued gratuity (as of '+d.as_of+')', d.gratuity.status==='eligible'? Number(d.gratuity.amount).toLocaleString(undefined,{minimumFractionDigits:2})+(d.gratuity.cap_applied?' (capped)':'') : d.gratuity.status+' — '+d.gratuity.reason); row('Basis: last basic',d.gratuity.basic); }
+      row('Rule',d.rule);
+    } else if(d.regime==='not_applicable'){ row('Annual leave','not applicable (D16)'); }
+    kv.innerHTML=h;
+    if(d.open_settlement_id){var o=document.getElementById('eos-open');o.style.display='';o.href='/payroll/settlements/'+d.open_settlement_id+'/';o.textContent='Open settlement #'+d.open_settlement_id+' ('+d.open_settlement_status+')';document.getElementById('eos-new').style.display='none';}
+  }).catch(function(){document.getElementById('eos-kv').innerHTML='<div class="eos-sub">Could not load.</div>';});
+})();
+</script>
