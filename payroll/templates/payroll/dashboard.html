@@ -2500,6 +2500,31 @@ tr.e6-partial-row { background: #fffcf5; }
 
     <!-- ======================= TAB: Deductions ======================= -->
     <div class="tab-panel" id="tab-deductions">
+    {% if settlement_payments %}
+    <div class="section-card">
+        <div class="section-header">
+            <div class="section-title">Final Settlement Payments <span class="muted" style="font-size:0.78rem;font-weight:400;">— post-resignation, accounted in {{ month_name }} {{ selected_year }} (D19)</span></div>
+            <a class="btn btn-sm" href="{% url 'settlement_register' %}">Register</a>
+        </div>
+        <table class="data-table">
+            <thead><tr><th>Voucher</th><th>Employee</th><th>Exit date</th><th>Paid on</th><th>Days after exit</th><th>Method</th><th style="text-align:right">Amount</th></tr></thead>
+            <tbody>
+            {% for p in settlement_payments %}
+            <tr>
+                <td><a href="{% url 'settlement_voucher' p.pk %}">{{ p.voucher_number }}</a></td>
+                <td><a href="{% url 'settlement_detail' p.settlement.pk %}">{{ p.settlement.person }}</a></td>
+                <td>{{ p.settlement.resignation_date|date:"d M Y" }}</td>
+                <td>{{ p.payment_date|date:"d M Y" }}</td>
+                <td>+{{ p.days_after_exit }}</td>
+                <td>{{ p.get_method_display }} {{ p.reference }}</td>
+                <td style="text-align:right">{{ p.amount|floatformat:2 }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+            <tfoot><tr><td colspan="6"><b>Total settlement payments this month</b></td><td style="text-align:right"><b>{{ settlement_payments_total|floatformat:2 }}</b></td></tr></tfoot>
+        </table>
+    </div>
+    {% endif %}
     <div class="section-card">
         <div class="section-header">
             <div class="section-title">Deductions &amp; Additions</div>
@@ -2820,8 +2845,8 @@ tr.e6-partial-row { background: #fffcf5; }
             <label class="form-label">Type</label>
             <select id="adjType" class="form-control">
                 <option value="incentive">Incentive (adds to salary)</option>
-                <option value="reduction">Reduction (deducted from salary)</option>
             </select>
+            <div class="muted" style="font-size:0.72rem;margin-top:4px;">Reductions are retired — record salary deductions under <b>Deductions &amp; Additions</b> (type “Other”).</div>
         </div>
         <div class="form-group">
             <label class="form-label">Amount</label>

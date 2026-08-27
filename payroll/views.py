@@ -2203,7 +2203,14 @@ def add_adjustment(request):
     if not all([employee_id, year, month, adjustment_type, amount]):
         return JsonResponse({'success': False, 'error': 'Missing required fields'}, status=400)
 
-    if adjustment_type not in ('incentive', 'reduction'):
+    # D21 (bhoopal, 27 Aug 2026): 'reduction' is retired. Existing rows keep
+    # displaying and summing; new deductions go through Deductions & Additions
+    # (DeductionEntry, category 'other') so they carry a type, a limit and a trail.
+    if adjustment_type == 'reduction':
+        return JsonResponse({'success': False,
+                             'error': "Reductions are retired — record it under Deductions & Additions as an 'Other' deduction."},
+                            status=400)
+    if adjustment_type != 'incentive':
         return JsonResponse({'success': False, 'error': 'Invalid adjustment type'}, status=400)
 
     try:
@@ -2296,7 +2303,14 @@ def add_remote_adjustment(request):
     if not all([employee_id, year, month, adjustment_type, amount]):
         return JsonResponse({'success': False, 'error': 'Missing required fields'}, status=400)
 
-    if adjustment_type not in ('incentive', 'reduction'):
+    # D21 (bhoopal, 27 Aug 2026): 'reduction' is retired. Existing rows keep
+    # displaying and summing; new deductions go through Deductions & Additions
+    # (DeductionEntry, category 'other') so they carry a type, a limit and a trail.
+    if adjustment_type == 'reduction':
+        return JsonResponse({'success': False,
+                             'error': "Reductions are retired — record it under Deductions & Additions as an 'Other' deduction."},
+                            status=400)
+    if adjustment_type != 'incentive':
         return JsonResponse({'success': False, 'error': 'Invalid adjustment type'}, status=400)
 
     try:
@@ -4971,9 +4985,20 @@ def payroll_dashboard(request):
         key=lambda c: -c['count']
     )
 
+    # Final settlement payments accounted in this month (D19) — post-resignation block
+    try:
+        from .services_eos import payments_for_month as _eos_payments_for_month
+        settlement_payments = list(_eos_payments_for_month(selected_year, selected_month))
+    except Exception:
+        logger.exception('Settlement payments unavailable for %s-%s', selected_year, selected_month)
+        settlement_payments = []
+    settlement_payments_total = sum((p.amount for p in settlement_payments), 0)
+
     return render(request, 'payroll/dashboard.html', {
         'selected_month': selected_month,
         'selected_year': selected_year,
+        'settlement_payments': settlement_payments,
+        'settlement_payments_total': settlement_payments_total,
         'month_name': MONTH_NAMES[selected_month],
         'period_label': period_label,
         'period_start': default_period_start,
