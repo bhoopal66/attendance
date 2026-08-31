@@ -50,11 +50,11 @@ semantics a generic `changes` dump would degrade.
         {% if audit_trail_page.paginator.num_pages > 1 %}
         <div class="audit-pager">
             {% if audit_trail_page.has_previous %}
-            <a href="{% url 'employee_profile' employee.person_id %}?audit_page={{ audit_trail_page.previous_page_number }}#section-audit">&larr; Newer</a>
+            <a href="{{ profile_url }}?audit_page={{ audit_trail_page.previous_page_number }}#section-audit">&larr; Newer</a>
             {% endif %}
             <span>Page {{ audit_trail_page.number }} of {{ audit_trail_page.paginator.num_pages }}</span>
             {% if audit_trail_page.has_next %}
-            <a href="{% url 'employee_profile' employee.person_id %}?audit_page={{ audit_trail_page.next_page_number }}#section-audit">Older &rarr;</a>
+            <a href="{{ profile_url }}?audit_page={{ audit_trail_page.next_page_number }}#section-audit">Older &rarr;</a>
             {% endif %}
         </div>
         {% endif %}

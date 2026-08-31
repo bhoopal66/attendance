@@ -56,7 +56,10 @@ from .employee_management import (
     employee_salary_cycle_history_add,
     employee_salary_cycle_history_delete,
 )
-from .employee_profile import compliance_reveal, employee_profile  # Phase 3
+from .employee_profile import (  # Phase 3
+    compliance_reveal, employee_profile, remote_compliance_reveal,
+    remote_employee_profile,
+)
 from .compliance import compliance_watchlist, compliance_watchlist_csv
 from .leave_management import (
     leave_management,
@@ -132,7 +135,9 @@ __all__ = [
     'employee_salary_cycle_history_delete',
     # Employee Profile (Phase 3)
     'employee_profile',
+    'remote_employee_profile',
     'compliance_reveal',
+    'remote_compliance_reveal',
     'compliance_watchlist',
     'compliance_watchlist_csv',
     # Leave Management

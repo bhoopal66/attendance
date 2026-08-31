@@ -14,6 +14,8 @@ viewer may not see is absent from the result, not present-and-hidden: see
 import datetime
 import logging
 
+from django.urls import reverse
+
 from . import compliance_access as access
 
 logger = logging.getLogger('attendance')
@@ -160,12 +162,12 @@ def field_rows(employee, role, today=None):
          'inferred_note': ('Derived from joining date + 90 days — not confirmed '
                            'by anyone.') if employee.probation_is_inferred else ''})
 
-    # getattr, not attribute access. Bank details and emergency contact were
-    # added to Employee only — RemoteEmployee has no such columns. Reaching for
-    # them directly crashed the block for every remote employee, which is the
-    # dual-employee trap this codebase keeps setting: code written against the
-    # in-house model that silently excludes ~30 remote staff. Here it was not
-    # even silent, it was an AttributeError.
+    # hasattr, not attribute access. Bank details and emergency contact were
+    # once on Employee only, and reaching for them directly crashed this block
+    # for every remote employee with an AttributeError. They now live on
+    # BaseEmployee so both models have them, but the guards stay: they cost
+    # nothing, and they are what stops the next field added to one model from
+    # taking the block down for the other.
     has_bank = hasattr(employee, 'bank_name')
     if has_bank:
         add('bank', 'bank_name', 'Bank name', employee.bank_name or '')
@@ -243,9 +245,11 @@ def build_block(employee, viewer, today=None):
         'role': role,
         'writable': writable,
         'can_write': bool(writable),
-        # True when the model simply has no bank/emergency columns (remote
-        # staff). The UI must say "this system does not hold it" rather than
-        # "not recorded", which would read as an HR omission.
+        # True when the model has no bank/emergency columns at all, so the UI
+        # can say "this system does not hold it" rather than "not recorded",
+        # which would read as an HR omission. Both models carry them now, so
+        # this is False everywhere — kept because the distinction it draws is
+        # the right one if that ever stops being true.
         'lacks_bank_fields': not hasattr(employee, 'bank_name'),
         'role_label': access.ROLE_LABELS.get(role, ''),
         'has_any': bool(docs or fields or banks),
@@ -410,6 +414,16 @@ def watchlist(viewer, today=None, include_inactive=False):
             'key': key, 'employee_type': key[0], 'employee_id': key[1],
             'name': emp.name, 'tcr': getattr(emp, 'tcr_id', '') or '',
             'person_id': getattr(emp, 'person_id', '') or '',
+            # Remote staff have no person_id, so a person_id-keyed link left
+            # them as unlinked plain text. Resolved here because the row knows
+            # which kind it is; the template does not.
+            'profile_url': (
+                reverse('employee_profile', args=[emp.person_id])
+                if key[0] == 'inhouse' and getattr(emp, 'person_id', '')
+                else reverse('remote_employee_profile', args=[emp.extension_id])
+                if key[0] == 'remote' and getattr(emp, 'extension_id', '')
+                else ''
+            ),
             'department': emp.department or '',
             'worst_tier': worst, 'worst_tier_label': TIER_LABELS[worst],
             'documents': doc_cells,

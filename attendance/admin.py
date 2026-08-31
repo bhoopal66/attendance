@@ -364,12 +364,14 @@ class LocationAdmin(admin.ModelAdmin):
 
 @admin.register(EmploymentHistory)
 class EmploymentHistoryAdmin(admin.ModelAdmin):
-    list_display = ('employee', 'change_type', 'effective_date', 'previous_value', 'new_value', 'changed_by', 'changed_at')
+    list_display = ('person', 'change_type', 'effective_date', 'previous_value', 'new_value', 'changed_by', 'changed_at')
     list_filter = ('change_type', 'effective_date')
-    search_fields = ('employee__name', 'employee__person_id', 'changed_by', 'reason')
+    search_fields = ('employee__name', 'employee__person_id',
+                     'remote_employee__name', 'remote_employee__extension_id',
+                     'changed_by', 'reason')
     ordering = ('-effective_date', '-changed_at')
     date_hierarchy = 'effective_date'
-    readonly_fields = ('employee', 'change_type', 'effective_date',
+    readonly_fields = ('employee', 'remote_employee', 'change_type', 'effective_date',
                        'previous_value', 'new_value', 'reason',
                        'changed_by', 'changed_at')
 
@@ -386,16 +388,18 @@ class EmploymentHistoryAdmin(admin.ModelAdmin):
 @admin.register(SalaryStructure)
 class SalaryStructureAdmin(admin.ModelAdmin):
     list_display = (
-        'employee', 'effective_from', 'currency',
+        'person', 'effective_from', 'currency',
         'basic', 'housing', 'transport', 'phone', 'other_allowance',
         'gross_display', 'status', 'created_by', 'created_at',
     )
     list_filter = ('status', 'currency', 'effective_from')
-    search_fields = ('employee__name', 'employee__person_id', 'created_by', 'revision_reason')
+    search_fields = ('employee__name', 'employee__person_id',
+                     'remote_employee__name', 'remote_employee__extension_id',
+                     'created_by', 'revision_reason')
     ordering = ('-effective_from', '-created_at')
     date_hierarchy = 'effective_from'
     readonly_fields = (
-        'employee', 'effective_from', 'currency',
+        'employee', 'remote_employee', 'effective_from', 'currency',
         'basic', 'housing', 'transport', 'phone', 'other_allowance',
         'revision_reason', 'status', 'created_by', 'created_at',
     )

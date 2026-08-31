@@ -307,7 +307,8 @@ instead of nine screens down.
         {{ employee.department|default:"—" }}
       </div>
       <div class="idmeta">
-        <span><b>{{ employee.tcr_id }}</b></span>
+        <span><b>{{ employee.tcr_id|default:identifier }}</b></span>
+        {% if not is_inhouse %}<span class="pill p-neutral">Remote</span>{% endif %}
         {% if employee.location %}<span>{{ employee.location }}</span>{% endif %}
         {% if employee.joining_date %}<span>Joined <b>{{ employee.joining_date|date:"d M Y" }}</b></span>{% endif %}
         {% if employee.email %}<span>{{ employee.email }}</span>{% endif %}
@@ -372,7 +373,7 @@ instead of nine screens down.
       {% include "attendance/includes/profile_section_recoverables.html" %}
       <div class="section-card full-width" id="psec-eos">
         {% include "payroll/_eos_style.html" %}
-        {% include "payroll/profile_section_eos.html" with person=employee kind="inhouse" %}
+        {% include "payroll/profile_section_eos.html" with person=employee kind=person_kind %}
       </div>
       {% include "attendance/includes/profile_section_leave.html" %}
       {% include "attendance/includes/profile_section_performance.html" %}
@@ -400,7 +401,7 @@ nothing could be edited. The rail script is appended below rather than
 substituted for it.
 {% endcomment %}
 <script>
-const PROFILE_URL = "{% url 'employee_profile' employee.person_id %}";
+const PROFILE_URL = "{{ profile_url }}";
 const CSRF = "{{ csrf_token }}";
 
 /* `const` at the top level of a <script> creates a SCRIPT-SCOPED binding, not a

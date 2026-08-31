@@ -1,6 +1,8 @@
-{# End of Service section for the Employee Profile. Include with:
-   {% include "payroll/profile_section_eos.html" with person=employee kind="inhouse" %}
-   or kind="remote". Loads its figures from the eos_profile_card JSON endpoint. #}
+{% comment %}
+End of Service section for the Employee Profile. Include with:
+   {% templatetag openblock %} include "payroll/profile_section_eos.html" with person=employee kind="inhouse" {% templatetag closeblock %}
+or kind="remote". Loads its figures from the eos_profile_card JSON endpoint.
+{% endcomment %}
 <div class="eos-card" id="eos-card" data-url="{% url 'eos_profile_card' kind person.pk %}">
   <h2 class="eos-h">End of Service</h2>
   <div class="eos-kv" id="eos-kv"><div class="eos-sub">Loading…</div></div>

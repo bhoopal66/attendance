@@ -57,7 +57,8 @@ import datetime
 
 from ..models import (
     AuditLog, Employee, EmployeeAsset, EmployeeReturnToWork, EmployeeVisa,
-    EmployeeWarning, EmploymentHistory, LeaveLedgerEntry, SalaryStructure,
+    EmployeeWarning, EmploymentHistory, LeaveLedgerEntry, RemoteEmployee,
+    SalaryStructure,
     EmployerCostSetup, EmployeeDocument, Recoverable,
 )
 from ..audit import log_audit
@@ -95,6 +96,68 @@ def _get_employee_by_person_id(person_id):
     return matches[0]
 
 
+def _get_remote_by_extension_id(extension_id):
+    """Resolve a RemoteEmployee for a profile URL keyed on extension_id.
+
+    Same disambiguation as the in-house resolver above: extension_id is only
+    unique together with name (RemoteEmployee.Meta.unique_together), because a
+    phone extension gets reassigned when someone leaves.
+    """
+    from django.http import Http404
+    matches = list(RemoteEmployee.objects.filter(extension_id=extension_id)
+                   .order_by('-updated_at'))
+    if not matches:
+        raise Http404('Employee not found')
+    if len(matches) > 1:
+        logger.warning(
+            'Duplicate extension_id=%s shared by remote employee ids %s — picking best match',
+            extension_id, [m.pk for m in matches])
+        active = [m for m in matches if m.is_active]
+        if active:
+            matches = active
+    return matches[0]
+
+
+def _is_inhouse(person):
+    return isinstance(person, Employee)
+
+
+def _kind(person):
+    """'inhouse' | 'remote' — the string the payroll services take."""
+    return 'inhouse' if _is_inhouse(person) else 'remote'
+
+
+def _scope(person):
+    """Dual-employee FK filter/create kwargs.
+
+    Writing `employee=person` for a RemoteEmployee does not raise — it just
+    matches or creates nothing useful, which is how the same bug keeps
+    reappearing in this codebase. Everything person-scoped goes through here.
+    """
+    if _is_inhouse(person):
+        return {'employee': person, 'remote_employee': None}
+    return {'employee': None, 'remote_employee': person}
+
+
+def _identifier(person):
+    """The human-facing ID for this person — person_id or extension_id."""
+    return getattr(person, 'person_id', None) or getattr(person, 'extension_id', '')
+
+
+def _profile_url(person):
+    from django.urls import reverse
+    if _is_inhouse(person):
+        return reverse('employee_profile', args=[person.person_id])
+    return reverse('remote_employee_profile', args=[person.extension_id])
+
+
+def _reveal_url(person):
+    from django.urls import reverse
+    if _is_inhouse(person):
+        return reverse('compliance_reveal', args=[person.person_id])
+    return reverse('remote_compliance_reveal', args=[person.extension_id])
+
+
 # Default onboarding checklist items — keys are stable IDs, values are labels
 ONBOARDING_ITEMS = {
     'offer_letter':       'Offer letter signed',
@@ -115,7 +178,28 @@ def employee_profile(request, person_id):
     GET  — render 360° profile page for the given in-house employee.
     POST — update the section specified by ?section= query param.
     """
-    employee = _get_employee_by_person_id(person_id)
+    return _render_profile(request, _get_employee_by_person_id(person_id))
+
+
+@login_required
+@user_passes_test(section_required('employees'), login_url='/report/')
+def remote_employee_profile(request, extension_id):
+    """The same 360° profile, for a remote employee.
+
+    Deliberately the same view body rather than a parallel implementation:
+    a second copy would drift, and the drift would be invisible because
+    nobody opens both pages side by side. What differs between the two is
+    handled by `_scope()`/`_kind()` and the three `not is_inhouse` branches
+    below, all of which are about data that genuinely does not exist for
+    remote staff rather than about rendering a lesser page.
+    """
+    return _render_profile(request, _get_remote_by_extension_id(extension_id))
+
+
+def _render_profile(request, employee):
+    is_inhouse = _is_inhouse(employee)
+    kind = _kind(employee)
+    scope = _scope(employee)
 
     if request.method == 'POST':
         return _handle_section_post(request, employee)
@@ -128,11 +212,15 @@ def employee_profile(request, person_id):
     ]
     checklist_done = sum(1 for _, _, done in checklist_rows if done)
 
-    # All active employees for reporting_manager dropdown (exclude self)
-    managers = Employee.objects.filter(is_active=True).exclude(pk=employee.pk).order_by('name')
+    # All active in-house employees for the reporting_manager dropdown.
+    # Self-exclusion applies only in-house — a RemoteEmployee pk is a different
+    # table's pk and excluding by it would drop an unrelated manager.
+    managers = Employee.objects.filter(is_active=True).order_by('name')
+    if is_inhouse:
+        managers = managers.exclude(pk=employee.pk)
 
     # Employment history — newest first, all entries
-    employment_history = employee.employment_history.select_related('employee').order_by(
+    employment_history = employee.employment_history.order_by(
         '-effective_date', '-changed_at'
     )
 
@@ -169,7 +257,7 @@ def employee_profile(request, person_id):
 
     # Return to work — every recorded coming-back-from-leave event.
     return_to_work_records = EmployeeReturnToWork.objects.filter(
-        employee=employee).order_by('-actual_return', '-id')
+        **scope).order_by('-actual_return', '-id')
 
     # Current visa + full renewal history, identity numbers masked per the
     # same role matrix as Emirates ID/passport.
@@ -180,8 +268,13 @@ def employee_profile(request, person_id):
     visa_masked = visa_masked_fields(visa_current, visa_role)
 
     # Itemized leave: the ledger (every movement) plus request history (status/approver).
-    leave_ledger = LeaveLedgerEntry.objects.filter(employee=employee).order_by('-entry_date', '-id')
-    leave_requests = employee.leave_requests.order_by('-start_date')
+    leave_ledger = LeaveLedgerEntry.objects.filter(**scope).order_by('-entry_date', '-id')
+    # LeaveRequest is in-house only — it is raised from the employee portal,
+    # which remote staff do not use. An empty list plus an explicit note is
+    # honest; silently rendering "no leave requests" would read as "they never
+    # asked for leave" rather than "this system cannot hold theirs".
+    leave_requests = (employee.leave_requests.order_by('-start_date')
+                      if is_inhouse else [])
 
     # Warnings — full history, newest first.
     from ..services_warnings import warning_history
@@ -196,7 +289,7 @@ def employee_profile(request, person_id):
     today_d = date.today()
     try:
         from payroll.services_performance import person_trend
-        perf_trend = person_trend(employee, 'inhouse', today_d.year, today_d.month, months=12)
+        perf_trend = person_trend(employee, kind, today_d.year, today_d.month, months=12)
         perf_current = perf_trend[-1] if perf_trend else None
         perf_max = max(
             (max(p['target'], p['achieved']) for p in perf_trend),
@@ -211,7 +304,7 @@ def employee_profile(request, person_id):
     # lazily — same attendance→payroll cycle concern as perf_trend above.
     try:
         from payroll.services_sunday_entitlement_db import entitlement_summary
-        sunday_entitlement = entitlement_summary(employee, 'inhouse', today_d.year, today_d.month)
+        sunday_entitlement = entitlement_summary(employee, kind, today_d.year, today_d.month)
     except Exception:
         logger.exception('Sunday entitlement unavailable for employee %s', employee.pk)
         sunday_entitlement = None
@@ -233,6 +326,14 @@ def employee_profile(request, person_id):
 
     context = {
         'employee':           employee,
+        # Everything URL- and kind-dependent is resolved here rather than in
+        # the template, so the 22 section includes stay identical for both
+        # employee kinds — they only ever read `profile_url`.
+        'person_kind':        kind,
+        'is_inhouse':         is_inhouse,
+        'identifier':         _identifier(employee),
+        'profile_url':        _profile_url(employee),
+        'reveal_url':         _reveal_url(employee),
         'managers':           managers,
         'checklist_rows':     checklist_rows,
         'checklist_done':     checklist_done,
@@ -262,6 +363,7 @@ def employee_profile(request, person_id):
         'visa_sponsor_type_choices': EmployeeVisa.SPONSOR_TYPE_CHOICES,
         'leave_ledger':           leave_ledger,
         'leave_requests':         leave_requests,
+        'leave_requests_supported': is_inhouse,
         'warnings':               warnings,
         'warning_severity_choices': EmployeeWarning.SEVERITY_CHOICES,
         'warning_category_choices': EmployeeWarning.CATEGORY_CHOICES,
@@ -431,7 +533,7 @@ def _save_employment(request, emp):
         new_val  = after[field]
         if prev_val != new_val:
             EmploymentHistory.objects.create(
-                employee=emp,
+                **_scope(emp),
                 change_type=change_type,
                 effective_date=today,
                 previous_value=prev_val,
@@ -443,7 +545,7 @@ def _save_employment(request, emp):
     # reporting_manager handled separately (uses resolved display labels)
     if before['reporting_manager'] != after['reporting_manager']:
         EmploymentHistory.objects.create(
-            employee=emp,
+            **_scope(emp),
             change_type='reporting_manager',
             effective_date=today,
             previous_value=before['reporting_manager'],
@@ -496,7 +598,7 @@ def _save_salary(request, emp):
     # Create new approved revision
     created_by = request.user.username if request.user.is_authenticated else 'system'
     new_structure = SalaryStructure.objects.create(
-        employee=emp,
+        **_scope(emp),
         effective_from=effective_from,
         basic=basic,
         housing=housing,
@@ -523,7 +625,7 @@ def _save_salary(request, emp):
                 {'salary': f'{prev_currency} {prev_salary}' if prev_salary is not None else None},
                 {'salary': f'{currency} {new_gross}'},
             ),
-            note=f'Salary revision for {emp.name} ({emp.person_id})',
+            note=f'Salary revision for {emp.name} ({_identifier(emp)})',
         )
     except Exception:
         pass
@@ -532,7 +634,7 @@ def _save_salary(request, emp):
     salary_before_str = f"{prev_currency} {prev_salary}" if prev_salary is not None else None
     salary_after_str  = f"{currency} {new_gross}"
     EmploymentHistory.objects.create(
-        employee=emp,
+        **_scope(emp),
         change_type='salary',
         effective_date=date.today(),
         previous_value=salary_before_str,
@@ -586,7 +688,7 @@ def _save_cost(request, emp):
     created_by     = request.user.username if request.user.is_authenticated else 'system'
 
     new_cost = EmployerCostSetup.objects.create(
-        employee=emp,
+        **_scope(emp),
         effective_from=effective_from,
         manpower_monthly_fee=_dec('manpower_monthly_fee'),
         visa_amortisation_monthly=_dec('visa_amortisation_monthly'),
@@ -609,7 +711,7 @@ def _save_cost(request, emp):
         from ..models import AuditLog
         log_audit(
             actor=created_by, action=AuditLog.ACTION_CREATE, instance=new_cost,
-            note=f'Employer cost setup for {emp.name} ({emp.person_id}), total AED {new_cost.total_monthly_cost:,.2f}',
+            note=f'Employer cost setup for {emp.name} ({_identifier(emp)}), total AED {new_cost.total_monthly_cost:,.2f}',
         )
     except Exception:
         pass
@@ -627,7 +729,7 @@ def _save_document(request, emp):
     created_by = request.user.username if request.user.is_authenticated else 'system'
 
     doc = EmployeeDocument(
-        employee=emp,
+        **_scope(emp),
         document_type=_get(request, 'document_type') or 'other',
         document_number=_get(request, 'document_number'),
         issuing_country=_get(request, 'issuing_country'),
@@ -674,7 +776,7 @@ def _save_recoverable(request, emp):
             return default
 
     rec = Recoverable(
-        employee=emp,
+        **_scope(emp),
         recoverable_type=_get(request, 'recoverable_type') or 'other',
         description=_get(request, 'description'),
         total_amount=_dec('total_amount'),
@@ -695,7 +797,7 @@ def _save_recoverable(request, emp):
         from ..models import AuditLog
         log_audit(
             actor=created_by, action=AuditLog.ACTION_CREATE, instance=rec,
-            note=f'Recoverable for {emp.name} ({emp.person_id}): {rec.currency} {rec.total_amount:,.2f}',
+            note=f'Recoverable for {emp.name} ({_identifier(emp)}): {rec.currency} {rec.total_amount:,.2f}',
         )
     except Exception:
         pass
@@ -725,7 +827,7 @@ def _save_return_to_work(request, emp):
         delay_days = (datetime.date.fromisoformat(actual) - datetime.date.fromisoformat(expected)).days
 
     rtw = EmployeeReturnToWork.objects.create(
-        employee=emp,
+        **_scope(emp),
         leave_type_code=_get(request, 'leave_type_code'),
         leave_start=_date('leave_start'),
         expected_return=expected,
@@ -739,7 +841,7 @@ def _save_return_to_work(request, emp):
         created_by=_actor(request),
     )
     log_audit(_actor(request), AuditLog.ACTION_CREATE, rtw,
-              note=f'Return to work recorded for {emp.name} ({emp.person_id})'[:255])
+              note=f'Return to work recorded for {emp.name} ({_identifier(emp)})'[:255])
     # Standalone row — emp.save() afterward is a harmless no-op, same as Documents.
 
 
@@ -751,7 +853,7 @@ def _save_sunday_override(request, emp):
     new_count = _get(request, 'override_count')
     reason = _get(request, 'override_reason')
 
-    record = save_entitlement(emp, 'inhouse', year, month)
+    record = save_entitlement(emp, _kind(emp), year, month)
     apply_override(record, new_count, reason, _actor(request))
     # apply_override already writes its own AuditLog row — do not duplicate it here.
 
@@ -772,7 +874,7 @@ def _save_visa(request, emp):
     # renew_visa records its own EmployeeTimelineEvent but not an AuditLog row —
     # the audit trail panel needs one to surface visa changes.
     log_audit(_actor(request), AuditLog.ACTION_CREATE, new_visa,
-              note=f'Visa renewed for {emp.name} ({emp.person_id})'[:255])
+              note=f'Visa renewed for {emp.name} ({_identifier(emp)})'[:255])
     # Standalone row — emp.save() afterward is a no-op.
 
 
@@ -783,7 +885,7 @@ def _save_visa_cancel(request, emp):
     reference = _get(request, 'cancellation_reference')
     visa = cancel_visa(emp, cancellation_date, reference=reference, actor=_actor(request))
     log_audit(_actor(request), AuditLog.ACTION_UPDATE, visa,
-              note=f'Visa cancelled for {emp.name} ({emp.person_id})'[:255])
+              note=f'Visa cancelled for {emp.name} ({_identifier(emp)})'[:255])
 
 
 def _save_warning(request, emp):
@@ -834,7 +936,7 @@ def _save_asset(request, emp):
         )
         return
 
-    asset = get_object_or_404(EmployeeAsset, pk=_get(request, 'asset_id'), employee=emp)
+    asset = get_object_or_404(EmployeeAsset, pk=_get(request, 'asset_id'), **_scope(emp))
 
     if action == 'return':
         return_asset(asset, actor, _get(request, 'returned_date') or str(date.today()),
@@ -946,7 +1048,18 @@ def compliance_reveal(request, person_id):
     Reading an Emirates ID is an event. If nobody can answer "who looked at
     this and when", masking it on the page was theatre.
     """
-    employee = _get_employee_by_person_id(person_id)
+    return _do_compliance_reveal(request, _get_employee_by_person_id(person_id))
+
+
+@login_required
+@user_passes_test(section_required('employees'), login_url='/report/')
+@require_http_methods(["POST"])
+def remote_compliance_reveal(request, extension_id):
+    """Same reveal, same audit obligation, for a remote employee."""
+    return _do_compliance_reveal(request, _get_remote_by_extension_id(extension_id))
+
+
+def _do_compliance_reveal(request, employee):
     group = (request.POST.get('group') or '').strip()
     key = (request.POST.get('key') or '').strip()
 

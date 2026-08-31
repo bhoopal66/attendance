@@ -64,7 +64,7 @@
             {% for r in rows %}
                 <tr>
                     <td>
-                        {% if r.person_id %}<a href="{% url 'employee_profile' person_id=r.person_id %}">{{ r.name }}</a>
+                        {% if r.profile_url %}<a href="{{ r.profile_url }}">{{ r.name }}</a>
                         {% else %}{{ r.name }}{% endif %}
                         {% if r.employee_type == 'remote' %}<span class="cw-pill cw-grey">remote</span>{% endif %}
                         <div class="cw-tcr">{{ r.tcr }}</div>

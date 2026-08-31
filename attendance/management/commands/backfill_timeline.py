@@ -61,7 +61,11 @@ class Command(BaseCommand):
                  a.change_type, a.get_change_type_display(), ' · '.join(bits),
                  'EmployeeAssignment', a.pk)
 
-        for s in SalaryStructure.objects.select_related('employee'):
+        # employee__isnull=False: SalaryStructure is dual-employee now, and
+        # `plan()` below only knows how to key a timeline off an in-house
+        # Employee. A remote row would be planned against None.
+        for s in SalaryStructure.objects.filter(
+                employee__isnull=False).select_related('employee'):
             total = sum(float(getattr(s, f) or 0) for f in
                         ('basic', 'housing', 'transport', 'phone', 'other_allowance'))
             plan(s.employee, s.effective_from, 'salary', 'salary_revision',

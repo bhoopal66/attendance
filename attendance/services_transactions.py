@@ -183,18 +183,19 @@ def revise_salary(employee, effective_from, components, revision_type='',
 def _apply_salary_revision(request, actor=''):
     from attendance.models import SalaryStructure
 
-    employee = request.employee
+    # SalaryStructure is dual-employee, so a remote revision is applicable too.
+    employee = request.employee or request.remote_employee
     if employee is None:
         raise ValidationError(
-            'Salary structures exist for in-house employees only — RemoteEmployee '
-            'has no salary_structures relation. This request cannot be applied.')
+            'This request is not attached to an employee and cannot be applied.')
 
     payload = dict(request.payload or {})
     comps = payload.get('components') or {}
     last_approver = request.steps.filter(decision='approved').last()
 
     row = SalaryStructure.objects.create(
-        employee=employee,
+        employee=request.employee,
+        remote_employee=request.remote_employee,
         effective_from=request.effective_date,
         currency=payload.get('currency') or getattr(employee, 'currency', 'AED'),
         status='approved',
@@ -248,11 +249,12 @@ def _apply_status_change(request, actor=''):
     employee.employment_status = new_status
     employee.save(update_fields=['employment_status'])
 
-    if request.employee is not None:
-        # EmploymentHistory is in-house only, and pre-dates this engine. Written
-        # to as well as the timeline so anything already reading it keeps working.
+    if request.employee is not None or request.remote_employee is not None:
+        # EmploymentHistory pre-dates this engine. Written to as well as the
+        # timeline so anything already reading it keeps working.
         EmploymentHistory.objects.create(
-            employee=request.employee, change_type='employment_status',
+            employee=request.employee, remote_employee=request.remote_employee,
+            change_type='employment_status',
             effective_date=request.effective_date,
             previous_value=payload.get('from_label') or payload.get('from') or '',
             new_value=payload.get('to_label') or new_status,

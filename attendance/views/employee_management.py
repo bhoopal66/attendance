@@ -204,8 +204,14 @@ def update_employee(request):
             inhouse.save()
             remote.save()
             if 'salary' in data:
-                # SalaryStructure is in-house only (attendance/models.py) — the
-                # remote side of a linked pair has no revision history to write.
+                # In-house side only, deliberately. SalaryStructure is now
+                # dual-employee, but this grid only knows a single gross figure,
+                # and sync_salary_from_field_edit books the whole of it as
+                # `basic`. For an in-house employee that is a known, documented
+                # approximation; writing it for a remote employee would newly
+                # make their basic component look "known" to leave encashment
+                # and gratuity, which read basic. Remote breakdowns are entered
+                # by a human on the profile's Salary card instead.
                 from ..services_salary_structure import sync_salary_from_field_edit
                 sync_salary_from_field_edit(
                     inhouse, request.user.username,
@@ -267,8 +273,9 @@ def update_employee(request):
         emp.full_clean(exclude=['person_id', 'extension_id'])
         emp.save()
         if 'salary' in data and employee_type == 'inhouse':
-            # SalaryStructure is in-house only — RemoteEmployee has no
-            # revision history to write.
+            # In-house only, deliberately — see the note in the linked-pair
+            # branch above for why a flat gross is not booked as a remote
+            # employee's basic.
             from ..services_salary_structure import sync_salary_from_field_edit
             sync_salary_from_field_edit(emp, request.user.username,
                                          reason='Updated via Employee Management')

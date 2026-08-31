@@ -115,7 +115,7 @@ Views are split into modules under `attendance/views/`:
 - `annual_leave.py` - Annual leave assignment by admin (paid/unpaid, with `AnnualLeave` model)
 - `shift_management.py` - Special shift periods (e.g., Ramadan reduced hours) via `SpecialShiftPeriod`
 - `api.py` - JSON API endpoints for frontend interactions
-- `employee_profile.py` - Employee 360° profile (`/employees/<person_id>/profile/`): onboarding checklist, employment/salary/employer-cost history, documents, recoverables, and a 12-month performance trend. Also owns `compliance_reveal` (the audited "unmask one field" endpoint). See [Employee 360° Profile](#employee-360-profile)
+- `employee_profile.py` - Employee 360° profile for **both** employee kinds — `/employees/<person_id>/profile/` (in-house) and `/employees/remote/<extension_id>/profile/` (remote): onboarding checklist, employment/salary/employer-cost history, documents, recoverables, and a 12-month performance trend. Also owns `compliance_reveal` / `remote_compliance_reveal` (the audited "unmask one field" endpoint). See [Employee 360° Profile](#employee-360-profile)
 - `compliance.py` - Read-only Compliance Watchlist (`/compliance/`, `/compliance/export/`). See [Compliance Watchlist](#compliance-watchlist)
 - `user_management.py` - Django auth `User` account management for IT admins (`/user-management/...`), gated by `it_admin_required` rather than `superuser_required`. See [User Management](#user-management)
 
@@ -142,7 +142,7 @@ Use these instead of the single-employee variants whenever rendering a full mont
 ### Data Models
 
 **Employee Tracking:**
-- `BaseEmployee` (abstract) - Shared fields for both employee types, with date validation; includes `visa_provider` (choices: Jumbo, OnTime, Taamul; nullable — blank = own-visa employee) and `salary_cycle_start_day` (default 21; see [Salary Cycle](#salary-cycle-pay-period))
+- `BaseEmployee` (abstract) - Shared fields for both employee types, with date validation; includes `visa_provider` (choices: Jumbo, OnTime, Taamul; nullable — blank = own-visa employee), `salary_cycle_start_day` (default 21; see [Salary Cycle](#salary-cycle-pay-period)), and the **360° profile block** — `salary`, `designation`, personal details (`date_of_birth`/`gender`/`blood_group`), emergency contact, identity (`national_id`/`passport_*`), bank details, `profile_photo`, employment lifecycle (`employment_status`/`notice_date`/`relieving_date`), `onboarding_checklist`, plus the `profile_completeness` property. These lived on `Employee` alone until remote profiles were built; only `person_id`/`extension_id`, shift times and `reporting_manager` are still per-model (`Employee.reporting_manager` is a self-FK; `RemoteEmployee.reporting_manager` points at `Employee`, since remote staff report to an in-house manager)
 - `Employee` - In-house employees with `person_id` from biometric machines
 - `RemoteEmployee` - Remote employees with `extension_id` from phone system
 - `AttendanceRecord` - Daily attendance for in-house (unique_together: employee+date)
@@ -159,8 +159,8 @@ Use these instead of the single-employee variants whenever rendering a full mont
 - `SpecialShiftPeriod` - Date ranges with modified attendance thresholds (e.g., Ramadan)
 
 **Employee 360° Profile (`attendance/models.py`):**
-- `EmploymentHistory` - Auto-diffed log of employment-field changes (designation, department, team, location, employment_status, reporting_manager), written by `employee_profile.py:_save_employment`
-- `SalaryStructure` - Approved salary revisions over time; saving a new one supersedes the prior approved row and syncs `Employee.salary`/`currency`
+- `EmploymentHistory` - Auto-diffed log of employment-field changes (designation, department, team, location, employment_status, reporting_manager), written by `employee_profile.py:_save_employment`. Dual-FK (`employee`/`remote_employee`)
+- `SalaryStructure` - Approved salary revisions over time; saving a new one supersedes the prior approved row and syncs `salary`/`currency` on the employee. Dual-FK (`employee`/`remote_employee`). Remote employees have **no rows until a human enters a breakdown on the profile's Salary card** — the flat-gross path (`services_salary_structure.sync_salary_from_field_edit`, fired by Employee Management grid edits) stays in-house-only on purpose: it books the whole gross as `basic`, which is a documented approximation in-house but would make a remote employee's basic component look "known" to leave-encashment and gratuity, both of which read `basic`
 - `EmployerCostSetup` - Employer-side cost history per employee (used by payroll profitability calculations, see `services_profitability.py`)
 - `EmployeeDocument` - Uploaded documents (e.g. visa, ID) per employee
 - `Recoverable` - Amounts owed by an employee to the company; can be linked to a `DeductionEntry` for recovery
@@ -211,7 +211,7 @@ Use these instead of the single-employee variants whenever rendering a full mont
 
 ### URL Structure
 
-**Admin Panel:** `/` (upload), `/upload/multiday/` (multi-day Daily Report upload), `/upload/remote/`, `/upload/remote/monthly/`, `/report/` (in-house, plus `/report/download/` and `/report/download/employee/<id>/`), `/report/remote/` (remote, plus `/report/remote/download/` and `/report/remote/download/employee/<id>/`), `/employees/`, `/employees/<person_id>/profile/` (360° profile, plus `/employees/<person_id>/profile/compliance/reveal/`), `/compliance/` (Compliance Watchlist, plus `/compliance/export/`), `/on-duty-requests/` (early-leave/on-duty request queue), `/leave-requests/`, `/annual-leave/` (plus `/annual-leave/add/`, `/annual-leave/<id>/delete/`), `/special-shifts/` (plus `/special-shifts/add/`, `/special-shifts/<id>/update/`, `/special-shifts/<id>/delete/`)
+**Admin Panel:** `/` (upload), `/upload/multiday/` (multi-day Daily Report upload), `/upload/remote/`, `/upload/remote/monthly/`, `/report/` (in-house, plus `/report/download/` and `/report/download/employee/<id>/`), `/report/remote/` (remote, plus `/report/remote/download/` and `/report/remote/download/employee/<id>/`), `/employees/`, `/employees/<person_id>/profile/` (360° profile, plus `/employees/<person_id>/profile/compliance/reveal/`), `/employees/remote/<extension_id>/profile/` (the same profile for remote employees, plus `.../compliance/reveal/`; these routes are declared **before** the `<str:person_id>` ones in `attendance/urls.py` so `remote` isn't captured as a person_id), `/compliance/` (Compliance Watchlist, plus `/compliance/export/`), `/on-duty-requests/` (early-leave/on-duty request queue), `/leave-requests/`, `/annual-leave/` (plus `/annual-leave/add/`, `/annual-leave/<id>/delete/`), `/special-shifts/` (plus `/special-shifts/add/`, `/special-shifts/<id>/update/`, `/special-shifts/<id>/delete/`)
 
 **Employee Management:** `/employees/update/`, `/employees/bulk-update/`, `/employees/merge/`, `/employees/delete/`, `/employees/link/`, `/employees/unlink/`
 
@@ -331,7 +331,7 @@ Helper: `_get_employee_pay_period(cycle_start_day, year, month)` in `payroll/vie
 
 This replaced an earlier "tier masking" rule under which a personal override, once present, permanently stopped the broader tiers from being consulted for that employee — which made a backdated group change silently no-op for anyone previously touched individually, with nothing on screen explaining why.
 
-**Groups**: `SalaryCycleGroupDefault.group` is one of 4 keys matching `payroll/services_payroll_engine.py:SECTION_LABELS` — `admin_inhouse`, `admin_remote`, `sales_fixed`, `sales_perf` (the payroll dashboard's 5th "section", `sales_perf_method2`, is deliberately excluded: it's the same remote employees as `sales_perf` recalculated for display, not a separate population). Membership is computed live, never stored, by `classify_employee_section(employee)` / bulk `classify_employees_bulk(employees)` (department / `is_fixed_salary` / `tcr_id` dedup — the same rules `select_employees()` uses to build the dashboard sections).
+**Groups**: `SalaryCycleGroupDefault.group` is one of 5 keys matching `payroll/services_payroll_engine.py:SECTION_LABELS` — `admin_inhouse`, `admin_remote`, `sales_fixed_inhouse`, `sales_fixed_remote`, `sales_perf` (`sales_perf_method2` is deliberately excluded: it's the same remote employees as `sales_perf` recalculated for display, not a separate population). Migration `0067` split the former single `sales_fixed` group, **forking** each existing row into both new groups rather than renaming one — a surviving `sales_fixed` row would be looked up under a key nothing resolves to, dropping the group tier out of `_merge_points()` silently. Membership is computed live, never stored, by `classify_employee_section(employee)` / bulk `classify_employees_bulk(employees)` (department / `is_fixed_salary` / `tcr_id` dedup — the same rules `select_employees()` uses to build the dashboard sections).
 
 Day-precision matters: a cycle change is clipped, not just switched, so no calendar day is ever paid twice or skipped. `get_employee_pay_period()` computes each month's period end independently (the natural shape of whichever cycle governs by that month's last day, clipped early if another change starts before that natural end), then sets that month's period start to exactly one day after the *previous* month's computed end — guaranteeing every day belongs to exactly one period regardless of what day of the month `effective_date` falls on. A change that doesn't land on a "clean" boundary (e.g. switching to a 21st-cycle on the 15th) produces one shorter- or longer-than-normal transition month rather than a gap or overlap. `get_employee_pay_periods_bulk()` is the batched variant for a whole payroll run (a fixed small number of queries regardless of employee count).
 
@@ -355,7 +355,14 @@ Browse the trail at `/payroll/audit-log/` (`payroll/views_audit.py`, filterable 
 
 ### Employee 360° Profile
 
-`attendance/views/employee_profile.py:employee_profile(request, person_id)` (`/employees/<person_id>/profile/`) renders a full profile: onboarding checklist, employment/salary/employer-cost history, documents, recoverables sub-ledger, and a 12-month performance trend (lazily imported from `payroll.services_performance.person_trend` inside the function body to avoid an import cycle between the two apps).
+`attendance/views/employee_profile.py` renders a full profile: onboarding checklist, employment/salary/employer-cost history, documents, recoverables sub-ledger, and a 12-month performance trend (lazily imported from `payroll.services_performance.person_trend` inside the function body to avoid an import cycle between the two apps).
+
+**Both employee kinds.** `employee_profile(request, person_id)` and `remote_employee_profile(request, extension_id)` are thin resolvers over one shared `_render_profile(request, person)` — deliberately one body, not two, since a parallel implementation would drift invisibly (nobody opens both pages side by side). Kind-dependence is confined to four helpers at the top of the module: `_is_inhouse` / `_kind` (`'inhouse'|'remote'`, the string the payroll services already take) / `_scope` (dual-FK filter+create kwargs — **every** person-scoped read and write goes through it, because `employee=person` on a remote employee doesn't raise, it just silently matches nothing) / `_profile_url` + `_reveal_url`. The template gets `profile_url`, `reveal_url`, `person_kind`, `is_inhouse` and `identifier` in its context, so all 22 section includes are kind-agnostic and read only `profile_url`.
+
+Genuinely different for remote employees, rather than merely rendered differently:
+- **Leave requests** — `LeaveRequest` is in-house only (it's raised from the employee portal, which remote staff don't use). The section says so explicitly instead of rendering "no leave requests recorded", which would read as "they never asked for leave". Their leave still appears in the leave ledger via `AnnualLeave`.
+- **Reporting manager** — the dropdown lists in-house employees for both kinds; self-exclusion is applied in-house only (a `RemoteEmployee` pk is a different table's pk).
+- **Salary structure** — see the `SalaryStructure` note in [Data Models](#data-models).
 
 POST with `?section=<name>` dispatches to one of 10 section-specific JSON save handlers (`personal`, `contact`, `identity`, `employment`, `salary`, `bank`, `cost`, `document`, `recoverable`, `onboarding`) via `_handle_section_post`. Notably: `_save_employment` auto-diffs tracked fields into `EmploymentHistory`; `_save_salary` supersedes the prior approved `SalaryStructure`, syncs `Employee.salary`/`currency`, and audits the change.
 
@@ -367,7 +374,7 @@ POST with `?section=<name>` dispatches to one of 10 section-specific JSON save h
 
 `attendance/views/compliance.py` (`/compliance/`, plus CSV export at `/compliance/export/`) is a **read-only** cross-staff dashboard: 90/60/30-day expiry bands for tracked documents, plus compliance-review and probation-review due-dates, gated by the `'employees'` section grant (same as Employee Management).
 
-Visibility is decided entirely server-side by `attendance/compliance_access.py`, keyed off `UserProfile.role` (`hr_admin`/`exec_director`/`manager`/`it`) rather than sections — a value the viewer's role may not see is never put into the template context at all (not hidden with CSS/`{% if %}`, which would still leak it into page source). Three questions are answered independently per field group: `can_view` (may this role know the field exists), `is_masked` (Emirates ID/IBAN are masked for everyone who can see them at all), `can_reveal` (may this role request the full value). Revealing a masked value goes through `POST /employees/<person_id>/profile/compliance/reveal/` (`employee_profile.py:compliance_reveal`), which writes an `AuditLog` **view** entry on every call — reading an identity number is treated as an event that must be answerable later, not just a display toggle.
+Visibility is decided entirely server-side by `attendance/compliance_access.py`, keyed off `UserProfile.role` (`hr_admin`/`exec_director`/`manager`/`it`) rather than sections — a value the viewer's role may not see is never put into the template context at all (not hidden with CSS/`{% if %}`, which would still leak it into page source). Three questions are answered independently per field group: `can_view` (may this role know the field exists), `is_masked` (Emirates ID/IBAN are masked for everyone who can see them at all), `can_reveal` (may this role request the full value). Revealing a masked value goes through `POST /employees/<person_id>/profile/compliance/reveal/` (`employee_profile.py:compliance_reveal`, with `remote_compliance_reveal` at the remote path), which writes an `AuditLog` **view** entry on every call — reading an identity number is treated as an event that must be answerable later, not just a display toggle.
 
 `services_compliance.py:watchlist()` currently reads document expiries from `EmployeeDocument` only — it does **not** yet consult the newer `EmployeeVisa`/`EmployeeInsurance`/etc. tables (see [Identity, Leave Policy & Compliance](#data-models)); that's deliberate, temporary duplication pending a reconciliation pass.
 
@@ -386,7 +393,7 @@ Newer payroll functionality (Phases 9–D) is deliberately kept out of the `payr
 
 ### Newer Payroll Modules
 
-A second, later batch of `views_*.py`/`services_*.py` pairs, none of which replace anything above — all additive, all built on **`services_payroll_engine.py`**, a read-only wrapper around `payroll/views.py`'s private `_get_inhouse_payroll_row`/`_get_sales_payroll_row`/`_attach_gross_breakdown` (`get_pay_period()`, `calculate_employee_payroll()`, `select_employees()`, `build_all_sections()`). New payroll code should import from this module, not reach into `payroll.views` private helpers directly — it's the intended (partial) extraction seam out of the monolith. `select_employees()` also codifies, in one place, the dashboard's 5 sections (`admin_inhouse`, `admin_remote`, `sales_fixed`, `sales_perf`, `sales_perf_method2`) and the `tcr_id` in-house-wins dedup rule.
+A second, later batch of `views_*.py`/`services_*.py` pairs, none of which replace anything above — all additive, all built on **`services_payroll_engine.py`**, a read-only wrapper around `payroll/views.py`'s private `_get_inhouse_payroll_row`/`_get_sales_payroll_row`/`_attach_gross_breakdown` (`get_pay_period()`, `calculate_employee_payroll()`, `select_employees()`, `build_all_sections()`). New payroll code should import from this module, not reach into `payroll.views` private helpers directly — it's the intended (partial) extraction seam out of the monolith. `select_employees()` also codifies, in one place, the dashboard's 6 sections (`admin_inhouse`, `admin_remote`, `sales_fixed_inhouse`, `sales_fixed_remote`, `sales_perf`, `sales_perf_method2`) and the `tcr_id` in-house-wins dedup rule. Sales (Fixed Salary) was a single combined section until it was split by employee kind to match Admin; `SECTION_SALES_FIXED` ('sales_fixed') survives as a legacy key for reading pre-split data only — nothing classifies into it.
 
 **Note on numbering**: these modules' own code comments label themselves "Phase 2", "Phase 3", "Phase 4" etc. — this is a **separate, unrelated numbering scheme** from "Phase 9–D" above (both exist in the same codebase, numbered independently by whoever wrote each batch).
 
@@ -460,6 +467,8 @@ These fields on `Employee` / `RemoteEmployee` control how payroll is calculated:
 - `is_fixed_salary=True`: attendance-based salary computed on-the-fly from raw records; bank counts are still recorded but ignored for net payroll
 - `is_fixed_salary=False` + salary set + `payroll_type='attendance'`: salary scaled by attendance ratio, commission added on top
 
+The **calculation** is unchanged by employee kind, but the **dashboard tabs** split Sales: Fixed into "Sales Fixed: In-House" and "Sales Fixed: Remote" (mirroring Admin, and Sales Performance which was already split). The split is a pure partition of the same computed rows — `sales_fixed_rows` / `sales_fixed_totals` remain in the template context as the combined view, because the deduction matrix, the final-summary table and the cumulative-unpaid report all aggregate across the whole section. The two tabs share one template (`payroll/includes/_sales_fixed_table.html`) rather than duplicating 130 lines of table markup.
+
 ### DSA Commission Calculation (`_get_commission`)
 
 - **AED employees**: `commission = Σ (submission_count × bank.per_account_charge)`
@@ -478,10 +487,27 @@ These fields on `Employee` / `RemoteEmployee` control how payroll is calculated:
 
 `DeductionEntry.split_months > 1` spreads the total over N consecutive months starting from `start_year`/`start_month`. Use `is_active_in(year, month)` to test applicability. When net salary goes negative, `DeductionCarryover` records the overflow to apply it the following month.
 
+### Report Output (PDF + Print)
+
+Payroll reports are **locked PDFs and a browser print view — never spreadsheets**. They are finished, signed-off documents rather than working datasets, so an editable `.xlsx` was the wrong artefact; the payslip's print-based treatment is now the pattern for every report.
+
+`payroll/services_report_pdf.py` is the single renderer. A report is described **once** as a `ReportSpec` (a list of `Block`s, each with `Col` columns and `Row`s of `Cell`s), and both outputs consume that same spec:
+- `?format=pdf&tab=<tab>` → `build_pdf(spec)` returns encrypted PDF bytes
+- `?format=print&tab=<tab>` → `payroll/templates/payroll/report_print.html` renders the spec with a `window.print()` button, exactly like the payslip
+
+One spec for both outputs is deliberate: two parallel table definitions would drift the first time a column was added, and nobody would notice, because nobody opens both. `Cell.display` formats each value once, in the spec, so the printed page and the PDF are byte-identical in their figures.
+
+**Non-editable** means `_LockedEncryption` (a `StandardEncryption` subclass): a **random** owner password per document (never a constant an operator could look up in source), with modify / copy / annotate denied via ReportLab's flags *and* form-fill (bit 9) plus page-assembly (bit 11) cleared in `permissionBits()` — ReportLab leaves those "higher bits" set, which would otherwise permit inserting, deleting and rotating pages, i.e. editing by another name. Printing and accessibility extraction stay allowed. This is the standard PDF permissions mechanism, honoured by mainstream readers; it stops ordinary editing and casual tampering, but is a permissions flag, not a cryptographic guarantee against a dedicated tool.
+
+Paper is chosen from the widest table (`_page_geometry`): landscape A4 up to 10 columns, landscape A3 beyond, with the type size stepping down for very wide tables. `ReportSpec.portrait=True` forces upright A4 for narrow documents like vouchers. `ReportSpec.signatures` draws a ruled sign-off strip (one separate rule per signatory).
+
+Covered surfaces: the 7 payroll dashboard tabs (`summary`, `admin-inhouse`, `admin-remote`, `sales-fixed[-inhouse|-remote]`, `sales-perf-inhouse`, `deductions`, `carryovers`) and the EOS final-settlement voucher (`views_eos.py:settlement_voucher`, portrait + signatures). **`?format=xlsx` is still accepted and answered with the PDF** so old bookmarks keep working rather than 404ing into the summary tab. The settlement-register and headcount CSV exports are deliberately left as CSV — they are working datasets meant for sorting and pivoting, not finished reports.
+
 ### Payslips and Vouchers
 
-- `download_payslip(emp_type, emp_id)` — generates an in-memory PDF-style Excel payslip; registers a `GeneratedDocument` entry
+- `download_payslip(emp_type, emp_id)` — renders the HTML payslip (`payslip.html`) with a Print / Save as PDF button; registers a `GeneratedDocument` entry
 - `advance_voucher_download()` — generates an advance payment voucher for a `DeductionEntry` of type `advance`
+- `settlement_voucher(payment_id)` — EOS final-settlement voucher as a locked PDF, or `?format=print` for the print view
 - Both documents get stable reference IDs via `GeneratedDocument.ref` (`PS-XXXXX` / `PV-XXXXX`)
 
 ### Remote Attendance Thresholds in Payroll

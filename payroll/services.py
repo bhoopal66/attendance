@@ -56,9 +56,10 @@ def get_effective_salary_structure(employee, as_of_date):
     MOST RECENT revision's effective_from resolve to "no structure" the moment
     a second revision was ever saved.
 
-    `employee` must be an attendance.models.Employee instance (in-house only —
-    RemoteEmployee has no salary_structures relation; callers should skip this
-    lookup for remote employees and keep the existing flat-salary behaviour).
+    Accepts an Employee or a RemoteEmployee — `salary_structures` is a
+    dual-employee relation on both. Remote employees historically had no
+    structures at all, so this returns None for them until someone enters one
+    on the profile's Salary card, and callers keep their flat-salary fallback.
     """
     return (
         employee.salary_structures

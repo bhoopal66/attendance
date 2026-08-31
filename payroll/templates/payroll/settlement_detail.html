@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "attendance/base.html" %}
 {% block title %}Settlement #{{ fs.pk }}{% endblock %}
 {% block content %}
 {% include "payroll/_eos_style.html" %}
@@ -57,7 +57,8 @@
     <table class="eos-table" style="margin-top:10px">
       <thead><tr><th>Voucher</th><th>Payment date</th><th>Accounted in</th><th>After exit</th><th class="eos-num">Amount</th><th>Method / ref</th><th>Recorded</th></tr></thead>
       <tbody>{% for p in payments %}<tr>
-        <td><a href="{% url 'settlement_voucher' p.pk %}">{{ p.voucher_number }}</a></td><td>{{ p.payment_date|date:"d M Y" }}</td>
+        <td><a href="{% url 'settlement_voucher' p.pk %}">{{ p.voucher_number }}</a>
+            <a href="{% url 'settlement_voucher' p.pk %}?format=print" target="_blank" title="Print voucher">&#128424;</a></td><td>{{ p.payment_date|date:"d M Y" }}</td>
         <td>{{ p.accounting_year }}-{{ p.accounting_month|stringformat:"02d" }}</td><td class="eos-stamp">+{{ p.days_after_exit }} days</td>
         <td class="eos-num">{{ p.amount|floatformat:2 }}</td><td>{{ p.get_method_display }} {{ p.reference }}</td>
         <td class="eos-stamp">{{ p.paid_by }} · {{ p.paid_at|date:"d M Y H:i" }}</td></tr>

@@ -327,8 +327,123 @@ class BaseEmployee(models.Model):
 
     # ── End Compliance block ──────────────────────────────────────────────
 
+    # ── 360° Profile fields ───────────────────────────────────────────────
+    # These lived on Employee only, which is why remote staff had no profile
+    # page at all: half of what the page renders had nowhere to be stored.
+    # They are shared HR facts (date of birth, passport, bank account,
+    # employment lifecycle) that are no less true of a remote employee, so
+    # they belong on the base rather than being duplicated per model.
+    # Deliberately NOT moved: person_id/extension_id, shift times and
+    # reporting_manager, which genuinely differ between the two.
+    salary = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    designation = models.CharField(max_length=100, null=True, blank=True)
+
+    # Personal Information
+    GENDER_CHOICES = [
+        ('M', 'Male'),
+        ('F', 'Female'),
+        ('O', 'Other'),
+    ]
+    date_of_birth = models.DateField(null=True, blank=True)
+    gender = models.CharField(max_length=1, choices=GENDER_CHOICES, null=True, blank=True)
+    BLOOD_GROUP_CHOICES = [
+        ('A+', 'A+'), ('A-', 'A-'),
+        ('B+', 'B+'), ('B-', 'B-'),
+        ('O+', 'O+'), ('O-', 'O-'),
+        ('AB+', 'AB+'), ('AB-', 'AB-'),
+    ]
+    blood_group = models.CharField(max_length=4, choices=BLOOD_GROUP_CHOICES, null=True, blank=True)
+
+    # Emergency Contact
+    emergency_contact_name = models.CharField(max_length=100, null=True, blank=True)
+    emergency_contact_phone = models.CharField(max_length=20, null=True, blank=True)
+
+    # Identity Documents
+    national_id = models.CharField(
+        max_length=50, null=True, blank=True,
+        help_text="Emirates ID / Aadhaar / National ID number",
+    )
+    passport_type = models.CharField(max_length=40, blank=True, default='')
+    passport_place_of_issue = models.CharField(max_length=100, blank=True, default='')
+    passport_number = models.CharField(max_length=30, null=True, blank=True)
+
+    # Bank Details
+    bank_name = models.CharField(max_length=100, null=True, blank=True)
+    bank_account_number = models.CharField(max_length=50, null=True, blank=True)
+    bank_routing_code = models.CharField(
+        max_length=30, null=True, blank=True,
+        help_text="IFSC (India) / IBAN / Routing code depending on bank country",
+    )
+
+    # Profile Photo
+    profile_photo = models.ImageField(
+        upload_to='employee_photos/',
+        null=True, blank=True,
+        help_text="Employee passport-style photo",
+    )
+
+    # Employment Lifecycle
+    EMPLOYMENT_STATUS_CHOICES = [
+        ('active',      'Active'),
+        ('on_notice',   'On Notice'),
+        ('relieved',    'Relieved'),
+        ('absconded',   'Absconded'),
+    ]
+    employment_status = models.CharField(
+        max_length=20,
+        choices=EMPLOYMENT_STATUS_CHOICES,
+        default='active',
+        db_index=True,
+        help_text="Current employment lifecycle stage",
+    )
+    notice_date = models.DateField(
+        null=True, blank=True,
+        help_text="Date notice period began",
+    )
+    relieving_date = models.DateField(
+        null=True, blank=True,
+        help_text="Official last working day / relieving date",
+    )
+
+    # Onboarding Checklist
+    onboarding_checklist = models.JSONField(
+        default=dict, blank=True,
+        help_text="Dict of checklist item keys → True/False completion state",
+    )
+
+
+    # ── End 360° Profile fields ───────────────────────────────────────────
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    PROFILE_TRACKABLE_FIELDS = [
+        'email', 'phone', 'date_of_birth', 'gender', 'blood_group',
+        'emergency_contact_name', 'emergency_contact_phone',
+        'national_id', 'passport_number',
+        'bank_name', 'bank_account_number',
+        'joining_date', 'designation', 'department', 'location', 'team',
+        'reporting_manager_id',
+        'profile_photo',
+    ]
+
+    @property
+    def profile_completeness(self):
+        """Return integer 0–100 representing % of trackable fields filled."""
+        filled = sum(
+            1 for field in self.PROFILE_TRACKABLE_FIELDS
+            if getattr(self, field, None)
+        )
+        return round(filled / len(self.PROFILE_TRACKABLE_FIELDS) * 100)
+
+    @property
+    def employment_status_display_class(self):
+        return {
+            'active':    'status-active',
+            'on_notice': 'status-notice',
+            'relieved':  'status-relieved',
+            'absconded': 'status-absconded',
+        }.get(self.employment_status, 'status-active')
 
     PROBATION_DAYS = 90
     PROBATION_REVIEW_DAY = 75
@@ -511,9 +626,6 @@ class Employee(BaseEmployee):
     """In-house employee tracked via attendance machine."""
     person_id = models.CharField(max_length=50, db_index=True)
 
-    salary = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
-    designation = models.CharField(max_length=100, null=True, blank=True)
-
     shift_start = models.TimeField(
         null=True, blank=True,
         help_text="Expected arrival time for Mon-Fri (e.g., 09:30). Saturday is always 10:00-14:00."
@@ -523,9 +635,10 @@ class Employee(BaseEmployee):
         help_text="Expected departure time for Mon-Fri (e.g., 18:30). Saturday is always 10:00-14:00."
     )
 
-    # ── Phase 3 — 360° Profile Fields ──────────────────────────────────────────
-
-    # Org hierarchy
+    # ── Org hierarchy ──────────────────────────────────────────────────────
+    # Stays on Employee: an in-house manager chain is Employee→Employee.
+    # RemoteEmployee declares its own, pointing at Employee, because remote
+    # staff report to an in-house manager, not to each other.
     reporting_manager = models.ForeignKey(
         'self',
         on_delete=models.SET_NULL,
@@ -534,116 +647,13 @@ class Employee(BaseEmployee):
         help_text="Direct reporting manager for this employee",
     )
 
-    # Personal Information
-    GENDER_CHOICES = [
-        ('M', 'Male'),
-        ('F', 'Female'),
-        ('O', 'Other'),
-    ]
-    date_of_birth = models.DateField(null=True, blank=True)
-    gender = models.CharField(max_length=1, choices=GENDER_CHOICES, null=True, blank=True)
-    BLOOD_GROUP_CHOICES = [
-        ('A+', 'A+'), ('A-', 'A-'),
-        ('B+', 'B+'), ('B-', 'B-'),
-        ('O+', 'O+'), ('O-', 'O-'),
-        ('AB+', 'AB+'), ('AB-', 'AB-'),
-    ]
-    blood_group = models.CharField(max_length=4, choices=BLOOD_GROUP_CHOICES, null=True, blank=True)
-
-    # Emergency Contact
-    emergency_contact_name = models.CharField(max_length=100, null=True, blank=True)
-    emergency_contact_phone = models.CharField(max_length=20, null=True, blank=True)
-
-    # Identity Documents
-    national_id = models.CharField(
-        max_length=50, null=True, blank=True,
-        help_text="Emirates ID / Aadhaar / National ID number",
-    )
-    passport_type = models.CharField(max_length=40, blank=True, default='')
-    passport_place_of_issue = models.CharField(max_length=100, blank=True, default='')
-    passport_number = models.CharField(max_length=30, null=True, blank=True)
-
-    # Bank Details
-    bank_name = models.CharField(max_length=100, null=True, blank=True)
-    bank_account_number = models.CharField(max_length=50, null=True, blank=True)
-    bank_routing_code = models.CharField(
-        max_length=30, null=True, blank=True,
-        help_text="IFSC (India) / IBAN / Routing code depending on bank country",
-    )
-
-    # Profile Photo
-    profile_photo = models.ImageField(
-        upload_to='employee_photos/',
-        null=True, blank=True,
-        help_text="Employee passport-style photo",
-    )
-
-    # Employment Lifecycle
-    EMPLOYMENT_STATUS_CHOICES = [
-        ('active',      'Active'),
-        ('on_notice',   'On Notice'),
-        ('relieved',    'Relieved'),
-        ('absconded',   'Absconded'),
-    ]
-    employment_status = models.CharField(
-        max_length=20,
-        choices=EMPLOYMENT_STATUS_CHOICES,
-        default='active',
-        db_index=True,
-        help_text="Current employment lifecycle stage",
-    )
-    notice_date = models.DateField(
-        null=True, blank=True,
-        help_text="Date notice period began",
-    )
-    relieving_date = models.DateField(
-        null=True, blank=True,
-        help_text="Official last working day / relieving date",
-    )
-
-    # Onboarding Checklist
-    onboarding_checklist = models.JSONField(
-        default=dict, blank=True,
-        help_text="Dict of checklist item keys → True/False completion state",
-    )
-
-    # ── End Phase 3 Fields ─────────────────────────────────────────────────────
+    # ── End Org hierarchy ──────────────────────────────────────────────────
 
     class Meta:
         unique_together = ('person_id', 'name')
 
     def __str__(self):
         return f"{self.name} ({self.person_id})"
-
-    # ── Computed Properties ────────────────────────────────────────────────────
-
-    PROFILE_TRACKABLE_FIELDS = [
-        'email', 'phone', 'date_of_birth', 'gender', 'blood_group',
-        'emergency_contact_name', 'emergency_contact_phone',
-        'national_id', 'passport_number',
-        'bank_name', 'bank_account_number',
-        'joining_date', 'designation', 'department', 'location', 'team',
-        'reporting_manager_id',
-        'profile_photo',
-    ]
-
-    @property
-    def profile_completeness(self):
-        """Return integer 0–100 representing % of trackable fields filled."""
-        filled = sum(
-            1 for field in self.PROFILE_TRACKABLE_FIELDS
-            if getattr(self, field, None)
-        )
-        return round(filled / len(self.PROFILE_TRACKABLE_FIELDS) * 100)
-
-    @property
-    def employment_status_display_class(self):
-        return {
-            'active':    'status-active',
-            'on_notice': 'status-notice',
-            'relieved':  'status-relieved',
-            'absconded': 'status-absconded',
-        }.get(self.employment_status, 'status-active')
 
 
 class AttendanceRecord(models.Model):
@@ -761,11 +771,23 @@ class EmploymentHistory(models.Model):
         ('other',             'Other'),
     ]
 
+    # Dual-employee FK, the same pattern every other person-scoped table in
+    # this app uses. Was in-house-only, which meant a remote employee's
+    # employment changes had nowhere to be recorded and their profile's
+    # History card could only ever be empty.
     employee = models.ForeignKey(
-        Employee,
+        'Employee',
         on_delete=models.CASCADE,
+        null=True, blank=True,
         related_name='employment_history',
-        help_text="The in-house employee this change belongs to",
+        help_text="In-house employee this change belongs to (blank for remote)",
+    )
+    remote_employee = models.ForeignKey(
+        'RemoteEmployee',
+        on_delete=models.CASCADE,
+        null=True, blank=True,
+        related_name='employment_history',
+        help_text="Remote employee this change belongs to (blank for in-house)",
     )
     change_type = models.CharField(
         max_length=30,
@@ -806,9 +828,22 @@ class EmploymentHistory(models.Model):
             models.Index(fields=['change_type']),
         ]
 
+    @property
+    def person(self):
+        return self.employee or self.remote_employee
+
+    def clean(self):
+        super().clean()
+        if self.employee and self.remote_employee:
+            raise ValidationError(
+                'This record belongs to either an in-house or a remote employee, not both.')
+        if not self.employee and not self.remote_employee:
+            raise ValidationError('This record must belong to an employee.')
+
     def __str__(self):
+        person = self.person
         return (
-            f"{self.employee.name} — {self.get_change_type_display()} "
+            f"{person.name if person else '?'} — {self.get_change_type_display()} "
             f"on {self.effective_date}"
         )
 
@@ -840,11 +875,23 @@ class SalaryStructure(models.Model):
         ('superseded', 'Superseded'),
     ]
 
+    # Dual-employee FK. Remote employees previously had no structure at all,
+    # so every consumer fell back to the flat `salary` field and reported their
+    # basic component as unknown. A structure entered by a human on the profile
+    # is now available for them too; nothing is inferred when none exists.
     employee = models.ForeignKey(
-        Employee,
+        'Employee',
         on_delete=models.CASCADE,
+        null=True, blank=True,
         related_name='salary_structures',
-        help_text="In-house employee this salary structure belongs to",
+        help_text="In-house employee this salary structure belongs to (blank for remote)",
+    )
+    remote_employee = models.ForeignKey(
+        'RemoteEmployee',
+        on_delete=models.CASCADE,
+        null=True, blank=True,
+        related_name='salary_structures',
+        help_text="Remote employee this salary structure belongs to (blank for in-house)",
     )
     effective_from = models.DateField(
         help_text="Date from which this salary structure is effective",
@@ -909,9 +956,22 @@ class SalaryStructure(models.Model):
             models.Index(fields=['status'], name='attendance__salary_status_idx'),
         ]
 
+    @property
+    def person(self):
+        return self.employee or self.remote_employee
+
+    def clean(self):
+        super().clean()
+        if self.employee and self.remote_employee:
+            raise ValidationError(
+                'This record belongs to either an in-house or a remote employee, not both.')
+        if not self.employee and not self.remote_employee:
+            raise ValidationError('This record must belong to an employee.')
+
     def __str__(self):
+        person = self.person
         return (
-            f"{self.employee.name} — {self.currency} {self.gross:,.2f} "
+            f"{person.name if person else '?'} — {self.currency} {self.gross:,.2f} "
             f"(from {self.effective_from}, {self.status})"
         )
 
@@ -1003,7 +1063,8 @@ class SalaryCycleGroupDefault(models.Model):
     GROUP_CHOICES = [
         ('admin_inhouse', 'Admin (In-house)'),
         ('admin_remote', 'Admin (Remote)'),
-        ('sales_fixed', 'Sales (Fixed Salary)'),
+        ('sales_fixed_inhouse', 'Sales Fixed (In-house)'),
+        ('sales_fixed_remote', 'Sales Fixed (Remote)'),
         ('sales_perf', 'Sales (Performance)'),
     ]
     group = models.CharField(max_length=32, choices=GROUP_CHOICES)
@@ -1451,8 +1512,19 @@ class RemoteEmployee(BaseEmployee):
     """Remote employee tracked via phone call statistics."""
     extension_id = models.CharField(max_length=50, db_index=True)
 
-    salary = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
-    designation = models.CharField(max_length=100, null=True, blank=True)
+    # salary/designation and the whole 360° profile block now live on
+    # BaseEmployee — see the note there.
+
+    # Remote staff report to an in-house manager, so this points at Employee
+    # rather than being the self-FK Employee uses. `reporting_manager_id` reads
+    # the same on both models, which is all the profile page needs.
+    reporting_manager = models.ForeignKey(
+        'Employee',
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='remote_direct_reports',
+        help_text="Direct (in-house) reporting manager for this remote employee",
+    )
 
     WARNING_COUNT_CHOICES = [
         (0, 'Good Standing'),

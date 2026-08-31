@@ -108,6 +108,16 @@ def _prorate_final_period(employee, as_of, full_wage):
     return _q(rate * Decimal(days_worked)), days_worked, period_start, period_end
 
 
+def _person_filter(employee):
+    """Dual-employee FK scope. `employee=person` on its own quietly matches
+    nothing for a remote employee, which would understate a settlement by
+    dropping everything they owe back."""
+    from attendance.models import Employee
+    if isinstance(employee, Employee):
+        return {'employee': employee, 'remote_employee': None}
+    return {'employee': None, 'remote_employee': employee}
+
+
 def _has_active_severe_warning(employee):
     try:
         from attendance.services_warnings import active_warnings
@@ -120,7 +130,7 @@ def _outstanding_recoverables(employee, target_currency, year, month, notes):
     from attendance.models import Recoverable
     from .services import convert_amount
 
-    rows = list(Recoverable.objects.filter(employee=employee)
+    rows = list(Recoverable.objects.filter(**_person_filter(employee))
                 .exclude(status__in=('settled', 'waived')))
     total = Decimal('0')
     skipped = 0
@@ -145,7 +155,7 @@ def _outstanding_carryovers(employee, target_currency, year, month, notes):
     from payroll.models import DeductionCarryover
     from .services import convert_amount
 
-    rows = list(DeductionCarryover.objects.filter(employee=employee, is_skipped=False))
+    rows = list(DeductionCarryover.objects.filter(**_person_filter(employee), is_skipped=False))
     total = Decimal('0')
     skipped = 0
     for c in rows:
@@ -168,7 +178,7 @@ def _outstanding_carryovers(employee, target_currency, year, month, notes):
 
 
 def estimate(employee, as_of=None):
-    """Full settlement estimate for one in-house Employee.
+    """Full settlement estimate for one Employee or RemoteEmployee.
 
     `as_of` defaults to the employee's relieving_date, then leaving_date,
     then today — whichever of those is actually set is the most authoritative
@@ -230,7 +240,7 @@ def estimate(employee, as_of=None):
     try:
         from attendance.models import EmployeeAsset
         assets_outstanding = EmployeeAsset.objects.filter(
-            employee=employee, status='issued').count()
+            **_person_filter(employee), status='issued').count()
         if assets_outstanding:
             notes.append(f'{assets_outstanding} company asset(s) not yet marked returned — '
                          f'not included as a money figure below; a lost/damaged asset only '

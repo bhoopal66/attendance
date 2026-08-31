@@ -10,10 +10,7 @@ import logging
 from collections import defaultdict
 from decimal import Decimal
 from types import SimpleNamespace
-
-from openpyxl import Workbook
-from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
-from openpyxl.utils import get_column_letter as _get_col_letter
+from urllib.parse import urlencode
 
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
@@ -4137,18 +4134,21 @@ def payroll_dashboard(request):
     # sales_perf_rows is split into its in-house/remote lists further down, so
     # the label is derived from employee_type here rather than referencing those
     # lists before they exist.
+    # A None label means "derive it from employee_type" — used by the two
+    # sections whose in-house/remote split is made further down, so the label
+    # can be worked out here without referencing lists that do not exist yet.
     for _rows, _label in (
         (admin_inhouse_rows, 'Admin: In-House'),
         (admin_remote_rows, 'Admin: Remote'),
-        (sales_fixed_rows, 'Sales: Fixed'),
-        (sales_perf_rows, None),
+        (sales_fixed_rows, ('Sales Fixed: In-House', 'Sales Fixed: Remote')),
+        (sales_perf_rows, ('Sales Perf: In-House', 'Sales Perf: Remote')),
     ):
         for _r in _rows:
             _k = (_r['employee_type'], _r['employee'].id)
-            if _label is None:
+            if isinstance(_label, tuple):
+                _inhouse_label, _remote_label = _label
                 _cat_label_by_emp[_k] = (
-                    'Sales Perf: In-House' if _r['employee_type'] == 'inhouse'
-                    else 'Sales Perf: Remote'
+                    _inhouse_label if _r['employee_type'] == 'inhouse' else _remote_label
                 )
             else:
                 _cat_label_by_emp[_k] = _label
@@ -4431,6 +4431,16 @@ def payroll_dashboard(request):
     sales_fixed_totals = _section_totals(sales_fixed_rows)
     sales_perf_totals = _section_totals(sales_perf_rows)
 
+    # Sales: Fixed rows split by employee type, the same way Admin and Sales
+    # Performance already are. `sales_fixed_rows`/`sales_fixed_totals` stay as
+    # the combined view on purpose — the deduction matrix, the final-summary
+    # table and the cumulative-unpaid report all aggregate across the whole
+    # section, and splitting those would change figures rather than presentation.
+    sales_fixed_inhouse_rows = [r for r in sales_fixed_rows if r['employee_type'] == 'inhouse']
+    sales_fixed_remote_rows = [r for r in sales_fixed_rows if r['employee_type'] == 'remote']
+    sales_fixed_inhouse_totals = _section_totals(sales_fixed_inhouse_rows)
+    sales_fixed_remote_totals = _section_totals(sales_fixed_remote_rows)
+
     # Sales: Performance rows split by employee type. In-house gets its own tab
     # (no talktime data, so it was never part of the talktime-proportional model);
     # the remote rows are only counted, since their pay is shown on the live
@@ -4439,479 +4449,383 @@ def payroll_dashboard(request):
     sales_perf_remote_rows = [r for r in sales_perf_rows if r['employee_type'] == 'remote']
     sales_perf_inhouse_totals = _section_totals(sales_perf_inhouse_rows)
 
-    # ---- XLSX download ----
-    if request.GET.get('format') == 'xlsx':
+    # ---- Report output: locked PDF download, or browser print view ----
+    # Payroll reports are finished, signed-off documents rather than working
+    # datasets, so they are issued as permission-locked PDFs and a print view
+    # (the same treatment the payslip has always had) instead of editable
+    # spreadsheets. Both outputs render one ReportSpec, so the printed page and
+    # the downloaded file can never disagree -- see services_report_pdf.py.
+    #
+    # 'xlsx' is still accepted and answered with the PDF: old bookmarks and
+    # saved links keep working instead of 404ing into the summary tab.
+    _out_format = request.GET.get('format')
+    if _out_format in ('pdf', 'print', 'xlsx'):
+        from .services_report_pdf import (
+            Block, Col, ReportSpec, Row, blank, build_pdf, integer, num, text,
+        )
+
         tab = request.GET.get('tab', 'summary')
         month_label = MONTH_NAMES[selected_month]
+        _blocks = []
 
-        # Shared styles
-        _TITLE_FONT = Font(bold=True, size=13)
-        _HDR_FONT = Font(bold=True, color='FFFFFF')
-        _HDR_FILL_PURPLE = PatternFill(start_color='5B21B6', end_color='5B21B6', fill_type='solid')
-        _HDR_FILL_BLUE = PatternFill(start_color='1E40AF', end_color='1E40AF', fill_type='solid')
-        _HDR_FILL_GREEN = PatternFill(start_color='065F46', end_color='065F46', fill_type='solid')
-        _HDR_FILL_RED = PatternFill(start_color='991B1B', end_color='991B1B', fill_type='solid')
-        _SECTION_FILL = PatternFill(start_color='EDE9FE', end_color='EDE9FE', fill_type='solid')
-        _TOTAL_FILL = PatternFill(start_color='F8FAFC', end_color='F8FAFC', fill_type='solid')
-        _TOTAL_FONT = Font(bold=True)
-        _PAID_FILL = PatternFill(start_color='D1FAE5', end_color='D1FAE5', fill_type='solid')
-        _NEG_FILL = PatternFill(start_color='FEE2E2', end_color='FEE2E2', fill_type='solid')
-        _THIN = Border(
-            left=Side(style='thin'), right=Side(style='thin'),
-            top=Side(style='thin'), bottom=Side(style='thin'),
-        )
-        _RIGHT = Alignment(horizontal='right')
-        _CENTER = Alignment(horizontal='center')
+        def _paid(row):
+            return bool(row.get('is_paid'))
 
-        def _hdr(ws, row, cols, fill=None):
-            fill = fill or _HDR_FILL_PURPLE
-            for col, val in enumerate(cols, 1):
-                c = ws.cell(row=row, column=col, value=val)
-                c.font = _HDR_FONT
-                c.fill = fill
-                c.border = _THIN
-                c.alignment = _CENTER
-
-        def _title_row(ws, text, ncols):
-            ws.cell(row=1, column=1, value=text).font = _TITLE_FONT
-            ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncols)
-
-        def _num_cell(ws, row, col, val, negative=False, positive=False):
-            c = ws.cell(row=row, column=col, value=val)
-            c.alignment = _RIGHT
-            c.border = _THIN
-            c.number_format = '#,##0.00'
-            if negative and val and val > 0:
-                c.fill = _NEG_FILL
-            return c
-
-        def _str_cell(ws, row, col, val):
-            c = ws.cell(row=row, column=col, value=val)
-            c.border = _THIN
-            return c
-
-        wb = Workbook()
+        def _net_pair(row):
+            """Net splits across two columns by currency, as on the dashboard:
+            the figure lands in its own currency's column and the other shows
+            an em dash, so an AED total is never read off an INR row."""
+            net = float(row.get('net_payroll') or 0)
+            if row.get('currency') == 'AED':
+                return num(net), text('—')
+            return text('—'), num(net)
 
         # ── Summary ──
         if tab == 'summary':
-            ws = wb.active
-            ws.title = 'Summary'
-            ncols = 9
-            _title_row(ws, f'Payroll Summary — {period_label}', ncols)
-            ws.row_dimensions[1].height = 22
+            _report_title = f'Payroll Summary — {period_label}'
 
-            ws.append([])
-
-            # Section breakdown mini-table
-            ws.cell(row=3, column=1, value='Section Breakdown').font = Font(bold=True)
-            _hdr(ws, 4, ['Section', 'Employees', 'Net AED', 'Net INR/NPR'], _HDR_FILL_BLUE)
             sections = [
-                ('Admin In-House', len(admin_inhouse_rows), admin_inhouse_totals['aed'], admin_inhouse_totals['inr'] + admin_inhouse_totals['npr']),
-                ('Admin Remote', len(admin_remote_rows), admin_remote_totals['aed'], admin_remote_totals['inr'] + admin_remote_totals['npr']),
-                ('Sales Fixed', len(sales_fixed_rows), sales_fixed_totals['aed'], sales_fixed_totals['inr'] + sales_fixed_totals['npr']),
-                ('Sales Performance', len(sales_perf_rows), sales_perf_totals['aed'], sales_perf_totals['inr'] + sales_perf_totals['npr']),
+                ('Admin In-House', len(admin_inhouse_rows), admin_inhouse_totals['aed'],
+                 admin_inhouse_totals['inr'] + admin_inhouse_totals['npr']),
+                ('Admin Remote', len(admin_remote_rows), admin_remote_totals['aed'],
+                 admin_remote_totals['inr'] + admin_remote_totals['npr']),
+                ('Sales Fixed In-House', len(sales_fixed_inhouse_rows), sales_fixed_inhouse_totals['aed'],
+                 sales_fixed_inhouse_totals['inr'] + sales_fixed_inhouse_totals['npr']),
+                ('Sales Fixed Remote', len(sales_fixed_remote_rows), sales_fixed_remote_totals['aed'],
+                 sales_fixed_remote_totals['inr'] + sales_fixed_remote_totals['npr']),
+                ('Sales Performance', len(sales_perf_rows), sales_perf_totals['aed'],
+                 sales_perf_totals['inr'] + sales_perf_totals['npr']),
             ]
-            r = 5
-            for sec_name, cnt, aed, inr in sections:
-                ws.cell(row=r, column=1, value=sec_name).border = _THIN
-                ws.cell(row=r, column=2, value=cnt).border = _THIN
-                _num_cell(ws, r, 3, aed)
-                _num_cell(ws, r, 4, inr if inr else 0)
-                r += 1
-            # Totals row
-            for col, val in enumerate([
-                'Total', len(final_rows), final_total_aed, (final_total_inr + final_total_npr) or 0
-            ], 1):
-                c = ws.cell(row=r, column=col, value=val)
-                c.font = _TOTAL_FONT
-                c.fill = _TOTAL_FILL
-                c.border = _THIN
-                if col >= 3:
-                    c.alignment = _RIGHT
-                    c.number_format = '#,##0.00'
-            r += 2
+            _blocks.append(Block(
+                heading='Section Breakdown',
+                accent='blue',
+                columns=[
+                    Col('Section', weight=2.4), Col('Employees', 'int', 1.0),
+                    Col('Net AED', 'num', 1.4), Col('Net INR/NPR', 'num', 1.4),
+                ],
+                rows=[
+                    Row([text(name), integer(cnt), num(aed), num(inr or 0)])
+                    for name, cnt, aed, inr in sections
+                ],
+                total_row=[
+                    text('Total'), integer(len(final_rows)), num(final_total_aed),
+                    num((final_total_inr + final_total_npr) or 0),
+                ],
+            ))
 
-            # Per-employee final table
-            ws.cell(row=r, column=1, value='Per-Employee Final Salary').font = Font(bold=True)
-            r += 1
-            headers = ['Employee', 'Section', 'Currency', 'Net Payroll', 'Deductions', 'Additions',
-                       'Carryover In', 'Carryover Out', 'Final Salary', 'Status']
-            _hdr(ws, r, headers, _HDR_FILL_PURPLE)
-            r += 1
-            for row in final_rows:
-                paid_label = 'PAID' if row.get('is_paid') else 'Unpaid'
-                _str_cell(ws, r, 1, row['employee'].name)
-                _str_cell(ws, r, 2, row['department'])
-                _str_cell(ws, r, 3, row['currency'])
-                _num_cell(ws, r, 4, row['payroll_net'])
-                _num_cell(ws, r, 5, row['total_deductions'], negative=True)
-                _num_cell(ws, r, 6, row['total_additions'])
-                _num_cell(ws, r, 7, row['carryover_in'], negative=True)
-                _num_cell(ws, r, 8, row['carryover_out'])
-                _num_cell(ws, r, 9, row['final_salary'])
-                ws.cell(row=r, column=10, value=paid_label).border = _THIN
-                if row.get('is_paid'):
-                    for col in range(1, 11):
-                        ws.cell(row=r, column=col).fill = _PAID_FILL
-                r += 1
-            # Totals
-            total_vals = ['', 'Total', '', '', '', '', '', '']
-            for col, val in enumerate(['', 'Total', '', '',
-                sum(row['payroll_net'] for row in final_rows),
-                sum(row['total_deductions'] for row in final_rows),
-                sum(row['total_additions'] for row in final_rows),
-                sum(row['carryover_in'] for row in final_rows),
-                sum(row['carryover_out'] for row in final_rows),
-                sum(row['final_salary'] for row in final_rows),
-            ], 1):
-                c = ws.cell(row=r, column=col, value=val)
-                c.font = _TOTAL_FONT
-                c.fill = _TOTAL_FILL
-                c.border = _THIN
-                if col >= 5:
-                    c.alignment = _RIGHT
-                    c.number_format = '#,##0.00'
-
-            # Column widths
-            for col, w in enumerate([28, 18, 10, 14, 14, 14, 14, 14, 14, 10], 1):
-                ws.column_dimensions[_get_col_letter(col)].width = w
+            _blocks.append(Block(
+                heading='Per-Employee Final Salary',
+                accent='purple',
+                columns=[
+                    Col('Employee', weight=2.6), Col('Section', weight=1.6),
+                    Col('Currency', weight=0.9), Col('Net Payroll', 'num', 1.3),
+                    Col('Deductions', 'num', 1.3), Col('Additions', 'num', 1.3),
+                    Col('Carryover In', 'num', 1.3), Col('Carryover Out', 'num', 1.3),
+                    Col('Final Salary', 'num', 1.4), Col('Status', weight=0.9),
+                ],
+                rows=[
+                    Row([
+                        text(row['employee'].name), text(row['department']), text(row['currency']),
+                        num(row['payroll_net']), num(row['total_deductions'], neg=True),
+                        num(row['total_additions']), num(row['carryover_in'], neg=True),
+                        num(row['carryover_out']), num(row['final_salary']),
+                        text('PAID' if _paid(row) else 'Unpaid'),
+                    ], paid=_paid(row))
+                    for row in final_rows
+                ],
+                # The totals sit under the columns they total. The old XLSX
+                # export had one blank too many here, which pushed every figure
+                # one column right (net payroll appeared under "Deductions").
+                total_row=[
+                    text('Total'), blank(), blank(),
+                    num(sum(row['payroll_net'] for row in final_rows)),
+                    num(sum(row['total_deductions'] for row in final_rows)),
+                    num(sum(row['total_additions'] for row in final_rows)),
+                    num(sum(row['carryover_in'] for row in final_rows)),
+                    num(sum(row['carryover_out'] for row in final_rows)),
+                    num(sum(row['final_salary'] for row in final_rows)),
+                    blank(),
+                ],
+            ))
 
         # ── Admin In-House ──
         elif tab == 'admin-inhouse':
-            ws = wb.active
-            ws.title = 'Admin In-House'
-            headers = ['Name', 'Designation', 'Salary', 'Full Days', 'Half Days',
-                       'Absent', 'Late Days', 'Deduction', 'Incentives', 'Reductions',
-                       'Commission', 'Net (AED)', 'Net (INR/NPR)', 'Status']
-            ncols = len(headers)
-            _title_row(ws, f'Admin In-House — {month_label} {selected_year}', ncols)
-            ws.append([])
-            _hdr(ws, 3, headers, _HDR_FILL_BLUE)
-            r = 4
-            for row in admin_inhouse_rows:
-                _str_cell(ws, r, 1, row['employee'].name)
-                _str_cell(ws, r, 2, getattr(row['employee'], 'designation', '') or '')
-                _num_cell(ws, r, 3, float(row.get('salary') or 0))
-                ws.cell(row=r, column=4, value=row.get('full_days', 0)).border = _THIN
-                ws.cell(row=r, column=5, value=row.get('half_days', 0)).border = _THIN
-                ws.cell(row=r, column=6, value=row.get('absent_days', 0)).border = _THIN
-                ws.cell(row=r, column=7, value=row.get('late_days', 0)).border = _THIN
-                _num_cell(ws, r, 8, float(row.get('deduction') or 0), negative=True)
-                _num_cell(ws, r, 9, float(row.get('incentives') or 0))
-                _num_cell(ws, r, 10, float(row.get('reductions') or 0), negative=True)
-                _num_cell(ws, r, 11, float(row.get('commission') or 0))
-                net = float(row.get('net_payroll') or 0)
-                if row.get('currency') == 'AED':
-                    _num_cell(ws, r, 12, net)
-                    _str_cell(ws, r, 13, '—')
-                else:
-                    _str_cell(ws, r, 12, '—')
-                    _num_cell(ws, r, 13, net)
-                ws.cell(row=r, column=14, value='PAID' if row.get('is_paid') else '').border = _THIN
-                if row.get('is_paid'):
-                    for col in range(1, ncols + 1):
-                        ws.cell(row=r, column=col).fill = _PAID_FILL
-                r += 1
-            # Totals
-            tots = [None, None, None, None, None, None, None,
-                    sum(float(row.get('deduction') or 0) for row in admin_inhouse_rows),
-                    sum(float(row.get('incentives') or 0) for row in admin_inhouse_rows),
-                    sum(float(row.get('reductions') or 0) for row in admin_inhouse_rows),
-                    sum(float(row.get('commission') or 0) for row in admin_inhouse_rows),
-                    admin_inhouse_totals['aed'],
-                    (admin_inhouse_totals['inr'] + admin_inhouse_totals['npr']) or 0,
-                    None]
-            for col, val in enumerate(tots, 1):
-                c = ws.cell(row=r, column=col, value='Total' if col == 1 else val)
-                c.font = _TOTAL_FONT
-                c.fill = _TOTAL_FILL
-                c.border = _THIN
-                if col >= 8 and val is not None:
-                    c.alignment = _RIGHT
-                    c.number_format = '#,##0.00'
-            for col, w in enumerate([28, 18, 10, 10, 10, 10, 10, 12, 12, 12, 12, 14, 14, 8], 1):
-                ws.column_dimensions[_get_col_letter(col)].width = w
+            _report_title = f'Admin In-House — {month_label} {selected_year}'
+            _blocks.append(Block(
+                accent='blue',
+                columns=[
+                    Col('Name', weight=2.6), Col('Designation', weight=1.8),
+                    Col('Salary', 'num', 1.2), Col('Full Days', 'int', 0.9),
+                    Col('Half Days', 'int', 0.9), Col('Absent', 'int', 0.85),
+                    Col('Late Days', 'int', 0.9), Col('Deduction', 'num', 1.2),
+                    Col('Incentives', 'num', 1.2), Col('Reductions', 'num', 1.2),
+                    Col('Commission', 'num', 1.2), Col('Net (AED)', 'num', 1.3),
+                    Col('Net (INR/NPR)', 'num', 1.3), Col('Status', weight=0.8),
+                ],
+                rows=[
+                    Row([
+                        text(row['employee'].name),
+                        text(getattr(row['employee'], 'designation', '') or ''),
+                        num(row.get('salary')), integer(row.get('full_days', 0)),
+                        integer(row.get('half_days', 0)), integer(row.get('absent_days', 0)),
+                        integer(row.get('late_days', 0)), num(row.get('deduction'), neg=True),
+                        num(row.get('incentives')), num(row.get('reductions'), neg=True),
+                        num(row.get('commission')),
+                        *_net_pair(row),
+                        text('PAID' if _paid(row) else ''),
+                    ], paid=_paid(row))
+                    for row in admin_inhouse_rows
+                ],
+                total_row=[
+                    text('Total'), blank(), blank(), blank(), blank(), blank(), blank(),
+                    num(sum(float(r.get('deduction') or 0) for r in admin_inhouse_rows)),
+                    num(sum(float(r.get('incentives') or 0) for r in admin_inhouse_rows)),
+                    num(sum(float(r.get('reductions') or 0) for r in admin_inhouse_rows)),
+                    num(sum(float(r.get('commission') or 0) for r in admin_inhouse_rows)),
+                    num(admin_inhouse_totals['aed']),
+                    num((admin_inhouse_totals['inr'] + admin_inhouse_totals['npr']) or 0),
+                    blank(),
+                ],
+            ))
 
         # ── Admin Remote ──
         elif tab == 'admin-remote':
-            ws = wb.active
-            ws.title = 'Admin Remote'
-            headers = ['Name', 'Currency', 'Salary', 'Present Days', 'Absent Days',
-                       'Deduction', 'Incentives', 'Reductions', 'Net (AED)', 'Net (INR/NPR)', 'Status']
-            ncols = len(headers)
-            _title_row(ws, f'Admin Remote — {month_label} {selected_year}', ncols)
-            ws.append([])
-            _hdr(ws, 3, headers, _HDR_FILL_BLUE)
-            r = 4
-            for row in admin_remote_rows:
-                _str_cell(ws, r, 1, row['employee'].name)
-                _str_cell(ws, r, 2, row.get('currency', 'AED'))
-                _num_cell(ws, r, 3, float(row.get('salary') or 0))
-                ws.cell(row=r, column=4, value=row.get('present_days', '')).border = _THIN
-                ws.cell(row=r, column=5, value=row.get('absent_days', '')).border = _THIN
-                _num_cell(ws, r, 6, float(row.get('deduction') or 0), negative=True)
-                _num_cell(ws, r, 7, float(row.get('incentives') or 0))
-                _num_cell(ws, r, 8, float(row.get('reductions') or 0), negative=True)
-                net = float(row.get('net_payroll') or 0)
-                if row.get('currency') == 'AED':
-                    _num_cell(ws, r, 9, net)
-                    _str_cell(ws, r, 10, '—')
-                else:
-                    _str_cell(ws, r, 9, '—')
-                    _num_cell(ws, r, 10, net)
-                ws.cell(row=r, column=11, value='PAID' if row.get('is_paid') else '').border = _THIN
-                if row.get('is_paid'):
-                    for col in range(1, ncols + 1):
-                        ws.cell(row=r, column=col).fill = _PAID_FILL
-                r += 1
-            for col, val in enumerate([
-                'Total', None, None, None,
-                sum(float(row.get('absent_days') or 0) for row in admin_remote_rows),
-                sum(float(row.get('deduction') or 0) for row in admin_remote_rows),
-                sum(float(row.get('incentives') or 0) for row in admin_remote_rows),
-                sum(float(row.get('reductions') or 0) for row in admin_remote_rows),
-                admin_remote_totals['aed'],
-                (admin_remote_totals['inr'] + admin_remote_totals['npr']) or 0,
-                None,
-            ], 1):
-                c = ws.cell(row=r, column=col, value='Total' if col == 1 else val)
-                c.font = _TOTAL_FONT
-                c.fill = _TOTAL_FILL
-                c.border = _THIN
-                if col >= 5 and val is not None:
-                    c.alignment = _RIGHT
-                    c.number_format = '#,##0.00'
-            for col, w in enumerate([28, 10, 12, 14, 14, 14, 14, 14, 14, 14, 8], 1):
-                ws.column_dimensions[_get_col_letter(col)].width = w
+            _report_title = f'Admin Remote — {month_label} {selected_year}'
+            _blocks.append(Block(
+                accent='blue',
+                columns=[
+                    Col('Name', weight=2.6), Col('Currency', weight=1.0),
+                    Col('Salary', 'num', 1.2), Col('Present Days', 'int', 1.1),
+                    Col('Absent Days', 'int', 1.1), Col('Deduction', 'num', 1.2),
+                    Col('Incentives', 'num', 1.2), Col('Reductions', 'num', 1.2),
+                    Col('Net (AED)', 'num', 1.3), Col('Net (INR/NPR)', 'num', 1.3),
+                    Col('Status', weight=0.8),
+                ],
+                rows=[
+                    Row([
+                        text(row['employee'].name), text(row.get('currency', 'AED')),
+                        num(row.get('salary')), integer(row.get('present_days', '')),
+                        integer(row.get('absent_days', '')), num(row.get('deduction'), neg=True),
+                        num(row.get('incentives')), num(row.get('reductions'), neg=True),
+                        *_net_pair(row),
+                        text('PAID' if _paid(row) else ''),
+                    ], paid=_paid(row))
+                    for row in admin_remote_rows
+                ],
+                total_row=[
+                    text('Total'), blank(), blank(), blank(),
+                    num(sum(float(r.get('absent_days') or 0) for r in admin_remote_rows)),
+                    num(sum(float(r.get('deduction') or 0) for r in admin_remote_rows)),
+                    num(sum(float(r.get('incentives') or 0) for r in admin_remote_rows)),
+                    num(sum(float(r.get('reductions') or 0) for r in admin_remote_rows)),
+                    num(admin_remote_totals['aed']),
+                    num((admin_remote_totals['inr'] + admin_remote_totals['npr']) or 0),
+                    blank(),
+                ],
+            ))
 
-        # ── Sales Fixed ──
-        elif tab == 'sales-fixed':
-            ws = wb.active
-            ws.title = 'Sales Fixed'
-            headers = ['Name', 'Type', 'Currency', 'Salary', 'Present Days', 'Absent Days',
-                       'Deduction', 'Commission', 'Incentives', 'Reductions',
-                       'Net (AED)', 'Net (INR/NPR)', 'Status']
-            ncols = len(headers)
-            _title_row(ws, f'Sales — Fixed Salary — {month_label} {selected_year}', ncols)
-            ws.append([])
-            _hdr(ws, 3, headers, _HDR_FILL_GREEN)
-            r = 4
-            for row in sales_fixed_rows:
-                _str_cell(ws, r, 1, row['employee'].name)
-                _str_cell(ws, r, 2, row.get('employee_type', '').capitalize())
-                _str_cell(ws, r, 3, row.get('currency', 'AED'))
-                _num_cell(ws, r, 4, float(row.get('salary') or 0))
-                ws.cell(row=r, column=5, value=row.get('present_days', '')).border = _THIN
-                ws.cell(row=r, column=6, value=row.get('absent_days', '')).border = _THIN
-                _num_cell(ws, r, 7, float(row.get('deduction') or 0), negative=True)
-                _num_cell(ws, r, 8, float(row.get('commission') or 0))
-                _num_cell(ws, r, 9, float(row.get('incentives') or 0))
-                _num_cell(ws, r, 10, float(row.get('reductions') or 0), negative=True)
-                net = float(row.get('net_payroll') or 0)
-                if row.get('currency') == 'AED':
-                    _num_cell(ws, r, 11, net)
-                    _str_cell(ws, r, 12, '—')
-                else:
-                    _str_cell(ws, r, 11, '—')
-                    _num_cell(ws, r, 12, net)
-                ws.cell(row=r, column=13, value='PAID' if row.get('is_paid') else '').border = _THIN
-                if row.get('is_paid'):
-                    for col in range(1, ncols + 1):
-                        ws.cell(row=r, column=col).fill = _PAID_FILL
-                r += 1
-            for col, val in enumerate([
-                'Total', None, None, None, None,
-                sum(float(row.get('absent_days') or 0) for row in sales_fixed_rows),
-                sum(float(row.get('deduction') or 0) for row in sales_fixed_rows),
-                sum(float(row.get('commission') or 0) for row in sales_fixed_rows),
-                sum(float(row.get('incentives') or 0) for row in sales_fixed_rows),
-                sum(float(row.get('reductions') or 0) for row in sales_fixed_rows),
-                sales_fixed_totals['aed'],
-                (sales_fixed_totals['inr'] + sales_fixed_totals['npr']) or 0,
-                None,
-            ], 1):
-                c = ws.cell(row=r, column=col, value='Total' if col == 1 else val)
-                c.font = _TOTAL_FONT
-                c.fill = _TOTAL_FILL
-                c.border = _THIN
-                if col >= 6 and val is not None:
-                    c.alignment = _RIGHT
-                    c.number_format = '#,##0.00'
-            for col, w in enumerate([28, 10, 10, 12, 14, 14, 14, 14, 14, 14, 14, 14, 8], 1):
-                ws.column_dimensions[_get_col_letter(col)].width = w
+        # ── Sales Fixed (in-house / remote / both) ──
+        # The bare 'sales-fixed' key still resolves to the combined report, so
+        # an existing bookmark or saved link keeps working.
+        elif tab in ('sales-fixed', 'sales-fixed-inhouse', 'sales-fixed-remote'):
+            _sf_rows, _sf_totals, _sf_title = {
+                'sales-fixed-inhouse': (sales_fixed_inhouse_rows, sales_fixed_inhouse_totals,
+                                        'Sales — Fixed Salary (In-House)'),
+                'sales-fixed-remote': (sales_fixed_remote_rows, sales_fixed_remote_totals,
+                                       'Sales — Fixed Salary (Remote)'),
+            }.get(tab, (sales_fixed_rows, sales_fixed_totals, 'Sales — Fixed Salary'))
+            _report_title = f'{_sf_title} — {month_label} {selected_year}'
+            _blocks.append(Block(
+                accent='green',
+                columns=[
+                    Col('Name', weight=2.6), Col('Type', weight=1.0),
+                    Col('Currency', weight=1.0), Col('Salary', 'num', 1.2),
+                    Col('Present Days', 'int', 1.1), Col('Absent Days', 'int', 1.1),
+                    Col('Deduction', 'num', 1.2), Col('Commission', 'num', 1.2),
+                    Col('Incentives', 'num', 1.2), Col('Reductions', 'num', 1.2),
+                    Col('Net (AED)', 'num', 1.3), Col('Net (INR/NPR)', 'num', 1.3),
+                    Col('Status', weight=0.8),
+                ],
+                rows=[
+                    Row([
+                        text(row['employee'].name), text(row.get('employee_type', '').capitalize()),
+                        text(row.get('currency', 'AED')), num(row.get('salary')),
+                        integer(row.get('present_days', '')), integer(row.get('absent_days', '')),
+                        num(row.get('deduction'), neg=True), num(row.get('commission')),
+                        num(row.get('incentives')), num(row.get('reductions'), neg=True),
+                        *_net_pair(row),
+                        text('PAID' if _paid(row) else ''),
+                    ], paid=_paid(row))
+                    for row in _sf_rows
+                ],
+                total_row=[
+                    text('Total'), blank(), blank(), blank(), blank(),
+                    num(sum(float(r.get('absent_days') or 0) for r in _sf_rows)),
+                    num(sum(float(r.get('deduction') or 0) for r in _sf_rows)),
+                    num(sum(float(r.get('commission') or 0) for r in _sf_rows)),
+                    num(sum(float(r.get('incentives') or 0) for r in _sf_rows)),
+                    num(sum(float(r.get('reductions') or 0) for r in _sf_rows)),
+                    num(_sf_totals['aed']),
+                    num((_sf_totals['inr'] + _sf_totals['npr']) or 0),
+                    blank(),
+                ],
+            ))
 
         # ── Sales Performance (in-house) ──
         elif tab == 'sales-perf-inhouse':
-            _sp_rows, _sp_totals, _sp_title = (
-                sales_perf_inhouse_rows, sales_perf_inhouse_totals, 'Sales — Performance In-House')
-            ws = wb.active
-            ws.title = 'Sales Performance'
-            bank_headers = [b.name for b in banks]
-            headers = ['Name', 'Type', 'Currency', 'Base Salary', 'Deductions'] + \
-                      bank_headers + ['Commission', 'Incentives', 'Net (AED)', 'Net (INR/NPR)', 'Status']
-            ncols = len(headers)
-            _title_row(ws, f'{_sp_title} — {month_label} {selected_year}', ncols)
-            ws.append([])
-            _hdr(ws, 3, headers, _HDR_FILL_RED)
-            r = 4
-            for row in _sp_rows:
-                _str_cell(ws, r, 1, row['employee'].name)
-                _str_cell(ws, r, 2, row.get('employee_type', '').capitalize())
-                _str_cell(ws, r, 3, row.get('currency', 'AED'))
-                _num_cell(ws, r, 4, float(row.get('salary') or 0))
-                _num_cell(ws, r, 5, float(row.get('combined_deductions') or 0), negative=True)
-                bank_counts = row.get('bank_counts_list') or []
-                for i, b in enumerate(banks):
-                    count = bank_counts[i] if i < len(bank_counts) else 0
-                    ws.cell(row=r, column=6 + i, value=count or 0).border = _THIN
-                col_off = 6 + len(banks)
-                _num_cell(ws, r, col_off, float(row.get('commission') or 0))
-                _num_cell(ws, r, col_off + 1, float(row.get('incentives') or 0))
-                net = float(row.get('net_payroll') or 0)
-                if row.get('currency') == 'AED':
-                    _num_cell(ws, r, col_off + 2, net)
-                    _str_cell(ws, r, col_off + 3, '—')
-                else:
-                    _str_cell(ws, r, col_off + 2, '—')
-                    _num_cell(ws, r, col_off + 3, net)
-                ws.cell(row=r, column=col_off + 4, value='PAID' if row.get('is_paid') else '').border = _THIN
-                if row.get('is_paid'):
-                    for col in range(1, ncols + 1):
-                        ws.cell(row=r, column=col).fill = _PAID_FILL
-                r += 1
-            # Totals
-            perf_bank_totals = [
-                sum((row.get('bank_counts_list') or [0] * len(banks))[i] if i < len(row.get('bank_counts_list') or []) else 0
-                    for row in _sp_rows)
-                for i in range(len(banks))
-            ]
-            tot_vals = ['Total', None, None, None,
-                        sum(float(row.get('combined_deductions') or 0) for row in _sp_rows),
-                        ] + perf_bank_totals + [
-                        sum(float(row.get('commission') or 0) for row in _sp_rows),
-                        sum(float(row.get('incentives') or 0) for row in _sp_rows),
-                        _sp_totals['aed'],
-                        (_sp_totals['inr'] + _sp_totals['npr']) or 0,
-                        None,
-                       ]
-            for col, val in enumerate(tot_vals, 1):
-                c = ws.cell(row=r, column=col, value=val)
-                c.font = _TOTAL_FONT
-                c.fill = _TOTAL_FILL
-                c.border = _THIN
-                if col >= 5 and val is not None and isinstance(val, (int, float)):
-                    c.alignment = _RIGHT
-                    c.number_format = '#,##0.00'
-            for col, w in enumerate([28, 10, 10, 14, 14] + [12] * len(banks) + [14, 14, 14, 14, 8], 1):
-                ws.column_dimensions[_get_col_letter(col)].width = w
+            _sp_rows, _sp_totals = sales_perf_inhouse_rows, sales_perf_inhouse_totals
+            _report_title = f'Sales — Performance In-House — {month_label} {selected_year}'
 
-        # ── Deductions ──
+            def _bank_counts(row):
+                counts = row.get('bank_counts_list') or []
+                return [counts[i] if i < len(counts) else 0 for i in range(len(banks))]
+
+            _blocks.append(Block(
+                accent='red',
+                columns=(
+                    [Col('Name', weight=2.6), Col('Type', weight=1.0),
+                     Col('Currency', weight=1.0), Col('Base Salary', 'num', 1.3),
+                     Col('Deductions', 'num', 1.3)]
+                    + [Col(b.name, 'int', 1.0) for b in banks]
+                    + [Col('Commission', 'num', 1.3), Col('Incentives', 'num', 1.3),
+                       Col('Net (AED)', 'num', 1.3), Col('Net (INR/NPR)', 'num', 1.3),
+                       Col('Status', weight=0.8)]
+                ),
+                rows=[
+                    Row([
+                        text(row['employee'].name), text(row.get('employee_type', '').capitalize()),
+                        text(row.get('currency', 'AED')), num(row.get('salary')),
+                        num(row.get('combined_deductions'), neg=True),
+                        *[integer(c) for c in _bank_counts(row)],
+                        num(row.get('commission')), num(row.get('incentives')),
+                        *_net_pair(row),
+                        text('PAID' if _paid(row) else ''),
+                    ], paid=_paid(row))
+                    for row in _sp_rows
+                ],
+                total_row=(
+                    [text('Total'), blank(), blank(), blank(),
+                     num(sum(float(r.get('combined_deductions') or 0) for r in _sp_rows))]
+                    + [integer(sum(_bank_counts(r)[i] for r in _sp_rows)) for i in range(len(banks))]
+                    + [num(sum(float(r.get('commission') or 0) for r in _sp_rows)),
+                       num(sum(float(r.get('incentives') or 0) for r in _sp_rows)),
+                       num(_sp_totals['aed']),
+                       num((_sp_totals['inr'] + _sp_totals['npr']) or 0),
+                       blank()]
+                ),
+            ))
+
+        # ── Deductions & Additions ──
         elif tab == 'deductions':
-            ws = wb.active
-            ws.title = 'Deductions & Additions'
-            headers = ['Employee', 'Emp Type', 'Category', 'Direction', 'Note',
-                       'Currency', 'Total Amount', 'Split Months', 'This Month (Installment)',
-                       'Start Period', 'End Period', 'Recovery Status']
-            ncols = len(headers)
-            _title_row(ws, f'Deductions & Additions — {month_label} {selected_year}', ncols)
-            ws.append([])
-            _hdr(ws, 3, headers, _HDR_FILL_PURPLE)
-            r = 4
-            for entry in sorted(all_deductions_list, key=lambda e: e['employee'].name.lower()):
-                end_period = f"{entry['end_month_name']} {entry['end_year']}" if entry['split_months'] > 1 else ''
-                _str_cell(ws, r, 1, entry['employee'].name)
-                _str_cell(ws, r, 2, entry['employee_type'].capitalize())
-                _str_cell(ws, r, 3, entry['category_display'])
-                direction = 'Deduction' if entry['entry_type'] == 'deduction' else 'Addition'
-                _str_cell(ws, r, 4, direction)
-                _str_cell(ws, r, 5, entry['note'] or '')
-                _str_cell(ws, r, 6, entry['currency'])
-                _num_cell(ws, r, 7, float(entry['total_amount']))
-                ws.cell(row=r, column=8, value=entry['split_months']).border = _THIN
-                inst = float(entry['installment_amount'])
-                c = ws.cell(row=r, column=9, value=inst)
-                c.alignment = _RIGHT
-                c.border = _THIN
-                c.number_format = '#,##0.00'
-                if entry['entry_type'] == 'deduction':
-                    c.fill = _NEG_FILL
-                else:
-                    c.fill = _PAID_FILL
-                _str_cell(ws, r, 10, f"{entry['start_month_name']} {entry['start_year']}")
-                _str_cell(ws, r, 11, end_period)
+            _report_title = f'Deductions & Additions — {month_label} {selected_year}'
+
+            def _ded_status(entry):
                 if entry['is_active_this_month']:
-                    _status = 'Active This Month'
-                elif entry['is_upcoming']:
-                    _status = 'Upcoming'
-                elif not entry['is_finished']:
-                    _status = 'In Progress'
-                elif entry['entry_type'] == 'deduction':
-                    _status = 'Recovered' if entry['is_recovered'] else 'Pending Recovery'
-                else:
-                    _status = 'Completed'
-                _str_cell(ws, r, 12, _status)
-                r += 1
-            for col, w in enumerate([28, 12, 22, 12, 30, 10, 14, 14, 22, 16, 16, 14], 1):
-                ws.column_dimensions[_get_col_letter(col)].width = w
+                    return 'Active This Month'
+                if entry['is_upcoming']:
+                    return 'Upcoming'
+                if not entry['is_finished']:
+                    return 'In Progress'
+                if entry['entry_type'] == 'deduction':
+                    return 'Recovered' if entry['is_recovered'] else 'Pending Recovery'
+                return 'Completed'
+
+            _ded_rows = []
+            for entry in sorted(all_deductions_list, key=lambda e: e['employee'].name.lower()):
+                end_period = (f"{entry['end_month_name']} {entry['end_year']}"
+                              if entry['split_months'] > 1 else '')
+                is_ded = entry['entry_type'] == 'deduction'
+                _ded_rows.append(Row([
+                    text(entry['employee'].name),
+                    text(entry['employee_type'].capitalize()),
+                    text(entry['category_display']),
+                    text('Deduction' if is_ded else 'Addition'),
+                    text(entry['note'] or ''),
+                    text(entry['currency']),
+                    num(entry['total_amount']),
+                    integer(entry['split_months']),
+                    num(entry['installment_amount'], neg=is_ded),
+                    text(f"{entry['start_month_name']} {entry['start_year']}"),
+                    text(end_period),
+                    text(_ded_status(entry)),
+                ]))
+
+            _blocks.append(Block(
+                accent='purple',
+                columns=[
+                    Col('Employee', weight=2.4), Col('Emp Type', weight=1.0),
+                    Col('Category', weight=1.9), Col('Direction', weight=1.1),
+                    Col('Note', weight=2.6), Col('Currency', weight=0.9),
+                    Col('Total Amount', 'num', 1.3), Col('Split Months', 'int', 1.0),
+                    Col('This Month (Installment)', 'num', 1.6),
+                    Col('Start Period', weight=1.4), Col('End Period', weight=1.4),
+                    Col('Recovery Status', weight=1.5),
+                ],
+                rows=_ded_rows,
+            ))
 
         # ── Carryovers ──
         elif tab == 'carryovers':
-            ws = wb.active
-            ws.title = 'Carryover Schedule'
-            headers = ['Employee', 'Type', 'Currency',
-                       'Salary went -ve in', 'Deducted from',
-                       'Total to Deduct', 'Already Deducted', 'Still to Deduct',
-                       'Status']
-            ncols = len(headers)
-            _title_row(ws, f'Deduction Carryover Schedule — {month_label} {selected_year}', ncols)
-            ws.append([])
-            _hdr(ws, 3, headers, _HDR_FILL_RED)
-            r = 4
-            for co in carryover_schedule:
-                _str_cell(ws, r, 1, co['employee'].name)
-                _str_cell(ws, r, 2, co['employee_type'].capitalize())
-                _str_cell(ws, r, 3, co['currency'])
-                _str_cell(ws, r, 4, co['from_label'])
-                _str_cell(ws, r, 5, co['to_label'])
-                _num_cell(ws, r, 6, co['overflow_amount'])
-                _num_cell(ws, r, 7, co['applied_amount'])
-                c8 = _num_cell(ws, r, 8, co['remaining'], negative=(co['remaining'] > 0))
-                status_map = {'cleared': 'FULLY RECOVERED', 'partial': 'PARTIALLY DEDUCTED', 'pending': 'NOT YET DEDUCTED', 'skipped': 'SKIPPED / WAIVED'}
-                _str_cell(ws, r, 9, status_map.get(co['status'], co['status']))
-                if co['status'] in ('cleared', 'skipped'):
-                    for col in range(1, ncols + 1):
-                        ws.cell(row=r, column=col).fill = _PAID_FILL
-                r += 1
-            # Summary rows
-            r += 1
-            ws.cell(row=r, column=1, value=f'Pending: {carryover_pending_count} unresolved').font = Font(bold=True)
-            ws.cell(row=r, column=6, value=carryover_pending_aed).number_format = '#,##0.00'
-            ws.cell(row=r, column=7, value='AED balance').font = Font(italic=True)
-            for col, w in enumerate([28, 12, 10, 18, 18, 18, 18, 18, 20], 1):
-                ws.column_dimensions[_get_col_letter(col)].width = w
+            _report_title = f'Deduction Carryover Schedule — {month_label} {selected_year}'
+            status_map = {
+                'cleared': 'FULLY RECOVERED', 'partial': 'PARTIALLY DEDUCTED',
+                'pending': 'NOT YET DEDUCTED', 'skipped': 'SKIPPED / WAIVED',
+            }
+            _blocks.append(Block(
+                accent='red',
+                columns=[
+                    Col('Employee', weight=2.4), Col('Type', weight=1.0),
+                    Col('Currency', weight=0.9), Col('Salary went -ve in', weight=1.6),
+                    Col('Deducted from', weight=1.6), Col('Total to Deduct', 'num', 1.4),
+                    Col('Already Deducted', 'num', 1.4), Col('Still to Deduct', 'num', 1.4),
+                    Col('Status', weight=1.7),
+                ],
+                rows=[
+                    Row([
+                        text(co['employee'].name), text(co['employee_type'].capitalize()),
+                        text(co['currency']), text(co['from_label']), text(co['to_label']),
+                        num(co['overflow_amount']), num(co['applied_amount']),
+                        num(co['remaining'], neg=(co['remaining'] > 0)),
+                        text(status_map.get(co['status'], co['status'])),
+                    ], paid=co['status'] in ('cleared', 'skipped'))
+                    for co in carryover_schedule
+                ],
+                note=(f'Pending: {carryover_pending_count} unresolved  ·  '
+                      f'AED balance {carryover_pending_aed:,.2f}'),
+            ))
 
         else:
-            ws = wb.active
-            ws.title = 'Payroll'
-            ws.cell(row=1, column=1, value=f'No data for tab: {tab}')
+            _report_title = f'Payroll — {month_label} {selected_year}'
+            _blocks.append(Block(
+                columns=[Col('Notice', weight=4.0)],
+                rows=[Row([text(f'No data for tab: {tab}')])],
+            ))
 
-        # Freeze top rows and set filename
-        try:
-            ws.freeze_panes = ws.cell(row=4, column=1)
-        except Exception:
-            pass
-
-        buf = io.BytesIO()
-        wb.save(buf)
-        buf.seek(0)
-        safe_tab = tab.replace('-', '_')
-        filename = f"Payroll_{month_label}_{selected_year}_{safe_tab}.xlsx"
-        response = HttpResponse(
-            buf.getvalue(),
-            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        _spec = ReportSpec(
+            title=_report_title,
+            subtitle=f'Taamul Credit Review Services  ·  Pay period {period_label}',
+            blocks=_blocks,
+            generated_by=request.user.get_full_name() or request.user.username,
+            generated_at=timezone.localtime().strftime('%d %b %Y, %H:%M'),
         )
+
+        safe_tab = tab.replace('-', '_')
+
+        if _out_format == 'print':
+            logger.info("Payroll report print view: tab=%s %s/%s by %s",
+                        tab, selected_month, selected_year, request.user.username)
+            _q = urlencode({'format': 'pdf', 'tab': tab,
+                            'month': selected_month, 'year': selected_year})
+            return render(request, 'payroll/report_print.html', {
+                'spec': _spec,
+                'pdf_url': f'?{_q}',
+            })
+
+        filename = f"Payroll_{month_label}_{selected_year}_{safe_tab}.pdf"
+        response = HttpResponse(build_pdf(_spec), content_type='application/pdf')
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
-        logger.info("Payroll XLSX downloaded: tab=%s %s/%s by %s", tab, selected_month, selected_year, request.user.username)
+        logger.info("Payroll PDF downloaded: tab=%s %s/%s by %s",
+                    tab, selected_month, selected_year, request.user.username)
         return response
 
     # ---- Phase E1: Workforce & ledger categories + Payment status summary ----
@@ -4924,7 +4838,8 @@ def payroll_dashboard(request):
     _wf_categories = [
         {'key': 'admin_inhouse', 'label': 'Admin: In-House', 'count': len(admin_inhouse_rows)},
         {'key': 'admin_remote', 'label': 'Admin: Remote', 'count': len(admin_remote_rows)},
-        {'key': 'sales_fixed', 'label': 'Sales: Fixed', 'count': len(sales_fixed_rows)},
+        {'key': 'sales_fixed_inhouse', 'label': 'Sales Fixed: In-House', 'count': len(sales_fixed_inhouse_rows)},
+        {'key': 'sales_fixed_remote', 'label': 'Sales Fixed: Remote', 'count': len(sales_fixed_remote_rows)},
         {'key': 'sales_perf_remote', 'label': 'Sales Perf: Remote', 'count': len(sales_perf_remote_rows)},
         {'key': 'sales_perf_inhouse', 'label': 'Sales Perf: In-House', 'count': len(sales_perf_inhouse_rows)},
     ]
@@ -5013,8 +4928,15 @@ def payroll_dashboard(request):
         'admin_inhouse_totals': admin_inhouse_totals,
         'admin_remote_rows': admin_remote_rows,
         'admin_remote_totals': admin_remote_totals,
+        # Combined list kept for the deduction matrix / final summary, which
+        # aggregate across the whole section; the two split lists below drive
+        # the tabs.
         'sales_fixed_rows': sales_fixed_rows,
         'sales_fixed_totals': sales_fixed_totals,
+        'sales_fixed_inhouse_rows': sales_fixed_inhouse_rows,
+        'sales_fixed_inhouse_totals': sales_fixed_inhouse_totals,
+        'sales_fixed_remote_rows': sales_fixed_remote_rows,
+        'sales_fixed_remote_totals': sales_fixed_remote_totals,
         'sales_perf_rows': sales_perf_rows,
         'sales_perf_totals': sales_perf_totals,
         'sales_perf_bank_totals': [
@@ -5089,11 +5011,12 @@ def payroll_dashboard(request):
         'category_legend_items': [
             ('admin-in-house', 'Admin: In-House'),
             ('admin-remote', 'Admin: Remote'),
-            ('sales-fixed', 'Sales: Fixed'),
-            ('sales-perf-remote', 'Sales Perf: Remote'),
-            # NB: 'in-house' with the hyphen — this must match the slug produced
+            # NB: 'in-house' with the hyphen — these must match the slug produced
             # by category_slug above ("Sales Perf: In-House" -> lowercased, ": "
             # and " " both to "-"), or the swatch silently loses its colour.
+            ('sales-fixed-in-house', 'Sales Fixed: In-House'),
+            ('sales-fixed-remote', 'Sales Fixed: Remote'),
+            ('sales-perf-remote', 'Sales Perf: Remote'),
             ('sales-perf-in-house', 'Sales Perf: In-House'),
         ],
         # Phase E6: distinct sections present in final_rows, for the category

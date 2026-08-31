@@ -73,26 +73,37 @@ PayPeriod = namedtuple('PayPeriod', ['start', 'end', 'days', 'holidays'])
 #: and the regression harness both key off these, so do not rename casually.
 SECTION_ADMIN_INHOUSE = 'admin_inhouse'
 SECTION_ADMIN_REMOTE = 'admin_remote'
-SECTION_SALES_FIXED = 'sales_fixed'
+SECTION_SALES_FIXED_INHOUSE = 'sales_fixed_inhouse'
+SECTION_SALES_FIXED_REMOTE = 'sales_fixed_remote'
 SECTION_SALES_PERF = 'sales_perf'
 SECTION_SALES_PERF_METHOD2 = 'sales_perf_method2'
+
+#: Sales (Fixed Salary) used to be ONE section holding both employee kinds,
+#: unlike Admin (always split) and Sales Performance (split in the dashboard
+#: tabs). It is now split the same way. `SECTION_SALES_FIXED` is kept only as
+#: the legacy key, for reading regression baselines and any stored data written
+#: before the split — nothing should classify INTO it.
+SECTION_SALES_FIXED = 'sales_fixed'
 
 SECTIONS = (
     SECTION_ADMIN_INHOUSE,
     SECTION_ADMIN_REMOTE,
-    SECTION_SALES_FIXED,
+    SECTION_SALES_FIXED_INHOUSE,
+    SECTION_SALES_FIXED_REMOTE,
     SECTION_SALES_PERF,
     SECTION_SALES_PERF_METHOD2,
 )
 
-#: Display labels for the 4 *pay-cycle groups* — deliberately excludes
+#: Display labels for the 5 *pay-cycle groups* — deliberately excludes
 #: SECTION_SALES_PERF_METHOD2, which is the same remote employees as
 #: SECTION_SALES_PERF recalculated for display, not a separate population.
-#: See attendance.models.SalaryCycleGroupDefault.
+#: See attendance.models.SalaryCycleGroupDefault, whose GROUP_CHOICES must
+#: stay in step with these keys.
 SECTION_LABELS = {
     SECTION_ADMIN_INHOUSE: 'Admin (In-house)',
     SECTION_ADMIN_REMOTE: 'Admin (Remote)',
-    SECTION_SALES_FIXED: 'Sales (Fixed Salary)',
+    SECTION_SALES_FIXED_INHOUSE: 'Sales Fixed (In-house)',
+    SECTION_SALES_FIXED_REMOTE: 'Sales Fixed (Remote)',
     SECTION_SALES_PERF: 'Sales (Performance)',
 }
 
@@ -101,7 +112,7 @@ SECTION_LABELS = {
 
 def classify_employee_section(employee):
     """Which pay-cycle group (one of SECTION_LABELS' keys) this employee
-    belongs to, or None if they don't fall into any of the 4 — same rules
+    belongs to, or None if they don't fall into any of the 5 — same rules
     `select_employees()` uses, applied to a single employee instead of
     listing everyone. Not gated on `is_active`: an employee's group is
     "which cycle rules apply to them", which should still resolve correctly
@@ -115,12 +126,12 @@ def classify_employee_section(employee):
             return None  # paid via their in-house record instead
         if employee.department == 'Admin':
             return SECTION_ADMIN_REMOTE
-        return SECTION_SALES_FIXED if employee.is_fixed_salary else SECTION_SALES_PERF
+        return SECTION_SALES_FIXED_REMOTE if employee.is_fixed_salary else SECTION_SALES_PERF
 
     if employee.department == 'Admin':
         return SECTION_ADMIN_INHOUSE
     if employee.department == 'Sales':
-        return SECTION_SALES_FIXED if employee.is_fixed_salary else SECTION_SALES_PERF
+        return SECTION_SALES_FIXED_INHOUSE if employee.is_fixed_salary else SECTION_SALES_PERF
     return None
 
 
@@ -147,12 +158,12 @@ def classify_employees_bulk(employees):
             elif emp.department == 'Admin':
                 result[emp.pk] = SECTION_ADMIN_REMOTE
             else:
-                result[emp.pk] = SECTION_SALES_FIXED if emp.is_fixed_salary else SECTION_SALES_PERF
+                result[emp.pk] = SECTION_SALES_FIXED_REMOTE if emp.is_fixed_salary else SECTION_SALES_PERF
         else:
             if emp.department == 'Admin':
                 result[emp.pk] = SECTION_ADMIN_INHOUSE
             elif emp.department == 'Sales':
-                result[emp.pk] = SECTION_SALES_FIXED if emp.is_fixed_salary else SECTION_SALES_PERF
+                result[emp.pk] = SECTION_SALES_FIXED_INHOUSE if emp.is_fixed_salary else SECTION_SALES_PERF
             else:
                 result[emp.pk] = None
     return result
@@ -281,10 +292,11 @@ def select_employees(year=None, month=None):
         (e, 'remote') for e in
         _remote(RemoteEmployee.objects.filter(department='Admin', is_active=True)).order_by('name')
     ]
-    out[SECTION_SALES_FIXED] = [
+    out[SECTION_SALES_FIXED_INHOUSE] = [
         (e, 'inhouse') for e in
         Employee.objects.filter(department='Sales', is_active=True, is_fixed_salary=True).order_by('name')
-    ] + [
+    ]
+    out[SECTION_SALES_FIXED_REMOTE] = [
         (e, 'remote') for e in
         _remote(RemoteEmployee.objects.filter(is_active=True, is_fixed_salary=True)
                 .exclude(department='Admin')).order_by('name')

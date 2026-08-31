@@ -164,14 +164,18 @@ def wage_components(employee, as_of=None):
     from payroll.views import get_effective_salary_structure
 
     as_of = as_of or datetime.date.today()
-    if employee.__class__.__name__ == 'Employee':
-        structure = get_effective_salary_structure(employee, as_of)
-        if structure is not None:
-            basic = _d(structure.basic)
-            full = (basic + _d(structure.housing) + _d(structure.transport)
-                    + _d(structure.phone) + _d(structure.other_allowance))
-            return full.quantize(CENT), basic.quantize(CENT), 'salary structure'
-    # No approved structure, or a remote employee, which has none by design.
+    # Asked of both employee kinds. Remote staff had no SalaryStructure until
+    # the table became dual-employee, so in practice this still falls through
+    # for them unless a human has entered a real component breakdown on the
+    # profile — in which case that breakdown is the better answer, and the
+    # basic component stops being unknown.
+    structure = get_effective_salary_structure(employee, as_of)
+    if structure is not None:
+        basic = _d(structure.basic)
+        full = (basic + _d(structure.housing) + _d(structure.transport)
+                + _d(structure.phone) + _d(structure.other_allowance))
+        return full.quantize(CENT), basic.quantize(CENT), 'salary structure'
+    # No structure on file.
     #
     # And if there is no salary either, the full wage is UNKNOWN — not zero.
     # Decimal('0') here made an employee with no salary on file report an

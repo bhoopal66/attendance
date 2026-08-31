@@ -96,14 +96,22 @@
 .section-total {
     font-size: 0.875rem; font-weight: 600; color: #1D4ED8;
 }
-.btn-xlsx {
+/* Report actions: a locked PDF to file, or the browser print dialog.
+   Same shape as the old XLSX button so the toolbars keep their rhythm. */
+.btn-pdf, .btn-print-rep {
     display: inline-flex; align-items: center; gap: 5px;
     padding: 5px 12px; font-size: 0.75rem; font-weight: 600;
-    background: #f0fdf4; color: #15803d; border: 1px solid #86efac;
     border-radius: 7px; cursor: pointer; text-decoration: none;
     white-space: nowrap;
 }
-.btn-xlsx:hover { background: #dcfce7; border-color: #4ade80; }
+.btn-pdf {
+    background: #fef2f2; color: #b91c1c; border: 1px solid #fca5a5;
+}
+.btn-pdf:hover { background: #fee2e2; border-color: #f87171; }
+.btn-print-rep {
+    background: #eff6ff; color: #1d4ed8; border: 1px solid #93c5fd;
+}
+.btn-print-rep:hover { background: #dbeafe; border-color: #60a5fa; }
 
 /* ---- Tables ---- */
 .table-wrap { overflow: auto; max-height: 68vh; }
@@ -522,7 +530,8 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
 }
 .e1-dot-admin_inhouse { background: #eb6834; }
 .e1-dot-admin_remote { background: #1baf7a; }
-.e1-dot-sales_fixed { background: #b5790a; }
+.e1-dot-sales_fixed_inhouse { background: #b5790a; }
+.e1-dot-sales_fixed_remote { background: #0e7490; }
 .e1-dot-sales_perf_remote { background: #d15d8a; }
 .e1-dot-sales_perf_inhouse { background: #008300; }
 .e1-dot-deductions { background: #4a3aa7; }
@@ -578,8 +587,10 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
 .e6-av-admin-in-house       { background: #eb6834; }
 .e6-cat-admin-remote        { background: #e3f7ef; color: #0f7350; }
 .e6-av-admin-remote         { background: #1baf7a; }
-.e6-cat-sales-fixed         { background: #fdf3d9; color: #8a5c06; }
-.e6-av-sales-fixed          { background: #b5790a; }
+.e6-cat-sales-fixed-in-house { background: #fdf3d9; color: #8a5c06; }
+.e6-av-sales-fixed-in-house  { background: #b5790a; }
+.e6-cat-sales-fixed-remote  { background: #dff1f6; color: #0b5a70; }
+.e6-av-sales-fixed-remote   { background: #0e7490; }
 .e6-cat-sales-perf-remote   { background: #fce8ef; color: #a03259; }
 .e6-av-sales-perf-remote    { background: #d15d8a; }
 .e6-cat-sales-perf-in-house { background: #e4f5e4; color: #046004; }
@@ -597,7 +608,8 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
    one channel still free on each table. */
 .cat-swatch-admin-in-house      { background: #eb6834; }
 .cat-swatch-admin-remote        { background: #1baf7a; }
-.cat-swatch-sales-fixed         { background: #b5790a; }
+.cat-swatch-sales-fixed-in-house { background: #b5790a; }
+.cat-swatch-sales-fixed-remote  { background: #0e7490; }
 .cat-swatch-sales-perf-remote   { background: #d15d8a; }
 .cat-swatch-sales-perf-in-house { background: #008300; }
 
@@ -606,7 +618,8 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
    never adds to the cell's width. */
 #finalTable tbody tr.cat-admin-in-house td:nth-child(2)      { box-shadow: inset 3px 0 0 #eb6834; }
 #finalTable tbody tr.cat-admin-remote td:nth-child(2)        { box-shadow: inset 3px 0 0 #1baf7a; }
-#finalTable tbody tr.cat-sales-fixed td:nth-child(2)         { box-shadow: inset 3px 0 0 #b5790a; }
+#finalTable tbody tr.cat-sales-fixed-in-house td:nth-child(2) { box-shadow: inset 3px 0 0 #b5790a; }
+#finalTable tbody tr.cat-sales-fixed-remote td:nth-child(2)  { box-shadow: inset 3px 0 0 #0e7490; }
 #finalTable tbody tr.cat-sales-perf-remote td:nth-child(2)   { box-shadow: inset 3px 0 0 #d15d8a; }
 #finalTable tbody tr.cat-sales-perf-in-house td:nth-child(2) { box-shadow: inset 3px 0 0 #008300; }
 #finalTable tbody td:nth-child(2) { padding-left: 12px; }
@@ -883,8 +896,10 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] .badge-fixed { background: #113b20; color: #8eebb1; }
 [data-theme="dark"] .badge-perf { background: #3b2911; color: #eba98e; }
 [data-theme="dark"] .section-total { color: #8ea7eb; }
-[data-theme="dark"] .btn-xlsx { background: #113b1e; color: #8eebb1; }
-[data-theme="dark"] .btn-xlsx:hover { background: #113b20; }
+[data-theme="dark"] .btn-pdf { background: #3b1113; color: #f0a9a9; }
+[data-theme="dark"] .btn-pdf:hover { background: #451417; }
+[data-theme="dark"] .btn-print-rep { background: #11203b; color: #a9c4f0; }
+[data-theme="dark"] .btn-print-rep:hover { background: #142545; }
 [data-theme="dark"] th { color: #b2bbc8; background: #121A2E; }
 [data-theme="dark"] tr:hover td { background: #121A2E; }
 [data-theme="dark"] tfoot td { background: #121A2E; }
@@ -991,7 +1006,8 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] .e6-cat { background: #121A2E; color: #b0baca; }
 [data-theme="dark"] .e6-cat-admin-in-house { background: #3b2011; color: #ebad8e; }
 [data-theme="dark"] .e6-cat-admin-remote { background: #163629; color: #8eebcb; }
-[data-theme="dark"] .e6-cat-sales-fixed { background: #3b3011; color: #ebcb8e; }
+[data-theme="dark"] .e6-cat-sales-fixed-in-house { background: #3b3011; color: #ebcb8e; }
+[data-theme="dark"] .e6-cat-sales-fixed-remote { background: #0d2c36; color: #8ed3eb; }
 [data-theme="dark"] .e6-cat-sales-perf-remote { background: #3b1120; color: #df9ab3; }
 [data-theme="dark"] .e6-cat-sales-perf-in-house { background: #193319; color: #8eeb8e; }
 [data-theme="dark"] .cat-legend { background: #121A2E; color: #b2bbc8; }
@@ -1103,8 +1119,10 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] .info-banner    { border-color: rgba(245, 158, 11, 0.35); }
 [data-theme="dark"] .paid-badge     { border-color: rgba(16, 185, 129, 0.35); }
 [data-theme="dark"] .unmark-btn     { border-color: rgba(239, 68, 68, 0.35); }
-[data-theme="dark"] .btn-xlsx       { border-color: rgba(16, 185, 129, 0.35); }
-[data-theme="dark"] .btn-xlsx:hover { border-color: rgba(16, 185, 129, 0.5); }
+[data-theme="dark"] .btn-pdf        { border-color: rgba(239, 68, 68, 0.35); }
+[data-theme="dark"] .btn-pdf:hover  { border-color: rgba(239, 68, 68, 0.5); }
+[data-theme="dark"] .btn-print-rep       { border-color: rgba(59, 130, 246, 0.35); }
+[data-theme="dark"] .btn-print-rep:hover { border-color: rgba(59, 130, 246, 0.5); }
 [data-theme="dark"] .bank-btn       { border-color: rgba(16, 185, 129, 0.35); }
 [data-theme="dark"] .adj-btn:hover  { border-color: rgba(99, 102, 241, 0.4); }
 [data-theme="dark"] .btn-danger     { border-color: rgba(239, 68, 68, 0.35); }
@@ -1315,9 +1333,13 @@ tr.e6-partial-row { background: #fffcf5; }
                 Admin: Remote
                 <span class="tab-count">{{ admin_remote_rows|length }}</span>
             </button>
-            <button class="tab-btn" onclick="switchTab('sales-fixed')">
-                Sales: Fixed
-                <span class="tab-count">{{ sales_fixed_rows|length }}</span>
+            <button class="tab-btn" onclick="switchTab('sales-fixed-inhouse')" title="Sales Fixed Salary In-House">
+                Sales Fixed: In-House
+                <span class="tab-count">{{ sales_fixed_inhouse_rows|length }}</span>
+            </button>
+            <button class="tab-btn" onclick="switchTab('sales-fixed-remote')" title="Sales Fixed Salary Remote">
+                Sales Fixed: Remote
+                <span class="tab-count">{{ sales_fixed_remote_rows|length }}</span>
             </button>
             <button class="tab-btn" onclick="switchTab('sales-perf-remote')" title="Sales Performance Remote">
                 Sales Perf: Remote
@@ -1361,7 +1383,8 @@ tr.e6-partial-row { background: #fffcf5; }
                     {% elif not is_frozen %}
                     <button class="btn btn-secondary btn-sm" onclick="openExchangeRateModal('NPR')">Set NPR Rate</button>
                     {% endif %}
-                    <a class="btn-xlsx" href="?format=xlsx&tab=summary&month={{ selected_month }}&year={{ selected_year }}">&#8595; XLSX</a>
+                    <a class="btn-pdf" href="?format=pdf&tab=summary&month={{ selected_month }}&year={{ selected_year }}">&#8595; PDF</a>
+                    <a class="btn-print-rep" href="?format=print&tab=summary&month={{ selected_month }}&year={{ selected_year }}" target="_blank">&#128424; Print</a>
                 </div>
             </div>
 
@@ -1561,10 +1584,16 @@ tr.e6-partial-row { background: #fffcf5; }
                                 <td class="text-right num val-inr">{% if admin_remote_totals.inr %}<span class="csym csym-inr">₹</span> {{ admin_remote_totals.inr|floatformat:2|intcomma }}{% endif %}{% if admin_remote_totals.npr %} <span class="csym csym-npr">Rs.</span> {{ admin_remote_totals.npr|floatformat:2|intcomma }}{% endif %}{% if not admin_remote_totals.inr and not admin_remote_totals.npr %}—{% endif %}</td>
                             </tr>
                             <tr>
-                                <td><span class="section-badge badge-fixed">Fixed</span> Sales: Fixed Salary</td>
-                                <td class="text-right muted">{{ sales_fixed_rows|length }}</td>
-                                <td class="text-right num val-blue"><span class="csym csym-aed">AED</span> {{ sales_fixed_totals.aed|floatformat:2|intcomma }}</td>
-                                <td class="text-right num val-inr">{% if sales_fixed_totals.inr %}<span class="csym csym-inr">₹</span> {{ sales_fixed_totals.inr|floatformat:2|intcomma }}{% endif %}{% if sales_fixed_totals.npr %} <span class="csym csym-npr">Rs.</span> {{ sales_fixed_totals.npr|floatformat:2|intcomma }}{% endif %}{% if not sales_fixed_totals.inr and not sales_fixed_totals.npr %}—{% endif %}</td>
+                                <td><span class="section-badge badge-fixed">Fixed</span> Sales Fixed: In-House</td>
+                                <td class="text-right muted">{{ sales_fixed_inhouse_rows|length }}</td>
+                                <td class="text-right num val-blue"><span class="csym csym-aed">AED</span> {{ sales_fixed_inhouse_totals.aed|floatformat:2|intcomma }}</td>
+                                <td class="text-right num val-inr">{% if sales_fixed_inhouse_totals.inr %}<span class="csym csym-inr">₹</span> {{ sales_fixed_inhouse_totals.inr|floatformat:2|intcomma }}{% endif %}{% if sales_fixed_inhouse_totals.npr %} <span class="csym csym-npr">Rs.</span> {{ sales_fixed_inhouse_totals.npr|floatformat:2|intcomma }}{% endif %}{% if not sales_fixed_inhouse_totals.inr and not sales_fixed_inhouse_totals.npr %}—{% endif %}</td>
+                            </tr>
+                            <tr>
+                                <td><span class="section-badge badge-fixed">Fixed</span> Sales Fixed: Remote</td>
+                                <td class="text-right muted">{{ sales_fixed_remote_rows|length }}</td>
+                                <td class="text-right num val-blue"><span class="csym csym-aed">AED</span> {{ sales_fixed_remote_totals.aed|floatformat:2|intcomma }}</td>
+                                <td class="text-right num val-inr">{% if sales_fixed_remote_totals.inr %}<span class="csym csym-inr">₹</span> {{ sales_fixed_remote_totals.inr|floatformat:2|intcomma }}{% endif %}{% if sales_fixed_remote_totals.npr %} <span class="csym csym-npr">Rs.</span> {{ sales_fixed_remote_totals.npr|floatformat:2|intcomma }}{% endif %}{% if not sales_fixed_remote_totals.inr and not sales_fixed_remote_totals.npr %}—{% endif %}</td>
                             </tr>
                             <tr>
                                 <td><span class="section-badge badge-perf">Perf</span> Sales: Performance</td>
@@ -1953,7 +1982,8 @@ tr.e6-partial-row { background: #fffcf5; }
                     {% if admin_inhouse_totals.inr %}<span class="s-inr">₹ {{ admin_inhouse_totals.inr|floatformat:2|intcomma }}</span>{% endif %}
                     {% if admin_inhouse_totals.npr %}<span class="s-npr">Rs. {{ admin_inhouse_totals.npr|floatformat:2|intcomma }}</span>{% endif %}
                 </div>
-                <a class="btn-xlsx" href="?format=xlsx&tab=admin-inhouse&month={{ selected_month }}&year={{ selected_year }}">&#8595; XLSX</a>
+                <a class="btn-pdf" href="?format=pdf&tab=admin-inhouse&month={{ selected_month }}&year={{ selected_year }}">&#8595; PDF</a>
+                <a class="btn-print-rep" href="?format=print&tab=admin-inhouse&month={{ selected_month }}&year={{ selected_year }}" target="_blank">&#128424; Print</a>
             </div>
         </div>
         {% include "payroll/includes/category_legend.html" with active="admin-in-house" %}
@@ -2067,7 +2097,8 @@ tr.e6-partial-row { background: #fffcf5; }
                     {% if admin_remote_totals.inr %}<span class="s-inr">₹ {{ admin_remote_totals.inr|floatformat:2|intcomma }}</span>{% endif %}
                     {% if admin_remote_totals.npr %}<span class="s-npr">Rs. {{ admin_remote_totals.npr|floatformat:2|intcomma }}</span>{% endif %}
                 </div>
-                <a class="btn-xlsx" href="?format=xlsx&tab=admin-remote&month={{ selected_month }}&year={{ selected_year }}">&#8595; XLSX</a>
+                <a class="btn-pdf" href="?format=pdf&tab=admin-remote&month={{ selected_month }}&year={{ selected_year }}">&#8595; PDF</a>
+                <a class="btn-print-rep" href="?format=print&tab=admin-remote&month={{ selected_month }}&year={{ selected_year }}" target="_blank">&#128424; Print</a>
             </div>
         </div>
         {% include "payroll/includes/category_legend.html" with active="admin-remote" %}
@@ -2161,128 +2192,15 @@ tr.e6-partial-row { background: #fffcf5; }
     </div>
     </div><!-- end tab-admin-remote -->
 
-    <!-- ======================= TAB: Sales Fixed Salary ======================= -->
-    <div class="tab-panel" id="tab-sales-fixed">
-    <div class="section-card">
-        <div class="section-header">
-            <div class="section-title">
-                <span class="section-badge badge-fixed">Fixed</span>
-                Sales — Fixed Salary
-            </div>
-            <div style="display:flex;gap:12px;align-items:center;">
-                <div class="emp-search-wrap emp-search-inline">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                    <input type="text" placeholder="Search by name…" oninput="filterTableByName('salesFixedTable', this.value)">
-                </div>
-                <span class="muted">{{ sales_fixed_rows|length }} employee{{ sales_fixed_rows|length|pluralize }}</span>
-                <div class="curr-split">
-                    <span class="s-aed">AED <span class="csym csym-aed">AED</span> {{ sales_fixed_totals.aed|floatformat:2|intcomma }}</span>
-                    {% if sales_fixed_totals.inr %}<span class="s-inr">₹ {{ sales_fixed_totals.inr|floatformat:2|intcomma }}</span>{% endif %}
-                    {% if sales_fixed_totals.npr %}<span class="s-npr">Rs. {{ sales_fixed_totals.npr|floatformat:2|intcomma }}</span>{% endif %}
-                </div>
-                <a class="btn-xlsx" href="?format=xlsx&tab=sales-fixed&month={{ selected_month }}&year={{ selected_year }}">&#8595; XLSX</a>
-            </div>
-        </div>
-        {% include "payroll/includes/category_legend.html" with active="sales-fixed" %}
-            <div class="table-wrap">
-            <table id="salesFixedTable">
-                <thead>
-                    <tr>
-                        <th>Name</th>
-                        <th>Type</th>
-                        <th class="text-right gp-col">Basic</th>
-                        <th class="text-right gp-col">Housing</th>
-                        <th class="text-right gp-col">Transport</th>
-                        <th class="text-right gp-col">Other</th>
-                        <th class="text-right gp-col" title="Basic + Housing + Transport + Other — the gross salary">Gross Total</th>
-                        <th class="text-right">Present Days</th>
-                        <th class="text-right">Absent Days</th>
-                        <th class="text-right">Deduction</th>
-                        <th class="text-right">Commission</th>
-                        <th class="text-right">Incentives</th>
-                        <th class="text-right">Reductions</th>
-                        <th class="text-right th-aed">Net (AED)</th>
-                        <th class="text-right th-inr" title="₹ = INR (blue) · Rs. = NPR (amber)">Net (INR/NPR)</th>
-                        <th class="text-center">Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for row in sales_fixed_rows %}
-                    <tr class="row-{{ row.currency|lower }}{% if row.is_paid %} paid-row{% endif %}"
-                        data-emp-id="{{ row.employee.id }}" data-emp-type="{{ row.employee_type }}"
-                        data-visa="{{ row.employee.visa_provider|default:'own' }}">
-                        <td>
-                            <span class="cat-dot cat-swatch-sales-fixed" title="Sales Fixed"></span><div>{{ row.employee.name }}</div>
-                            <span class="curr-{{ row.currency|lower }}">{{ row.currency }}</span>
-                        </td>
-                        <td>
-                            {% if row.employee_type == 'remote' %}
-                            <span class="type-remote">Remote</span>
-                            {% else %}
-                            <span class="type-inhouse">In-House</span>
-                            {% endif %}
-                        </td>
-                        {% if row.has_salary_structure %}
-                        <td class="text-right num gp-col">{{ row.basic_salary|floatformat:2|intcomma }}</td>
-                        <td class="text-right num gp-col">{{ row.housing_allowance|floatformat:2|intcomma }}</td>
-                        <td class="text-right num gp-col">{{ row.transport_allowance|floatformat:2|intcomma }}</td>
-                        <td class="text-right num gp-col">{{ row.other_allowance_amt|floatformat:2|intcomma }}</td>
-                        <td class="text-right num gp-col" style="font-weight:600;">{{ row.salary|floatformat:2|intcomma }}{% if row.is_estimated %}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;" title="Remote employees have no formal salary structure on file — this is an estimated 40% Basic / 60% Other split, not itemized payroll data.">estimated</div>{% endif %}</td>
-                        {% else %}
-                        <td class="text-right muted gp-col">—</td>
-                        <td class="text-right muted gp-col">—</td>
-                        <td class="text-right muted gp-col">—</td>
-                        <td class="text-right muted gp-col">—</td>
-                        <td class="text-right muted gp-col"><div class="muted" style="font-size:0.62rem;white-space:nowrap;" title="No approved salary structure on file for this employee — breakdown not available">&#9888; no structure</div></td>
-                        {% endif %}
-                        <td class="text-right num">
-                            {% if row.is_fixed_salary %}
-                                {% with present=row.absent_days %}—{% endwith %}
-                            {% elif row.present_days %}{{ row.present_days }}{% if row.half_days %} + {{ row.half_days }}½{% endif %}
-                            {% else %}—{% endif %}
-                        </td>
-                        <td class="text-right num {% if row.absent_days > 0 %}val-negative{% endif %}">{{ row.absent_days|floatformat:1|intcomma }}</td>
-                        <td class="text-right num {% if row.deduction > 0 %}val-negative{% endif %}">{{ row.deduction|floatformat:2|intcomma }}</td>
-                        <td class="text-right num {% if row.commission > 0 %}val-positive{% endif %}">
-                            <button class="bank-btn" onclick="openBankModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')">{{ row.commission|floatformat:2|intcomma }}</button>
-                        </td>
-                        <td class="text-right num val-positive">{{ row.incentives|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-negative">{{ row.reductions|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-blue">{% if row.currency == 'AED' %}<span class="csym csym-aed">AED</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
-                        <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
-                        <td class="text-center">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" style="margin-bottom:2px;display:block;cursor:pointer;" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><div class="muted" style="font-size:0.65rem;margin-bottom:4px;">{{ row.paid_at|date:"d M Y" }}</div>{% else %}<span class="e6-badge-unpaid" style="display:block;margin-bottom:4px;" title="Not yet paid">UNPAID</span>{% endif %}
-                            <button class="adj-btn" onclick="openAdjModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')">+ Adjust</button>
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr class="empty-row"><td colspan="16">No fixed-salary sales employees found</td></tr>
-                    {% endfor %}
-                </tbody>
-                {% if sales_fixed_rows %}
-                <tfoot>
-                    <tr>
-                        <td><strong>Total</strong></td><td></td><td></td>
-                        <td class="text-right num gp-col">{{ sales_fixed_rows|dictsumby:"basic_salary"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num gp-col">{{ sales_fixed_rows|dictsumby:"housing_allowance"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num gp-col">{{ sales_fixed_rows|dictsumby:"transport_allowance"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num gp-col">{{ sales_fixed_rows|dictsumby:"other_allowance_amt"|floatformat:2|intcomma }}</td>
-                        <td></td>
-                        <td class="text-right num val-negative">{{ sales_fixed_rows|dictsumby:"absent_days"|floatformat:1|intcomma }}</td>
-                        <td class="text-right num val-negative">{{ sales_fixed_rows|dictsumby:"deduction"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num">{{ sales_fixed_rows|dictsumby:"commission"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-positive">{{ sales_fixed_rows|dictsumby:"incentives"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-negative">{{ sales_fixed_rows|dictsumby:"reductions"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-blue"><span class="csym csym-aed">AED</span> {{ sales_fixed_totals.aed|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-inr">{% if sales_fixed_totals.inr %}<span class="csym csym-inr">₹</span> {{ sales_fixed_totals.inr|floatformat:2|intcomma }}{% endif %}{% if sales_fixed_totals.npr %} <span class="csym csym-npr">Rs.</span> {{ sales_fixed_totals.npr|floatformat:2|intcomma }}{% endif %}{% if not sales_fixed_totals.inr and not sales_fixed_totals.npr %}—{% endif %}</td>
-                        <td></td>
-                    </tr>
-                </tfoot>
-                {% endif %}
-            </table>
-        </div>
-    </div>
-    </div><!-- end tab-sales-fixed -->
+    <!-- ======================= TAB: Sales Fixed — In-House ======================= -->
+    <div class="tab-panel" id="tab-sales-fixed-inhouse">
+{% include "payroll/includes/_sales_fixed_table.html" with rows=sales_fixed_inhouse_rows totals=sales_fixed_inhouse_totals table_id="salesFixedInhouseTable" tab_slug="sales-fixed-inhouse" heading="Sales — Fixed Salary (In-House)" cat_slug="sales-fixed-in-house" %}
+    </div><!-- end tab-sales-fixed-inhouse -->
+
+    <!-- ======================= TAB: Sales Fixed — Remote ======================= -->
+    <div class="tab-panel" id="tab-sales-fixed-remote">
+{% include "payroll/includes/_sales_fixed_table.html" with rows=sales_fixed_remote_rows totals=sales_fixed_remote_totals table_id="salesFixedRemoteTable" tab_slug="sales-fixed-remote" heading="Sales — Fixed Salary (Remote)" cat_slug="sales-fixed-remote" %}
+    </div><!-- end tab-sales-fixed-remote -->
 
     <!-- ======================= TAB: Sales Performance Remote ======================= -->
     <div class="tab-panel" id="tab-sales-perf-remote">
@@ -2403,7 +2321,8 @@ tr.e6-partial-row { background: #fffcf5; }
                     {% if sales_perf_inhouse_totals.inr %}<span class="s-inr">₹ {{ sales_perf_inhouse_totals.inr|floatformat:2|intcomma }}</span>{% endif %}
                     {% if sales_perf_inhouse_totals.npr %}<span class="s-npr">Rs. {{ sales_perf_inhouse_totals.npr|floatformat:2|intcomma }}</span>{% endif %}
                 </div>
-                <a class="btn-xlsx" href="?format=xlsx&tab=sales-perf-inhouse&month={{ selected_month }}&year={{ selected_year }}">&#8595; XLSX</a>
+                <a class="btn-pdf" href="?format=pdf&tab=sales-perf-inhouse&month={{ selected_month }}&year={{ selected_year }}">&#8595; PDF</a>
+                <a class="btn-print-rep" href="?format=print&tab=sales-perf-inhouse&month={{ selected_month }}&year={{ selected_year }}" target="_blank">&#128424; Print</a>
             </div>
         </div>
         {% include "payroll/includes/category_legend.html" with active="sales-perf-in-house" %}
@@ -2511,7 +2430,8 @@ tr.e6-partial-row { background: #fffcf5; }
             <tbody>
             {% for p in settlement_payments %}
             <tr>
-                <td><a href="{% url 'settlement_voucher' p.pk %}">{{ p.voucher_number }}</a></td>
+                <td><a href="{% url 'settlement_voucher' p.pk %}">{{ p.voucher_number }}</a>
+                    <a href="{% url 'settlement_voucher' p.pk %}?format=print" target="_blank" title="Print voucher">&#128424;</a></td>
                 <td><a href="{% url 'settlement_detail' p.settlement.pk %}">{{ p.settlement.person }}</a></td>
                 <td>{{ p.settlement.resignation_date|date:"d M Y" }}</td>
                 <td>{{ p.payment_date|date:"d M Y" }}</td>
@@ -2530,7 +2450,8 @@ tr.e6-partial-row { background: #fffcf5; }
             <div class="section-title">Deductions &amp; Additions</div>
             <div style="display:flex;gap:8px;align-items:center;">
                 <button class="btn btn-primary btn-sm" onclick="openAddDedModal()">+ Add Entry</button>
-                <a class="btn-xlsx" href="?format=xlsx&tab=deductions&month={{ selected_month }}&year={{ selected_year }}">&#8595; XLSX</a>
+                <a class="btn-pdf" href="?format=pdf&tab=deductions&month={{ selected_month }}&year={{ selected_year }}">&#8595; PDF</a>
+                <a class="btn-print-rep" href="?format=print&tab=deductions&month={{ selected_month }}&year={{ selected_year }}" target="_blank">&#128424; Print</a>
             </div>
         </div>
         {% if deduction_groups %}
@@ -2667,7 +2588,8 @@ tr.e6-partial-row { background: #fffcf5; }
     <div class="section-card">
         <div class="section-header">
             <div class="section-title">Deduction Carryover Schedule</div>
-            <a class="btn-xlsx" href="?format=xlsx&tab=carryovers&month={{ selected_month }}&year={{ selected_year }}">&#8595; XLSX</a>
+            <a class="btn-pdf" href="?format=pdf&tab=carryovers&month={{ selected_month }}&year={{ selected_year }}">&#8595; PDF</a>
+            <a class="btn-print-rep" href="?format=print&tab=carryovers&month={{ selected_month }}&year={{ selected_year }}" target="_blank">&#128424; Print</a>
         </div>
 
         <!-- What is a carryover? -->
@@ -3371,7 +3293,7 @@ function getCsrf() {
 
 /* ---- Visa Provider Filter ---- */
 var _activeVisaFilter = 'all';
-var _SEARCHABLE_TABLE_IDS = ['adminInhouseTable', 'adminRemoteTable', 'salesFixedTable', 'salesPerfRemoteTable', 'salesPerfInhouseTable'];
+var _SEARCHABLE_TABLE_IDS = ['adminInhouseTable', 'adminRemoteTable', 'salesFixedInhouseTable', 'salesFixedRemoteTable', 'salesPerfRemoteTable', 'salesPerfInhouseTable'];
 function filterByVisa(val) {
     _activeVisaFilter = val;
     const sel = document.getElementById('visaFilterSelect');
@@ -3490,7 +3412,11 @@ function switchTab(tabId) {
 
 // Restore active tab from URL hash on load
 (function () {
-    const hash = location.hash.replace('#', '');
+    let hash = location.hash.replace('#', '');
+    // 'sales-fixed' was one tab before it was split into in-house/remote. An
+    // old bookmark would otherwise find no panel and land on Summary with no
+    // hint why; send it to the in-house half instead.
+    if (hash === 'sales-fixed') hash = 'sales-fixed-inhouse';
     const panel = hash && document.getElementById('tab-' + hash);
     if (panel) {
         document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));

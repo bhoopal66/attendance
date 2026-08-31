@@ -1,0 +1,139 @@
+{% load attendance_extras humanize %}
+{% comment %}
+Sales — Fixed Salary table, rendered once per employee kind.
+
+Extracted so the In-House and Remote tabs cannot drift: they are the same
+130-line table with a different row list, and two copies would eventually
+disagree about a column. Every other multi-kind section on this dashboard
+(Admin, Sales Performance) still duplicates its markup — this is the first
+one to stop.
+
+Required parameters (all must be passed; there are no defaults, so a missing
+one renders an empty table rather than silently reusing the other tab's):
+    rows      — the payroll row list for this kind
+    totals    — _section_totals(rows): .aed / .inr / .npr
+    table_id  — DOM id, used by the name filter
+    tab_slug  — the ?tab= value for the PDF / print links
+    heading   — section title text
+    cat_slug  — category colour slug (matches .cat-swatch-* in dashboard.html)
+{% endcomment %}
+    <div class="section-card">
+        <div class="section-header">
+            <div class="section-title">
+                <span class="section-badge badge-fixed">Fixed</span>
+                {{ heading }}
+            </div>
+            <div style="display:flex;gap:12px;align-items:center;">
+                <div class="emp-search-wrap emp-search-inline">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                    <input type="text" placeholder="Search by name…" oninput="filterTableByName('{{ table_id }}', this.value)">
+                </div>
+                <span class="muted">{{ rows|length }} employee{{ rows|length|pluralize }}</span>
+                <div class="curr-split">
+                    <span class="s-aed">AED <span class="csym csym-aed">AED</span> {{ totals.aed|floatformat:2|intcomma }}</span>
+                    {% if totals.inr %}<span class="s-inr">₹ {{ totals.inr|floatformat:2|intcomma }}</span>{% endif %}
+                    {% if totals.npr %}<span class="s-npr">Rs. {{ totals.npr|floatformat:2|intcomma }}</span>{% endif %}
+                </div>
+                <a class="btn-pdf" href="?format=pdf&tab={{ tab_slug }}&month={{ selected_month }}&year={{ selected_year }}">&#8595; PDF</a>
+                <a class="btn-print-rep" href="?format=print&tab={{ tab_slug }}&month={{ selected_month }}&year={{ selected_year }}" target="_blank">&#128424; Print</a>
+            </div>
+        </div>
+        {% include "payroll/includes/category_legend.html" with active=cat_slug %}
+            <div class="table-wrap">
+            <table id="{{ table_id }}">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Type</th>
+                        <th class="text-right gp-col">Basic</th>
+                        <th class="text-right gp-col">Housing</th>
+                        <th class="text-right gp-col">Transport</th>
+                        <th class="text-right gp-col">Other</th>
+                        <th class="text-right gp-col" title="Basic + Housing + Transport + Other — the gross salary">Gross Total</th>
+                        <th class="text-right">Present Days</th>
+                        <th class="text-right">Absent Days</th>
+                        <th class="text-right">Deduction</th>
+                        <th class="text-right">Commission</th>
+                        <th class="text-right">Incentives</th>
+                        <th class="text-right">Reductions</th>
+                        <th class="text-right th-aed">Net (AED)</th>
+                        <th class="text-right th-inr" title="₹ = INR (blue) · Rs. = NPR (amber)">Net (INR/NPR)</th>
+                        <th class="text-center">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr class="row-{{ row.currency|lower }}{% if row.is_paid %} paid-row{% endif %}"
+                        data-emp-id="{{ row.employee.id }}" data-emp-type="{{ row.employee_type }}"
+                        data-visa="{{ row.employee.visa_provider|default:'own' }}">
+                        <td>
+                            <span class="cat-dot cat-swatch-{{ cat_slug }}" title="{{ heading }}"></span><div>{{ row.employee.name }}</div>
+                            <span class="curr-{{ row.currency|lower }}">{{ row.currency }}</span>
+                        </td>
+                        <td>
+                            {% if row.employee_type == 'remote' %}
+                            <span class="type-remote">Remote</span>
+                            {% else %}
+                            <span class="type-inhouse">In-House</span>
+                            {% endif %}
+                        </td>
+                        {% if row.has_salary_structure %}
+                        <td class="text-right num gp-col">{{ row.basic_salary|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col">{{ row.housing_allowance|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col">{{ row.transport_allowance|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col">{{ row.other_allowance_amt|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col" style="font-weight:600;">{{ row.salary|floatformat:2|intcomma }}{% if row.is_estimated %}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;" title="Remote employees have no formal salary structure on file — this is an estimated 40% Basic / 60% Other split, not itemized payroll data.">estimated</div>{% endif %}</td>
+                        {% else %}
+                        <td class="text-right muted gp-col">—</td>
+                        <td class="text-right muted gp-col">—</td>
+                        <td class="text-right muted gp-col">—</td>
+                        <td class="text-right muted gp-col">—</td>
+                        <td class="text-right muted gp-col"><div class="muted" style="font-size:0.62rem;white-space:nowrap;" title="No approved salary structure on file for this employee — breakdown not available">&#9888; no structure</div></td>
+                        {% endif %}
+                        <td class="text-right num">
+                            {% if row.is_fixed_salary %}
+                                {% with present=row.absent_days %}—{% endwith %}
+                            {% elif row.present_days %}{{ row.present_days }}{% if row.half_days %} + {{ row.half_days }}½{% endif %}
+                            {% else %}—{% endif %}
+                        </td>
+                        <td class="text-right num {% if row.absent_days > 0 %}val-negative{% endif %}">{{ row.absent_days|floatformat:1|intcomma }}</td>
+                        <td class="text-right num {% if row.deduction > 0 %}val-negative{% endif %}">{{ row.deduction|floatformat:2|intcomma }}</td>
+                        <td class="text-right num {% if row.commission > 0 %}val-positive{% endif %}">
+                            <button class="bank-btn" onclick="openBankModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')">{{ row.commission|floatformat:2|intcomma }}</button>
+                        </td>
+                        <td class="text-right num val-positive">{{ row.incentives|floatformat:2|intcomma }}</td>
+                        <td class="text-right num val-negative">{{ row.reductions|floatformat:2|intcomma }}</td>
+                        <td class="text-right num val-blue">{% if row.currency == 'AED' %}<span class="csym csym-aed">AED</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                        <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                        <td class="text-center">
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" style="margin-bottom:2px;display:block;cursor:pointer;" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><div class="muted" style="font-size:0.65rem;margin-bottom:4px;">{{ row.paid_at|date:"d M Y" }}</div>{% else %}<span class="e6-badge-unpaid" style="display:block;margin-bottom:4px;" title="Not yet paid">UNPAID</span>{% endif %}
+                            <button class="adj-btn" onclick="openAdjModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')">+ Adjust</button>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr class="empty-row"><td colspan="16">No fixed-salary sales employees found</td></tr>
+                    {% endfor %}
+                </tbody>
+                {% if rows %}
+                <tfoot>
+                    <tr>
+                        <td><strong>Total</strong></td><td></td><td></td>
+                        <td class="text-right num gp-col">{{ rows|dictsumby:"basic_salary"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col">{{ rows|dictsumby:"housing_allowance"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col">{{ rows|dictsumby:"transport_allowance"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col">{{ rows|dictsumby:"other_allowance_amt"|floatformat:2|intcomma }}</td>
+                        <td></td>
+                        <td class="text-right num val-negative">{{ rows|dictsumby:"absent_days"|floatformat:1|intcomma }}</td>
+                        <td class="text-right num val-negative">{{ rows|dictsumby:"deduction"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num">{{ rows|dictsumby:"commission"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num val-positive">{{ rows|dictsumby:"incentives"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num val-negative">{{ rows|dictsumby:"reductions"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num val-blue"><span class="csym csym-aed">AED</span> {{ totals.aed|floatformat:2|intcomma }}</td>
+                        <td class="text-right num val-inr">{% if totals.inr %}<span class="csym csym-inr">₹</span> {{ totals.inr|floatformat:2|intcomma }}{% endif %}{% if totals.npr %} <span class="csym csym-npr">Rs.</span> {{ totals.npr|floatformat:2|intcomma }}{% endif %}{% if not totals.inr and not totals.npr %}—{% endif %}</td>
+                        <td></td>
+                    </tr>
+                </tfoot>
+                {% endif %}
+            </table>
+        </div>
+    </div>

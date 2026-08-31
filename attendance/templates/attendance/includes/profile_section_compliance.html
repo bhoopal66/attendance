@@ -290,7 +290,10 @@ function saveCompliance(ev, confirmReview) {
 function revealCompliance(group, key, targetId, btn) {
     var body = new URLSearchParams({group: group, key: key});
     btn.disabled = true; btn.textContent = '…';
-    fetch(window.location.pathname + 'compliance/reveal/', {
+    /* Server-resolved: the in-house and remote profiles live at different
+       URL shapes, and deriving one from window.location silently breaks
+       the moment either path changes. */
+    fetch("{{ reveal_url }}", {
         method: 'POST',
         headers: {'Content-Type': 'application/x-www-form-urlencoded',
                   'X-CSRFToken': (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || ''},

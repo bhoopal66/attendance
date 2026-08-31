@@ -5,11 +5,10 @@ Wire into payroll/urls.py AND base.html in the same deploy.
 """
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from io import BytesIO
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, user_passes_test
-from django.http import HttpResponse, JsonResponse, Http404
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
@@ -271,74 +270,106 @@ def settlement_reopen(request, pk):
     return redirect("settlement_detail", pk=pk)
 
 
-# ---------------------------------------------------------------- voucher (xlsx)
+# ---------------------------------------------------------------- voucher (PDF / print)
 
 @login_required
 @_gate
 def settlement_voucher(request, payment_id):
+    """Final-settlement payment voucher as a locked PDF, or a print view.
+
+    ``?format=print`` renders it in the browser with a print button (the same
+    treatment as the payslip); anything else downloads the permission-locked
+    PDF. Both come from one ReportSpec, so the signed paper copy and the filed
+    PDF are the same document.
+    """
+    from django.utils import timezone
+    from .services_report_pdf import (
+        Block, Col, ReportSpec, Row, build_pdf, num, text,
+    )
+
     pay = get_object_or_404(SettlementPayment.objects.select_related("settlement"), pk=payment_id)
     fs = pay.settlement
-    try:
-        from openpyxl import Workbook
-        from openpyxl.styles import Font, Alignment, PatternFill
-    except ImportError:
-        raise Http404("openpyxl not installed")
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Settlement Voucher"
-    orange = PatternFill("solid", fgColor="F97316")
-    bold = Font(bold=True)
-    ws["A1"] = "FINAL SETTLEMENT PAYMENT VOUCHER"; ws["A1"].font = Font(bold=True, size=14)
-    ws["A2"] = pay.voucher_number; ws["A2"].font = bold
-    ws["A1"].fill = orange; ws["B1"].fill = orange; ws["C1"].fill = orange; ws["D1"].fill = orange
-    r = 4
     person = fs.person
-    for k, v in [
-        ("Employee", str(person)), ("TCR ID", getattr(person, "tcr_id", "")),
+
+    paid_to_date = sum((p.amount for p in fs.payments.filter(id__lte=pay.id)), Decimal("0"))
+    outstanding = max(Decimal("0"), fs.net_amount - paid_to_date)
+
+    detail_rows = [
+        ("Employee", str(person)),
+        ("TCR ID", getattr(person, "tcr_id", "") or "—"),
         ("Employee type", "Remote" if fs.is_remote else "In-house"),
-        ("Visa sponsor", fs.visa_sponsor or "—"), ("Labour jurisdiction", fs.labour_jurisdiction or "—"),
+        ("Visa sponsor", fs.visa_sponsor or "—"),
+        ("Labour jurisdiction", fs.labour_jurisdiction or "—"),
         ("Exit type", fs.get_exit_type_display()),
         ("Resignation date (settlement date)", fs.resignation_date.isoformat()),
-        ("Approved by / at", f"{fs.approved_by} / {fs.approved_at:%Y-%m-%d %H:%M}" if fs.approved_at else "—"),
+        ("Approved by / at",
+         f"{fs.approved_by} / {fs.approved_at:%Y-%m-%d %H:%M}" if fs.approved_at else "—"),
         ("Payment date", pay.payment_date.isoformat()),
         ("Accounted in payroll month", f"{pay.accounting_year}-{pay.accounting_month:02d}"),
-        ("Days after exit", pay.days_after_exit), ("Method", pay.get_method_display()),
-        ("Reference", pay.reference or "—"), ("Paid by / at", f"{pay.paid_by} / {pay.paid_at:%Y-%m-%d %H:%M}"),
-    ]:
-        ws.cell(row=r, column=1, value=k).font = bold
-        ws.cell(row=r, column=2, value=v)
-        r += 1
-    r += 1
-    ws.cell(row=r, column=1, value="Settlement lines").font = bold; r += 1
-    for h, c in zip(["Line", "Kind", "Amount", "Note"], range(1, 5)):
-        ws.cell(row=r, column=c, value=h).font = bold
-    r += 1
-    for l in fs.lines.all():
-        ws.cell(row=r, column=1, value=l.label)
-        ws.cell(row=r, column=2, value=l.get_kind_display() if l.kind == "manual" else l.status)
-        ws.cell(row=r, column=3, value=float(l.amount)).number_format = "#,##0.00"
-        ws.cell(row=r, column=4, value=l.reason)
-        r += 1
-    r += 1
-    for k, v in [("Total earnings", fs.total_earnings), ("Total deductions", fs.total_deductions),
-                 ("NET SETTLEMENT", fs.net_amount), ("This payment", pay.amount),
-                 ("Paid to date (incl. this)", sum((p.amount for p in fs.payments.filter(id__lte=pay.id)), Decimal("0"))),
-                 ("Outstanding after this payment", max(Decimal("0"), fs.net_amount - sum((p.amount for p in fs.payments.filter(id__lte=pay.id)), Decimal("0"))))]:
-        ws.cell(row=r, column=1, value=k).font = bold
-        ws.cell(row=r, column=3, value=float(v)).number_format = "#,##0.00"
-        r += 1
-    r += 2
-    ws.cell(row=r, column=1, value="Currency: " + fs.currency)
-    r += 2
-    for c, t in [(1, "Prepared by"), (3, "Approved by"), (5, "Received by")]:
-        ws.cell(row=r, column=c, value=t).font = bold
-        ws.cell(row=r + 1, column=c, value="_______________________")
-    ws.column_dimensions["A"].width = 36; ws.column_dimensions["B"].width = 30
-    ws.column_dimensions["C"].width = 16; ws.column_dimensions["D"].width = 50
-    buf = BytesIO(); wb.save(buf)
-    resp = HttpResponse(buf.getvalue(),
-                        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    resp["Content-Disposition"] = f'attachment; filename="{pay.voucher_number}.xlsx"'
+        ("Days after exit", str(pay.days_after_exit)),
+        ("Method", pay.get_method_display()),
+        ("Reference", pay.reference or "—"),
+        ("Paid by / at", f"{pay.paid_by} / {pay.paid_at:%Y-%m-%d %H:%M}"),
+        ("Currency", fs.currency),
+    ]
+
+    blocks = [
+        Block(
+            heading="Settlement details",
+            accent="purple",
+            columns=[Col("Field", weight=1.6), Col("Value", weight=2.6)],
+            rows=[Row([text(k), text(v)]) for k, v in detail_rows],
+        ),
+        Block(
+            heading="Settlement lines",
+            accent="blue",
+            columns=[
+                Col("Line", weight=2.2), Col("Kind", weight=1.3),
+                Col("Amount", "num", 1.2), Col("Note", weight=2.4),
+            ],
+            rows=[
+                Row([
+                    text(l.label),
+                    text(l.get_kind_display() if l.kind == "manual" else l.status),
+                    num(l.amount),
+                    text(l.reason),
+                ])
+                for l in fs.lines.all()
+            ],
+        ),
+        Block(
+            heading="Totals",
+            accent="green",
+            columns=[Col("Item", weight=2.6), Col(f"Amount ({fs.currency})", "num", 1.4)],
+            rows=[
+                Row([text("Total earnings"), num(fs.total_earnings)]),
+                Row([text("Total deductions"), num(fs.total_deductions, neg=True)]),
+                Row([text("NET SETTLEMENT"), num(fs.net_amount)]),
+                Row([text("This payment"), num(pay.amount)]),
+                Row([text("Paid to date (incl. this)"), num(paid_to_date)]),
+                Row([text("Outstanding after this payment"), num(outstanding, neg=True)]),
+            ],
+        ),
+    ]
+
+    spec = ReportSpec(
+        title="Final Settlement Payment Voucher",
+        subtitle=f"{pay.voucher_number}  ·  {person}  ·  Currency {fs.currency}",
+        blocks=blocks,
+        generated_by=request.user.get_full_name() or request.user.get_username(),
+        generated_at=timezone.localtime().strftime("%d %b %Y, %H:%M"),
+        signatures=["Prepared by", "Approved by", "Received by"],
+        portrait=True,
+    )
+
+    if request.GET.get("format") == "print":
+        return render(request, "payroll/report_print.html", {
+            "spec": spec,
+            "pdf_url": "?",
+        })
+
+    resp = HttpResponse(build_pdf(spec), content_type="application/pdf")
+    resp["Content-Disposition"] = f'attachment; filename="{pay.voucher_number}.pdf"'
     return resp
 
 

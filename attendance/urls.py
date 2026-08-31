@@ -48,6 +48,12 @@ urlpatterns = [
     path('employees/<str:emp_type>/<int:employee_id>/salary-cycle/<int:history_id>/delete/',
          views.employee_salary_cycle_history_delete, name='employee_salary_cycle_history_delete'),
     # Employee Profile — 360° view (Phase 3)
+    # The remote routes are declared FIRST: 'remote' would otherwise be
+    # captured by <str:person_id> and looked up as an in-house person_id.
+    path('employees/remote/<str:extension_id>/profile/',
+         views.remote_employee_profile, name='remote_employee_profile'),
+    path('employees/remote/<str:extension_id>/profile/compliance/reveal/',
+         views.remote_compliance_reveal, name='remote_compliance_reveal'),
     path('employees/<str:person_id>/profile/', views.employee_profile, name='employee_profile'),
     # Reveal one masked compliance value. POST only, role-checked server-side,
     # and every call writes an AuditLog 'view' row.
