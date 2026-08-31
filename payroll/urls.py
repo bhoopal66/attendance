@@ -13,6 +13,7 @@ from . import views_rules
 from . import views_paid_holidays
 from . import views_headcount
 from . import views_salary_cycle
+from . import views_pms, views_pms_portal
 
 urlpatterns = [
     path('', views.payroll_dashboard, name='payroll_dashboard'),
@@ -126,5 +127,36 @@ urlpatterns = [
 
     # Phase D — Range / Annual Report
     path('range-report/', views_range_report.range_report, name='payroll_range_report'),
+    # PMS — Remote Sales Performance (Phases B + C). Views live in
+    # views_pms.py / views_pms_portal.py, never in the views.py monolith
+    # (standing rule). Names and paths match the sandbox URLConf the test
+    # suites ran against — change one, change both.
+    path('pms/', views_pms.pms_cycles, name='pms_cycles'),
+    path('pms/create/', views_pms.pms_cycle_create, name='pms_cycle_create'),
+    path('pms/<int:cycle_id>/advance/', views_pms.pms_cycle_advance, name='pms_cycle_advance'),
+    path('pms/<int:cycle_id>/targets/', views_pms.pms_targets, name='pms_targets'),
+    path('pms/<int:cycle_id>/targets/save/', views_pms.pms_target_save, name='pms_target_save'),
+    path('pms/<int:cycle_id>/targets/suggest/', views_pms.pms_targets_suggest, name='pms_targets_suggest'),
+    path('pms/<int:cycle_id>/targets/approve/', views_pms.pms_targets_approve, name='pms_targets_approve'),
+    path('pms/<int:cycle_id>/input/', views_pms.pms_input, name='pms_input'),
+    path('pms/<int:cycle_id>/input/save/', views_pms.pms_actual_save, name='pms_actual_save'),
+    path('pms/<int:cycle_id>/scorecard/<int:profile_id>/', views_pms.pms_scorecard, name='pms_scorecard'),
+    path('pms/<int:cycle_id>/calibration/', views_pms.pms_calibration, name='pms_calibration'),
+    path('pms/<int:cycle_id>/calibration/move/', views_pms.pms_calibrate_move, name='pms_calibrate_move'),
+    path('pms/<int:cycle_id>/dashboard/', views_pms.pms_dashboard, name='pms_dashboard'),
+    path('pms/<int:cycle_id>/import/', views_pms.pms_import, name='pms_import'),
+    path('pms/<int:cycle_id>/import/preview/', views_pms.pms_import_preview, name='pms_import_preview'),
+    path('pms/<int:cycle_id>/import/apply/', views_pms.pms_import_apply, name='pms_import_apply'),
+    path('pms/actions/', views_pms.pms_actions, name='pms_actions'),
+    path('pms/actions/<int:action_id>/update/', views_pms.pms_action_update, name='pms_action_update'),
+    path('pms/checkpoints/<int:checkpoint_id>/save/', views_pms.pms_checkpoint_save, name='pms_checkpoint_save'),
+    path('pms/link-user/', views_pms.pms_link_user, name='pms_link_user'),
+    # PMS Phase C — TL portal. DIFFERENT gate on purpose: these views check the
+    # portal_user link on PmsProfile, not the payroll section grant. A TL login
+    # sees exactly one team — its own.
+    path('pms/my-team/', views_pms_portal.portal_home, name='pms_portal_home'),
+    path('pms/my-team/<int:cycle_id>/', views_pms_portal.portal_input, name='pms_portal_input'),
+    path('pms/my-team/<int:cycle_id>/save/', views_pms_portal.portal_actual_save, name='pms_portal_actual_save'),
+    path('pms/my-team/<int:cycle_id>/scorecard/<int:profile_id>/', views_pms_portal.portal_scorecard, name='pms_portal_scorecard'),
 ]
 from .urls_eos import urlpatterns as _eos_urls; urlpatterns += _eos_urls  # final settlement

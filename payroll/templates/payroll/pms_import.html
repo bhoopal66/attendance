@@ -1,0 +1,109 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Import actuals · {{ cycle.month|date:"M Y" }} · Taamul{% endblock %}
+{% block page_title %}Import Actuals — {{ cycle.month|date:"F Y" }}{% endblock %}
+{% block content %}
+<style>
+.pms-wrap { max-width:1000px; }
+.pms-flash { font-size:.78rem; padding:8px 12px; border-radius:8px; margin-bottom:12px; display:none; }
+.pms-flash.ok { display:block; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; }
+.pms-flash.err { display:block; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; }
+.locknote { font-size:.78rem; padding:9px 13px; border-radius:8px; margin-bottom:12px;
+  background:#FFFBEB; border:1px solid #FDE68A; color:#92400E; }
+.pms-card { background:#fff; border:1px solid #E2E8F0; border-radius:10px; margin-bottom:16px; }
+.pms-card .hd { padding:11px 16px; border-bottom:1px solid #F1F5F9; font-weight:650; font-size:.82rem; }
+.pms-card .bd { padding:14px 16px; }
+textarea#csvBox { width:100%; min-height:180px; font-family:ui-monospace,monospace; font-size:.78rem;
+  border:1px solid #E2E8F0; border-radius:8px; padding:10px; box-sizing:border-box; }
+.btn-pms { font-size:.76rem; font-weight:650; padding:7px 14px; border-radius:7px;
+  border:1px solid #E2E8F0; background:#fff; color:#334155; cursor:pointer; font-family:inherit;
+  text-decoration:none; }
+.btn-pms.primary { background:var(--primary-color,#EA580C); border-color:var(--primary-color,#EA580C); color:#fff; }
+.btn-pms:disabled { opacity:.5; cursor:default; }
+.fmt { font-size:.75rem; color:#64748B; background:#F8FAFC; border-radius:8px; padding:10px 12px; }
+.fmt code { background:#EEF2F7; padding:1px 5px; border-radius:4px; }
+table.p-t { width:100%; border-collapse:collapse; font-size:.76rem; margin-top:10px; }
+.p-t th { text-align:left; font-size:.64rem; text-transform:uppercase; color:#94A3B8;
+  padding:6px 10px; border-bottom:1px solid #E2E8F0; }
+.p-t td { padding:5px 10px; border-bottom:1px solid #F1F5F9; }
+.st { font-size:.66rem; font-weight:700; padding:2px 8px; border-radius:99px; }
+.st.create { background:#ECFDF5; color:#047857; }
+.st.update { background:#FFF7ED; color:#C2410C; }
+.st.unchanged { background:#F1F5F9; color:#64748B; }
+.st.error { background:#FEF2F2; color:#B91C1C; }
+.sumline { font-size:.78rem; margin:10px 0 2px; color:#334155; }
+.sumline b { font-variant-numeric:tabular-nums; }
+</style>
+
+<div class="pms-wrap">
+  <div id="pmsFlash" class="pms-flash"></div>
+
+  {% if not editable %}
+  <div class="locknote">The cycle is <b>{{ cycle.status }}</b> — actuals are locked and
+    nothing can be imported.</div>
+  {% endif %}
+
+  <div class="pms-card">
+    <div class="hd">Paste CSV <a class="btn-pms" style="float:right;" href="{% url 'pms_cycles' %}">‹ Cycles</a></div>
+    <div class="bd">
+      <div class="fmt">
+        Header row required: <code>person,kpi,value</code> &nbsp;·&nbsp;
+        <code>person</code> = TCR id (best) or exact full name ·
+        <code>kpi</code> = KPI label as configured, case-insensitive ·
+        derived KPIs and negative values are refused per row.
+        Nothing is written until you press Apply, and Apply re-validates every row.
+      </div>
+      <textarea id="csvBox" placeholder="person,kpi,value&#10;TCR1121224,Login files submitted,42&#10;..." {% if not editable %}disabled{% endif %}></textarea>
+      <div style="margin-top:10px; display:flex; gap:8px;">
+        <button class="btn-pms" onclick="preview()" {% if not editable %}disabled{% endif %}>Preview (writes nothing)</button>
+        <button class="btn-pms primary" id="applyBtn" onclick="applyImport()" disabled>Apply clean rows</button>
+      </div>
+      <div id="result"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const PMS_CSRF = '{{ csrf_token }}';
+function pmsFlash(ok, msg) {
+  const el = document.getElementById('pmsFlash');
+  el.className = 'pms-flash ' + (ok ? 'ok' : 'err');
+  el.textContent = msg;
+}
+function post(url) {
+  const fd = new FormData();
+  fd.append('csv', document.getElementById('csvBox').value);
+  return fetch(url, {method:'POST', headers:{'X-CSRFToken': PMS_CSRF}, body: fd})
+    .then(r => r.json());
+}
+function badge(s) { return '<span class="st ' + s + '">' + s + '</span>'; }
+async function preview() {
+  const j = await post('{% url "pms_import_preview" cycle.id %}');
+  const out = document.getElementById('result');
+  document.getElementById('applyBtn').disabled = true;
+  if (!j.ok) { out.innerHTML = ''; pmsFlash(false, j.error); return; }
+  const c = j.counts;
+  let html = '<div class="sumline"><b>' + (c.create||0) + '</b> new · <b>' + (c.update||0)
+    + '</b> changed · <b>' + (c.unchanged||0) + '</b> unchanged · <b>' + (c.error||0) + '</b> error(s)</div>';
+  html += '<table class="p-t"><tr><th>Line</th><th>Person</th><th>KPI</th><th>Value</th><th></th><th>Note</th></tr>';
+  for (const r of j.rows) {
+    html += '<tr><td>' + r.line + '</td><td>' + r.person + '</td><td>' + r.kpi + '</td><td>'
+      + r.value + '</td><td>' + badge(r.status) + '</td><td>' + r.note + '</td></tr>';
+  }
+  out.innerHTML = html + '</table>';
+  const writable = (c.create||0) + (c.update||0);
+  document.getElementById('applyBtn').disabled = writable === 0;
+  pmsFlash(true, 'Preview only — nothing was written.');
+}
+async function applyImport() {
+  if (!confirm('Write the clean rows? Error rows are skipped and listed.')) return;
+  const j = await post('{% url "pms_import_apply" cycle.id %}');
+  if (!j.ok) { pmsFlash(false, j.error); return; }
+  let msg = j.written + ' actual(s) written.';
+  if (j.skipped.length) msg += ' ' + j.skipped.length + ' row(s) skipped — see the preview list for reasons.';
+  pmsFlash(true, msg);
+  document.getElementById('applyBtn').disabled = true;
+}
+</script>
+{% endblock %}

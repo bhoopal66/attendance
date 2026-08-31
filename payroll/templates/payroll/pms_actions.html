@@ -1,0 +1,156 @@
+{% extends 'attendance/base.html' %}
+{% block title %}PMS Consequences · Taamul{% endblock %}
+{% block page_title %}Consequence Actions{% endblock %}
+{% block content %}
+<style>
+.pms-wrap { max-width:1100px; }
+.pms-flash { font-size:.78rem; padding:8px 12px; border-radius:8px; margin-bottom:12px; display:none; }
+.pms-flash.ok { display:block; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; }
+.pms-flash.err { display:block; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; }
+.bar { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
+.tabs a { font-size:.78rem; font-weight:650; padding:6px 14px; border-radius:8px;
+  text-decoration:none; color:#64748B; background:#F1F5F9; margin-right:6px; }
+.tabs a.on { background:var(--primary-color,#EA580C); color:#fff; }
+.btn-pms { font-size:.72rem; font-weight:650; padding:5px 11px; border-radius:7px;
+  border:1px solid #E2E8F0; background:#fff; color:#334155; cursor:pointer; font-family:inherit;
+  text-decoration:none; }
+.btn-pms.primary { background:var(--primary-color,#EA580C); border-color:var(--primary-color,#EA580C); color:#fff; }
+.act { background:#fff; border:1px solid #E2E8F0; border-radius:10px; margin-bottom:12px; }
+.act .hd { padding:10px 16px; border-bottom:1px solid #F1F5F9; display:flex;
+  justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+.act .who { font-weight:650; font-size:.84rem; }
+.act .meta { font-size:.72rem; color:#64748B; }
+.act .bd { padding:12px 16px; font-size:.78rem; }
+.badge { font-size:.68rem; font-weight:700; padding:3px 10px; border-radius:99px; }
+.badge.recognition { background:#ECFDF5; color:#047857; }
+.badge.coaching { background:#FFFBEB; color:#B45309; }
+.badge.pip { background:#FEF2F2; color:#B91C1C; }
+.badge.exit_review { background:#0F172A; color:#fff; }
+.badge.incentive_hold { background:#FEF2F2; color:#B91C1C; }
+.badge.st-open { background:#FFF7ED; color:#C2410C; }
+.badge.st-in_progress { background:#EFF6FF0; background:#F1F5F9; color:#334155; }
+.badge.st-done { background:#ECFDF5; color:#047857; }
+.badge.st-failed { background:#FEF2F2; color:#B91C1C; }
+.badge.st-waived { background:#F1F5F9; color:#64748B; }
+.overdue { color:#B91C1C; font-weight:700; }
+.notes { width:100%; box-sizing:border-box; border:1px solid #E2E8F0; border-radius:7px;
+  font-size:.76rem; font-family:inherit; padding:7px 9px; min-height:44px; margin-top:6px; }
+table.cp { width:100%; border-collapse:collapse; font-size:.74rem; margin-top:8px; }
+.cp th { text-align:left; font-size:.62rem; text-transform:uppercase; color:#94A3B8;
+  padding:5px 8px; border-bottom:1px solid #E2E8F0; }
+.cp td { padding:4px 8px; border-bottom:1px solid #F1F5F9; }
+.cp input[type=date], .cp select, .cp input[type=text] { font-size:.72rem; padding:3px 6px;
+  border:1px solid #E2E8F0; border-radius:6px; font-family:inherit; }
+.cp input[type=text] { width:96%; }
+</style>
+
+<div class="pms-wrap">
+  <div id="pmsFlash" class="pms-flash"></div>
+  <div class="bar">
+    <div class="tabs">
+      <a href="?show=live" class="{% if show == 'live' %}on{% endif %}">Open &amp; in progress</a>
+      <a href="?show=all" class="{% if show == 'all' %}on{% endif %}">Everything</a>
+    </div>
+    <a class="btn-pms" href="{% url 'pms_cycles' %}">‹ Cycles</a>
+  </div>
+
+  {% for a in actions %}
+  <div class="act" id="act{{ a.id }}">
+    <div class="hd">
+      <div>
+        <span class="who">{{ a.profile.display_name }}</span>
+        <span class="badge {{ a.action_type }}">{{ a.get_action_type_display }}</span>
+        <span class="badge st-{{ a.status }}">{{ a.get_status_display }}</span>
+      </div>
+      <div class="meta">
+        {{ a.cycle.month|date:"M Y"|default:"manual" }} ·
+        due {% if a.due_date %}<span class="{% if a.due_date < today and a.status != 'done' %}overdue{% endif %}">{{ a.due_date|date:"d M Y" }}</span>{% else %}—{% endif %}
+        {% if a.signed_off_by %} · signed off by {{ a.signed_off_by }}{% endif %}
+      </div>
+    </div>
+    <div class="bd">
+      <div class="meta">Trigger: {{ a.trigger }}</div>
+
+      {% if a.action_type == 'pip' and a.checkpoints.all %}
+      <table class="cp">
+        <thead><tr><th>Week</th><th>Held</th><th>On track?</th><th>Notes</th><th></th></tr></thead>
+        <tbody>
+        {% for c in a.checkpoints.all %}
+          <tr>
+            <td>W{{ c.week_no }}</td>
+            <td><input type="date" id="cpd{{ c.id }}" value="{{ c.held_at|date:'Y-m-d' }}"
+                       {% if a.status == 'done' or a.status == 'failed' or a.status == 'waived' %}disabled{% endif %}></td>
+            <td><select id="cpt{{ c.id }}" {% if a.status == 'done' or a.status == 'failed' or a.status == 'waived' %}disabled{% endif %}>
+              <option value="" {% if c.on_track is None %}selected{% endif %}>—</option>
+              <option value="yes" {% if c.on_track %}selected{% endif %}>on track</option>
+              <option value="no" {% if c.on_track is False %}selected{% endif %}>off track</option>
+            </select></td>
+            <td><input type="text" id="cpn{{ c.id }}" value="{{ c.notes }}"
+                       {% if a.status == 'done' or a.status == 'failed' or a.status == 'waived' %}disabled{% endif %}></td>
+            <td>{% if a.status == 'open' or a.status == 'in_progress' %}
+              <button class="btn-pms" onclick="saveCp({{ c.id }})">Save</button>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+
+      <textarea class="notes" id="notes{{ a.id }}" placeholder="Evidence / notes"
+        {% if a.status == 'done' or a.status == 'failed' or a.status == 'waived' %}readonly{% endif %}>{{ a.evidence_notes }}</textarea>
+
+      {% if a.status == 'open' or a.status == 'in_progress' %}
+      <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
+        {% if a.status == 'open' %}
+        <button class="btn-pms" onclick="setStatus({{ a.id }}, 'in_progress')">Start</button>
+        {% endif %}
+        <button class="btn-pms" onclick="setStatus({{ a.id }}, null)">Save notes</button>
+        {% if may_manage %}
+        <button class="btn-pms primary" onclick="setStatus({{ a.id }}, 'done')">Close as done</button>
+        {% if a.action_type == 'pip' %}
+        <button class="btn-pms" style="color:#B91C1C;" onclick="setStatus({{ a.id }}, 'failed')">PIP failed</button>
+        {% endif %}
+        <button class="btn-pms" onclick="setStatus({{ a.id }}, 'waived')">Waive (reason required)</button>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% empty %}
+  <div class="act"><div class="bd" style="color:#94A3B8;">Nothing here.
+    {% if show == 'live' %}Every consequence is closed out.{% endif %}</div></div>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const PMS_CSRF = '{{ csrf_token }}';
+function pmsFlash(ok, msg) {
+  const el = document.getElementById('pmsFlash');
+  el.className = 'pms-flash ' + (ok ? 'ok' : 'err');
+  el.textContent = msg;
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+async function setStatus(id, status) {
+  const body = {evidence_notes: document.getElementById('notes' + id).value};
+  if (status) body.status = status;
+  const resp = await fetch('/payroll/pms/actions/' + id + '/update/', {method:'POST',
+    headers:{'X-CSRFToken': PMS_CSRF, 'Content-Type':'application/json'},
+    body: JSON.stringify(body)});
+  const j = await resp.json();
+  if (j.ok) { status ? location.reload() : pmsFlash(true, 'Notes saved.'); }
+  else { pmsFlash(false, j.error); }
+}
+async function saveCp(id) {
+  const t = document.getElementById('cpt' + id).value;
+  const body = {held_at: document.getElementById('cpd' + id).value || null,
+                on_track: t === '' ? null : (t === 'yes'),
+                notes: document.getElementById('cpn' + id).value};
+  const resp = await fetch('/payroll/pms/checkpoints/' + id + '/save/', {method:'POST',
+    headers:{'X-CSRFToken': PMS_CSRF, 'Content-Type':'application/json'},
+    body: JSON.stringify(body)});
+  const j = await resp.json();
+  if (j.ok) { pmsFlash(true, 'Checkpoint saved.'); } else { pmsFlash(false, j.error); }
+}
+</script>
+{% endblock %}

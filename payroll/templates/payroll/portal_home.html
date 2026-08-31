@@ -1,0 +1,69 @@
+{% extends 'attendance/base.html' %}
+{% block title %}My Team · Taamul PMS{% endblock %}
+{% block page_title %}My Team — {{ me.team.name|default:"no team yet" }}{% endblock %}
+{% block content %}
+<style>
+.pms-wrap { max-width:1000px; }
+.hello { font-size:.82rem; color:#64748B; margin-bottom:14px; }
+.hello b { color:#0F172A; }
+.pms-card { background:#fff; border:1px solid #E2E8F0; border-radius:10px; margin-bottom:16px; }
+.pms-card .hd { padding:11px 16px; border-bottom:1px solid #F1F5F9; font-weight:650; font-size:.82rem; }
+.pms-card .bd { padding:0; overflow-x:auto; }
+table.t { width:100%; border-collapse:collapse; font-size:.8rem; }
+.t th { text-align:left; font-size:.66rem; text-transform:uppercase; letter-spacing:.5px;
+  color:#94A3B8; padding:8px 12px; border-bottom:1px solid #E2E8F0; }
+.t td { padding:8px 12px; border-bottom:1px solid #F1F5F9; }
+a.go { color:var(--primary-color,#EA580C); text-decoration:none; font-weight:600; font-size:.78rem; }
+a.go:hover { text-decoration:underline; }
+.meta { font-size:.74rem; color:#94A3B8; }
+.pill { font-size:.68rem; font-weight:650; padding:3px 10px; border-radius:99px;
+  background:#F1F5F9; color:#64748B; }
+.pill.editable { background:#ECFDF5; color:#047857; }
+.pill.published { background:#FFF7ED; color:#C2410C; }
+</style>
+
+<div class="pms-wrap">
+  <div class="hello">Signed in as <b>{{ me.display_name }}</b> — Team Leader,
+    {{ me.team.name|default:"no team assigned yet (ask HR)" }}.
+    You see and enter figures for your own team only.</div>
+
+  <div class="pms-card">
+    <div class="hd">Months</div>
+    <div class="bd">
+      <table class="t">
+        <thead><tr><th>Month</th><th>Status</th><th>Team scored</th><th></th></tr></thead>
+        <tbody>
+        {% for r in rows %}
+          <tr>
+            <td style="font-weight:650;">{{ r.cycle.month|date:"M Y" }}</td>
+            <td><span class="pill {% if r.editable %}editable{% elif r.published %}published{% endif %}">{{ r.cycle.status }}</span></td>
+            <td>{{ r.scored }}</td>
+            <td>
+              {% if r.editable %}<a class="go" href="{% url 'pms_portal_input' r.cycle.id %}">Enter actuals ›</a>
+              {% else %}<a class="go" href="{% url 'pms_portal_input' r.cycle.id %}">View sheet ›</a>{% endif %}
+            </td>
+          </tr>
+        {% empty %}<tr><td colspan="4" class="meta" style="padding:16px;">No cycles yet.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="pms-card">
+    <div class="hd">My team <span class="meta">scorecards open per month from the sheet</span></div>
+    <div class="bd">
+      <table class="t">
+        <thead><tr><th>Person</th><th>Role</th><th>Team</th></tr></thead>
+        <tbody>
+        {% for m in members %}
+          <tr><td style="font-weight:650;">{{ m.display_name }}{% if m.pk == me.pk %} <span class="meta">(you)</span>{% endif %}</td>
+            <td>{{ m.get_role_code_display|default:m.role_code }}</td>
+            <td>{{ m.team.name|default:"—" }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

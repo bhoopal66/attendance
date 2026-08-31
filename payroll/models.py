@@ -2240,3 +2240,401 @@ class EmployeePartnerBank(models.Model):
                 'carry no RO target and no commission plan.'
             )
 from .models_eos import *  # noqa  -- final settlement (D13-D20)
+
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# PMS — Remote Sales Performance Management (monthly cycle)
+#
+# Targets -> actuals -> auto-scored weighted scorecards -> forced calibration
+# -> published ratings -> consequences. Built INSIDE the HRMS (bhoopal,
+# 19 Aug 2026) instead of the standalone React+Supabase stack the original
+# brief named, so the ~150 sales staff, teams, auth and payroll stay ONE
+# system — the brief's own first principle was a single source of truth, and
+# a second app with its own employee list is the opposite of that.
+#
+# Every scoring parameter lives in these tables, none in code (the brief is
+# explicit, and it matches this codebase's registry-not-hardcoded pattern).
+# ═══════════════════════════════════════════════════════════════════════════
+
+PMS_ROLE_CHOICES = [
+    ('TC', 'Telecaller'),
+    ('RO', 'Relationship Officer'),
+    ('TL', 'Team Leader'),
+]
+
+
+class PmsTeam(models.Model):
+    """A sales team in the PMS sense — leader-owned, cycle-scored.
+
+    Separate from attendance.Team, which is an org-chart label with no leader.
+    A PMS team is an accountability unit: its leader enters actuals for it and
+    is themselves scored ON it (TL KPI set)."""
+    name = models.CharField(max_length=100, unique=True)
+    team_leader = models.ForeignKey('payroll.PmsProfile', on_delete=models.SET_NULL,
+                                    null=True, blank=True, related_name='leads_teams')
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class PmsProfile(models.Model):
+    """A person AS SCORED — a role-coded wrapper around an existing employee.
+
+    Deliberately NOT a copy of the person. The dual FK points at the employee
+    record the HRMS already holds (in-house or remote — most of this sales
+    force is RemoteEmployee), and everything identity-shaped stays there.
+    What lives here is only what scoring needs: which KPI set applies (TC/RO/
+    TL), which team the numbers roll up to, and who coaches whom."""
+    employee = models.ForeignKey('attendance.Employee', on_delete=models.CASCADE,
+                                 null=True, blank=True, related_name='pms_profiles')
+    remote_employee = models.ForeignKey('attendance.RemoteEmployee', on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name='pms_profiles')
+    role_code = models.CharField(max_length=2, choices=PMS_ROLE_CHOICES, db_index=True)
+    team = models.ForeignKey(PmsTeam, on_delete=models.SET_NULL, null=True,
+                             blank=True, related_name='members')
+    reports_to = models.ForeignKey('self', on_delete=models.SET_NULL, null=True,
+                                   blank=True, related_name='direct_reports')
+    portal_user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='pms_profile',
+        help_text='Phase C: the login this person signs in with. Set only for '
+                  'Team Leaders today — the TL portal scopes every read and '
+                  'every write to the team of the profile this link names, so '
+                  'the link IS the permission. SET_NULL, because deleting a '
+                  'login must never delete a scoring history.')
+    active = models.BooleanField(default=True, db_index=True)
+    joined_pms_at = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    # NO database unique constraint on the person, deliberately. One of the two
+    # FKs is always NULL, and MySQL treats NULLs as distinct in a unique index,
+    # so a constraint over (employee, remote_employee) would permit exactly the
+    # duplicate it claims to prevent — protection that only looks like
+    # protection, the same trap documented on EmployeeAssignment. clean() is
+    # the enforcement, and every write path must full_clean().
+    def __str__(self):
+        return f'{self.person} ({self.role_code})'
+
+    @property
+    def person(self):
+        return self.employee or self.remote_employee
+
+    @property
+    def display_name(self):
+        return getattr(self.person, 'name', '?')
+
+    def clean(self):
+        super().clean()
+        if self.employee and self.remote_employee:
+            raise ValidationError('A PMS profile wraps one employee, not two.')
+        if not self.employee and not self.remote_employee:
+            raise ValidationError('A PMS profile must wrap an employee.')
+        dup = PmsProfile.objects.filter(employee=self.employee,
+                                        remote_employee=self.remote_employee)
+        if self.pk:
+            dup = dup.exclude(pk=self.pk)
+        if dup.exists():
+            raise ValidationError('This person already has a PMS profile — one '
+                                  'person, one scorecard.')
+
+
+class PmsKpi(models.Model):
+    """One KPI in a role's scorecard, with its weight.
+
+    The brief split kpi_definitions and kpi_weights into two tables; here the
+    weight sits on the definition. The split bought nothing but a join — the
+    weight is per (role, KPI) and so is this row — and the invariant that
+    matters (weights sum to 1.00 per role) is cross-ROW either way, which no
+    MySQL constraint can express. `validate_weights()` is the enforcement and
+    the freeze runs it before scoring anything."""
+    UNIT_CHOICES = [('count', 'Count'), ('aed', 'AED'), ('percent', 'Percent')]
+    CATEGORY_CHOICES = [
+        ('activity', 'Activity'), ('output', 'Output'), ('revenue', 'Revenue'),
+        ('efficiency', 'Efficiency'), ('quality', 'Quality'),
+        ('discipline', 'Discipline'), ('people', 'People'), ('compliance', 'Compliance'),
+    ]
+    role_code = models.CharField(max_length=2, choices=PMS_ROLE_CHOICES, db_index=True)
+    seq = models.PositiveSmallIntegerField(help_text='1-7, display order')
+    label = models.CharField(max_length=120)
+    unit = models.CharField(max_length=10, choices=UNIT_CHOICES, default='count')
+    category = models.CharField(max_length=12, choices=CATEGORY_CHOICES)
+    weight = models.DecimalField(max_digits=4, decimal_places=2,
+                                 help_text='Fraction of the scorecard, e.g. 0.25. '
+                                           'Weights for a role must sum to 1.00.')
+    derived_metric = models.CharField(
+        max_length=30, blank=True, default='',
+        choices=[('', '— entered manually —'),
+                 ('team_share_ge_80', 'Share of team at >= 0.80 weighted score'),
+                 ('one_on_ones_held', 'Coaching 1:1s held this cycle')],
+        help_text='A derived KPI is COMPUTED at freeze from this cycle\'s own '
+                  'data and cannot be typed in. A hand-entered "share of team '
+                  'at 80%" that disagrees with the scores below it is worse '
+                  'than no number: it looks reconciled and is not.')
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['role_code', 'seq']
+        constraints = [
+            models.UniqueConstraint(fields=['role_code', 'seq'], name='uniq_kpi_role_seq'),
+        ]
+        verbose_name = 'PMS KPI'
+
+    def __str__(self):
+        return f'{self.role_code}{self.seq} {self.label} ({self.weight})'
+
+
+class PmsRatingBand(models.Model):
+    """Weighted score -> rating. Highest matching min_score wins."""
+    min_score = models.DecimalField(max_digits=4, decimal_places=2)
+    rating = models.PositiveSmallIntegerField(unique=True)
+    descriptor = models.CharField(max_length=60)
+
+    class Meta:
+        ordering = ['-min_score']
+
+    def __str__(self):
+        return f'>= {self.min_score} -> {self.rating} {self.descriptor}'
+
+
+class PmsCalibrationTarget(models.Model):
+    """The forced curve: what share of people each rating SHOULD hold."""
+    rating = models.PositiveSmallIntegerField(unique=True)
+    target_pct = models.DecimalField(max_digits=5, decimal_places=2,
+                                     help_text='Percent, e.g. 50.00')
+
+    class Meta:
+        ordering = ['-rating']
+
+    def __str__(self):
+        return f'{self.rating}: {self.target_pct}%'
+
+
+class PmsSettings(models.Model):
+    """Singleton knobs. get() creates the defaults on first touch."""
+    achievement_cap = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal('1.50'))
+    stretch_factor = models.DecimalField(max_digits=4, decimal_places=2, default=Decimal('1.10'))
+    grace_month = models.BooleanField(
+        default=False,
+        help_text='True suppresses every consequence except recognition — for '
+                  'launch months and Ramadan-style resets. Flip it back off.')
+
+    class Meta:
+        verbose_name_plural = 'PMS settings'
+
+    def __str__(self):
+        return f'cap {self.achievement_cap} · stretch {self.stretch_factor} · grace {self.grace_month}'
+
+    @classmethod
+    def get(cls):
+        obj = cls.objects.first()
+        return obj if obj else cls.objects.create()
+
+
+class PmsCycle(models.Model):
+    """One month of the machine. Status only ever moves forward."""
+    STATUS_FLOW = ['open', 'input', 'frozen', 'calibration', 'published', 'closed']
+    STATUS_CHOICES = [(s, s.title()) for s in STATUS_FLOW]
+
+    month = models.DateField(unique=True, help_text='First day of the month.')
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='open', db_index=True)
+    frozen_at = models.DateTimeField(null=True, blank=True)
+    published_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.CharField(max_length=150, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-month']
+
+    def __str__(self):
+        return f'{self.month:%b %Y} ({self.status})'
+
+    def advance(self, actor=''):
+        """One step forward, never sideways, never back.
+
+        Backward moves would un-freeze entered actuals or un-publish ratings
+        people have already seen — both are the kind of quiet rewrite this
+        codebase refuses everywhere else."""
+        idx = self.STATUS_FLOW.index(self.status)
+        if idx >= len(self.STATUS_FLOW) - 1:
+            raise ValidationError('Cycle is already closed.')
+        self.status = self.STATUS_FLOW[idx + 1]
+        if self.status == 'frozen':
+            from django.utils import timezone
+            self.frozen_at = timezone.now()
+        if self.status == 'published':
+            from django.utils import timezone
+            self.published_at = timezone.now()
+        self.save(update_fields=['status', 'frozen_at', 'published_at'])
+        return self
+
+
+class PmsTarget(models.Model):
+    cycle = models.ForeignKey(PmsCycle, on_delete=models.CASCADE, related_name='targets')
+    profile = models.ForeignKey(PmsProfile, on_delete=models.CASCADE, related_name='targets')
+    kpi = models.ForeignKey(PmsKpi, on_delete=models.CASCADE, related_name='targets')
+    target_value = models.DecimalField(max_digits=14, decimal_places=2)
+    suggested_value = models.DecimalField(
+        max_digits=14, decimal_places=2, null=True, blank=True,
+        help_text='Trailing-3-month average x stretch factor, kept so the '
+                  'variance a TL typed over it stays visible.')
+    approved_by = models.CharField(max_length=150, blank=True, default='')
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['cycle', 'profile', 'kpi'],
+                                               name='uniq_target_cell')]
+
+    def __str__(self):
+        return f'{self.profile.display_name} {self.kpi.label}: {self.target_value}'
+
+
+class PmsActual(models.Model):
+    SOURCE_CHOICES = [('manual', 'Manual'), ('import', 'Import'),
+                      ('derived', 'Derived by the engine')]
+    cycle = models.ForeignKey(PmsCycle, on_delete=models.CASCADE, related_name='actuals')
+    profile = models.ForeignKey(PmsProfile, on_delete=models.CASCADE, related_name='actuals')
+    kpi = models.ForeignKey(PmsKpi, on_delete=models.CASCADE, related_name='actuals')
+    actual_value = models.DecimalField(max_digits=14, decimal_places=2)
+    source = models.CharField(max_length=8, choices=SOURCE_CHOICES, default='manual')
+    entered_by = models.CharField(max_length=150, blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['cycle', 'profile', 'kpi'],
+                                               name='uniq_actual_cell')]
+
+    def __str__(self):
+        return f'{self.profile.display_name} {self.kpi.label}: {self.actual_value}'
+
+
+class PmsScore(models.Model):
+    """The computed row. Written only by the engine, never by hand.
+
+    kpi_detail holds the per-KPI breakdown as JSON — target, actual, raw and
+    capped achievement, weight, contribution — so a scorecard can show its
+    working without re-running the engine against data that may have moved."""
+    RAG_CHOICES = [('green', 'Green'), ('amber', 'Amber'), ('red', 'Red')]
+
+    cycle = models.ForeignKey(PmsCycle, on_delete=models.CASCADE, related_name='scores')
+    profile = models.ForeignKey(PmsProfile, on_delete=models.CASCADE, related_name='scores')
+    kpi_detail = models.JSONField(default=list)
+    weighted_score = models.DecimalField(max_digits=5, decimal_places=3)
+    system_rating = models.PositiveSmallIntegerField()
+    final_rating = models.PositiveSmallIntegerField(
+        null=True, blank=True,
+        help_text='After calibration and the compliance floor. Blank until '
+                  'calibration touches it; publish copies system_rating in '
+                  'where nobody moved it.')
+    rating_floor_applied = models.BooleanField(
+        default=False, help_text='True when an open confirmed compliance flag '
+                                 'capped this rating at 2.')
+    rank_in_role = models.PositiveIntegerField(null=True, blank=True)
+    rag = models.CharField(max_length=5, choices=RAG_CHOICES, blank=True, default='')
+    incentive_multiplier = models.DecimalField(
+        max_digits=4, decimal_places=2, null=True, blank=True,
+        help_text='Display only — payout stays in payroll (the brief is '
+                  'explicit, and so is this codebase about money moving in '
+                  'exactly one place).')
+    incentive_hold = models.BooleanField(default=False)
+    computed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['cycle', 'profile'],
+                                               name='uniq_score_row')]
+        ordering = ['-weighted_score']
+
+    def __str__(self):
+        return f'{self.profile.display_name} {self.cycle.month:%b %Y}: {self.weighted_score}'
+
+
+class PmsComplianceFlag(models.Model):
+    """Mis-selling, falsification, bank complaint. An OPEN CONFIRMED flag
+    floors the final rating at 2 and holds the incentive — no score outruns
+    a live integrity question."""
+    TYPE_CHOICES = [('mis_selling', 'Mis-selling'),
+                    ('falsification', 'Falsification'),
+                    ('bank_complaint', 'Bank complaint')]
+    STATUS_CHOICES = [('open', 'Open — under review'),
+                      ('confirmed', 'Confirmed'),
+                      ('dismissed', 'Dismissed'),
+                      ('resolved', 'Resolved')]
+    cycle = models.ForeignKey(PmsCycle, on_delete=models.CASCADE, related_name='compliance_flags')
+    profile = models.ForeignKey(PmsProfile, on_delete=models.CASCADE, related_name='compliance_flags')
+    flag_type = models.CharField(max_length=20, choices=TYPE_CHOICES)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='open', db_index=True)
+    raised_by = models.CharField(max_length=150, blank=True, default='')
+    notes = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'{self.profile.display_name}: {self.get_flag_type_display()} ({self.status})'
+
+
+class PmsConsequenceAction(models.Model):
+    """No rating without a consequence — the brief's closing rule.
+
+    Rows are created by the engine on publish (auto triggers) or by hand
+    (Director sign-off). `trigger` records WHY it exists, so a PIP can always
+    be traced to the two red months that demanded it."""
+    TYPE_CHOICES = [('recognition', 'Recognition / fast-track review'),
+                    ('coaching', 'Coaching conversation'),
+                    ('pip', '30-day PIP'),
+                    ('exit_review', 'Exit decision review'),
+                    ('incentive_hold', 'Incentive hold')]
+    STATUS_CHOICES = [('open', 'Open'), ('in_progress', 'In progress'),
+                      ('done', 'Done'), ('failed', 'Failed'), ('waived', 'Waived')]
+    profile = models.ForeignKey(PmsProfile, on_delete=models.CASCADE, related_name='consequences')
+    cycle = models.ForeignKey(PmsCycle, on_delete=models.SET_NULL, null=True,
+                              blank=True, related_name='consequences')
+    action_type = models.CharField(max_length=15, choices=TYPE_CHOICES, db_index=True)
+    trigger = models.CharField(max_length=200)
+    due_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='open', db_index=True)
+    evidence_notes = models.TextField(blank=True, default='')
+    # PIP-only:
+    pip_plan = models.TextField(blank=True, default='')
+    pip_kpis = models.JSONField(default=list, blank=True,
+                                help_text='2-3 KPI ids the PIP names.')
+    signed_off_by = models.CharField(max_length=150, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.profile.display_name}: {self.get_action_type_display()} ({self.status})'
+
+
+class PmsPipCheckpoint(models.Model):
+    """Weekly checkpoint inside a 30-day PIP."""
+    action = models.ForeignKey(PmsConsequenceAction, on_delete=models.CASCADE,
+                               related_name='checkpoints')
+    week_no = models.PositiveSmallIntegerField()
+    held_at = models.DateField(null=True, blank=True)
+    on_track = models.BooleanField(null=True, blank=True)
+    notes = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['week_no']
+        constraints = [models.UniqueConstraint(fields=['action', 'week_no'],
+                                               name='uniq_pip_week')]
+
+
+class PmsOneOnOne(models.Model):
+    cycle = models.ForeignKey(PmsCycle, on_delete=models.CASCADE, related_name='one_on_ones')
+    tl = models.ForeignKey(PmsProfile, on_delete=models.CASCADE, related_name='one_on_ones_held')
+    staff = models.ForeignKey(PmsProfile, on_delete=models.CASCADE, related_name='one_on_ones_received')
+    held_at = models.DateField()
+    coaching_commitments = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['-held_at']
+
+    def __str__(self):
+        return f'{self.tl.display_name} x {self.staff.display_name} {self.held_at}'

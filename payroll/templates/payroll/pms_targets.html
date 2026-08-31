@@ -1,0 +1,154 @@
+{% extends 'attendance/base.html' %}
+{% block title %}PMS Targets · {{ cycle.month|date:"M Y" }} · Taamul{% endblock %}
+{% block page_title %}PMS Targets — {{ cycle.month|date:"F Y" }}{% endblock %}
+{% block content %}
+<style>
+.pms-wrap { max-width:1250px; }
+.pms-flash { font-size:.78rem; padding:8px 12px; border-radius:8px; margin-bottom:12px; display:none; }
+.pms-flash.ok { display:block; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; }
+.pms-flash.err { display:block; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; }
+.pms-bar { display:flex; align-items:center; justify-content:space-between; gap:12px;
+  flex-wrap:wrap; margin-bottom:14px; }
+.role-tabs { display:flex; gap:6px; }
+.role-tabs a { font-size:.78rem; font-weight:650; padding:6px 14px; border-radius:8px;
+  text-decoration:none; color:#64748B; background:#F1F5F9; }
+.role-tabs a.on { background:var(--primary-color,#EA580C); color:#fff; }
+.pms-actions { display:flex; gap:8px; align-items:center; }
+.btn-pms { font-size:.76rem; font-weight:650; padding:6px 13px; border-radius:7px;
+  border:1px solid #E2E8F0; background:#fff; color:#334155; cursor:pointer; font-family:inherit; }
+.btn-pms:hover { background:#F1F5F9; }
+.btn-pms.primary { background:var(--primary-color,#EA580C); border-color:var(--primary-color,#EA580C); color:#fff; }
+.btn-pms.primary:hover { opacity:.9; }
+.locknote { font-size:.78rem; padding:9px 13px; border-radius:8px; margin-bottom:12px;
+  background:#FFFBEB; border:1px solid #FDE68A; color:#92400E; }
+.grid-card { background:#fff; border:1px solid #E2E8F0; border-radius:10px; overflow-x:auto; }
+table.grid { width:100%; border-collapse:collapse; font-size:.8rem; }
+.grid th { text-align:left; font-size:.68rem; text-transform:uppercase; letter-spacing:.5px;
+  color:#94A3B8; padding:8px 10px; border-bottom:1px solid #E2E8F0; white-space:nowrap; }
+.grid th.num, .grid td.cellwrap { text-align:right; }
+.grid td { padding:6px 10px; border-bottom:1px solid #F1F5F9; vertical-align:middle; }
+.grid td.who { white-space:nowrap; }
+.grid td.who .nm { font-weight:650; color:#0F172A; }
+.grid td.who .tm { font-size:.7rem; color:#94A3B8; }
+.tcell { width:96px; padding:5px 8px; text-align:right; font-size:.8rem; font-family:inherit;
+  border:1px solid #E2E8F0; border-radius:6px; font-variant-numeric:tabular-nums; }
+.tcell:disabled { background:#F8FAFC; color:#94A3B8; }
+.tcell.saved { border-color:#34D399; }
+.tcell.errcell { border-color:#F87171; }
+.varhint { display:block; font-size:.65rem; margin-top:2px; font-variant-numeric:tabular-nums; }
+.varhint.up { color:#047857; } .varhint.down { color:#B45309; }
+.approved-badge { font-size:.7rem; font-weight:650; color:#047857; background:#ECFDF5;
+  padding:3px 10px; border-radius:99px; }
+.meta { font-size:.75rem; color:#64748B; }
+</style>
+
+<div class="pms-wrap">
+  <div id="pmsFlash" class="pms-flash"></div>
+
+  {% if not editable %}
+  <div class="locknote">Targets are read-only — the cycle is <b>{{ cycle.status }}</b>.
+    Targets can only change while a cycle is <b>open</b>.</div>
+  {% endif %}
+
+  <div class="pms-bar">
+    <div class="role-tabs">
+      <a href="?role=TC" class="{% if role == 'TC' %}on{% endif %}">Tele-callers</a>
+      <a href="?role=RO" class="{% if role == 'RO' %}on{% endif %}">Relationship Officers</a>
+      <a href="?role=TL" class="{% if role == 'TL' %}on{% endif %}">Team Leaders</a>
+    </div>
+    <div class="pms-actions">
+      <span class="meta">{{ filled }} target cell(s) set for this role</span>
+      {% if editable %}
+      <button class="btn-pms" onclick="prefill()" title="Trailing 3-month average × stretch. Blank cells only — typed figures are never overwritten.">Prefill suggestions</button>
+        {% if may_manage %}
+        <button class="btn-pms primary" onclick="approveAll()">Approve all targets</button>
+        {% endif %}
+      {% endif %}
+      <a class="btn-pms" href="{% url 'pms_cycles' %}" style="text-decoration:none;">‹ Cycles</a>
+    </div>
+  </div>
+
+  <div class="grid-card">
+    <table class="grid">
+      <thead><tr>
+        <th>Person</th>
+        {% for k in kpis %}<th class="num" title="weight {% widthratio k.weight 1 100 %}%">{{ k.label }} <span style="color:#CBD5E1;">&middot; {% widthratio k.weight 1 100 %}%</span></th>{% endfor %}
+        <th>Approved</th>
+      </tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td class="who">
+            <span class="nm">{{ r.profile.display_name }}</span><br>
+            <span class="tm">{{ r.profile.team.name|default:"— no team —" }}</span>
+          </td>
+          {% for c in r.cells %}
+          <td class="cellwrap">
+            <input class="tcell" type="number" step="any" min="0"
+                   value="{{ c.target.target_value|default_if_none:'' }}"
+                   data-profile="{{ r.profile.id }}" data-kpi="{{ c.kpi.id }}"
+                   {% if not editable %}disabled{% endif %}
+                   onchange="saveTarget(this)">
+            {% if c.variance is not None and c.variance != 0 %}
+              <span class="varhint {% if c.variance > 0 %}up{% else %}down{% endif %}"
+                    title="vs suggested {{ c.target.suggested_value }}">
+                {% if c.variance > 0 %}+{% endif %}{{ c.variance|floatformat:0 }}% vs suggested</span>
+            {% endif %}
+          </td>
+          {% endfor %}
+          <td>
+            {% with first=r.cells.0 %}
+            {% if first.target and first.target.approved_at %}
+              <span class="approved-badge">✓ {{ first.target.approved_by }}</span>
+            {% else %}<span class="meta">—</span>{% endif %}
+            {% endwith %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="99" style="color:#94A3B8; padding:18px;">Nobody active in this role — run <code>seed_pms</code> / add profiles first.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const PMS_CSRF = '{{ csrf_token }}';
+const SAVE_URL = '{% url "pms_target_save" cycle.id %}';
+function pmsFlash(ok, msg) {
+  const el = document.getElementById('pmsFlash');
+  el.className = 'pms-flash ' + (ok ? 'ok' : 'err');
+  el.textContent = msg;
+}
+async function saveTarget(inp) {
+  if (inp.value === '') return;               // blank = leave the cell alone
+  inp.classList.remove('saved', 'errcell');
+  const resp = await fetch(SAVE_URL, {method:'POST',
+    headers:{'X-CSRFToken': PMS_CSRF, 'Content-Type':'application/json'},
+    body: JSON.stringify({profile_id: +inp.dataset.profile, kpi_id: +inp.dataset.kpi,
+                          value: inp.value})});
+  const j = await resp.json();
+  if (j.ok) { inp.classList.add('saved'); }
+  else { inp.classList.add('errcell'); pmsFlash(false, j.error); }
+}
+async function prefill() {
+  const resp = await fetch('{% url "pms_targets_suggest" cycle.id %}', {method:'POST',
+    headers:{'X-CSRFToken': PMS_CSRF}});
+  const j = await resp.json();
+  if (j.ok) {
+    if (j.created) { location.reload(); }
+    else { pmsFlash(true, 'Nothing to prefill — every suggestible cell already has a figure (typed values are never overwritten, and people with no history get no suggestion).'); }
+  } else { pmsFlash(false, j.error); }
+}
+async function approveAll() {
+  if (!confirm('Stamp your approval on every target in this cycle (all roles, not just this tab)?')) return;
+  const resp = await fetch('{% url "pms_targets_approve" cycle.id %}', {method:'POST',
+    headers:{'X-CSRFToken': PMS_CSRF}});
+  const j = await resp.json();
+  if (j.ok) { pmsFlash(true, j.approved + ' target(s) approved.'); setTimeout(() => location.reload(), 700); }
+  else { pmsFlash(false, j.error); }
+}
+</script>
+{% endblock %}

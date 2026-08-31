@@ -164,6 +164,12 @@
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm6 0V9a2 2 0 00-2-2H9m6 12a2 2 0 002-2v-4a2 2 0 00-2-2h-2m2 8h2a2 2 0 002-2v-2a2 2 0 00-2-2h-2"/></svg>
                         <span class="sidebar-item-text">Team Performance</span>
                     </a>
+                    <a href="{% url 'pms_cycles' %}"
+                        class="sidebar-item {% if request.resolver_match.url_name in 'pms_cycles,pms_targets,pms_input' %}active{% endif %}"
+                        title="Sales PMS — monthly performance cycles">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+                        <span class="sidebar-item-text">Sales PMS</span>
+                    </a>
                     <a href="{% url 'payroll_profitability' year=global_selected_year month=global_selected_month %}"
                         class="sidebar-item {% if request.resolver_match.url_name == 'payroll_profitability' %}active{% endif %}"
                         title="Profitability">

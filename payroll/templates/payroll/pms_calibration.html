@@ -1,0 +1,146 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Calibration · {{ cycle.month|date:"M Y" }} · Taamul{% endblock %}
+{% block page_title %}Calibration — {{ cycle.month|date:"F Y" }}{% endblock %}
+{% block content %}
+<style>
+.pms-wrap { max-width:1250px; }
+.pms-flash { font-size:.78rem; padding:8px 12px; border-radius:8px; margin-bottom:12px; display:none; }
+.pms-flash.ok { display:block; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; }
+.pms-flash.err { display:block; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; }
+.locknote { font-size:.78rem; padding:9px 13px; border-radius:8px; margin-bottom:12px;
+  background:#FFFBEB; border:1px solid #FDE68A; color:#92400E; }
+.cal-bar { display:flex; align-items:center; justify-content:space-between; gap:12px;
+  flex-wrap:wrap; margin-bottom:14px; }
+.reasonbox { display:flex; gap:8px; align-items:center; font-size:.78rem; color:#64748B; }
+.reasonbox input { width:340px; padding:6px 10px; border:1px solid #E2E8F0; border-radius:7px;
+  font-size:.8rem; font-family:inherit; }
+.btn-pms { font-size:.76rem; font-weight:650; padding:6px 13px; border-radius:7px;
+  border:1px solid #E2E8F0; background:#fff; color:#334155; text-decoration:none; }
+.gaps { background:#fff; border:1px solid #E2E8F0; border-radius:10px; margin-bottom:16px; overflow-x:auto; }
+table.g-t { width:100%; border-collapse:collapse; font-size:.78rem; }
+.g-t th { text-align:right; font-size:.66rem; text-transform:uppercase; letter-spacing:.5px;
+  color:#94A3B8; padding:7px 12px; border-bottom:1px solid #E2E8F0; }
+.g-t th:first-child, .g-t td:first-child { text-align:left; }
+.g-t td { padding:7px 12px; border-bottom:1px solid #F1F5F9; text-align:right;
+  font-variant-numeric:tabular-nums; }
+.gap-over { color:#B91C1C; font-weight:650; }
+.gap-under { color:#B45309; font-weight:650; }
+.gap-zero { color:#047857; font-weight:650; }
+.board { display:grid; grid-template-columns:repeat(5, 1fr); gap:10px; }
+.col { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; min-height:180px; }
+.col.dragover { border-color:var(--primary-color,#EA580C); background:#FFF7ED; }
+.col .col-hd { padding:9px 12px; border-bottom:1px solid #E2E8F0; font-size:.72rem;
+  font-weight:700; color:#334155; display:flex; justify-content:space-between; }
+.col .col-hd .n { color:#94A3B8; font-weight:600; }
+.person { background:#fff; border:1px solid #E2E8F0; border-radius:8px; margin:8px;
+  padding:7px 10px; font-size:.75rem; }
+.person[draggable="true"] { cursor:grab; }
+.person .nm { font-weight:650; color:#0F172A; }
+.person .meta { color:#94A3B8; font-size:.68rem; }
+.person .moved { color:var(--primary-color,#EA580C); font-weight:650; font-size:.66rem; }
+.person .floor { color:#B91C1C; font-size:.66rem; font-weight:650; }
+</style>
+
+<div class="pms-wrap">
+  <div id="pmsFlash" class="pms-flash"></div>
+
+  {% if not scored %}
+  <div class="locknote">Nothing scored yet — calibration begins after freeze.</div>
+  {% else %}
+    {% if not movable %}
+    <div class="locknote">Read-only — moves are possible only while the cycle is in
+      <b>calibration</b>{% if not may_manage %} and only for Admin or Director{% endif %}.
+      The cycle is <b>{{ cycle.status }}</b>.</div>
+    {% endif %}
+
+  <div class="cal-bar">
+    {% if movable %}
+    <div class="reasonbox">
+      <span>Reason for the next move (audited):</span>
+      <input id="moveReason" placeholder="e.g. customer complaints under review vs raw numbers">
+    </div>
+    {% else %}<span></span>{% endif %}
+    <a class="btn-pms" href="{% url 'pms_cycles' %}">‹ Cycles</a>
+  </div>
+
+  {% if gaps %}
+  <div class="gaps">
+    <table class="g-t" id="gapsTable">
+      <thead><tr><th>Rating</th><th>Curve</th><th>Expected</th><th>Actual</th><th>Gap</th></tr></thead>
+      <tbody>
+      {% for g in gaps.rows %}
+        <tr>
+          <td>Rating {{ g.rating }}</td>
+          <td>{{ g.target_pct }}%</td>
+          <td>{{ g.expected_n }}</td>
+          <td>{{ g.actual_n }} ({{ g.actual_pct }}%)</td>
+          <td class="{% if g.gap_n > 0 %}gap-over{% elif g.gap_n < 0 %}gap-under{% else %}gap-zero{% endif %}">
+            {% if g.gap_n > 0 %}+{% endif %}{{ g.gap_n }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <div class="board">
+    {% for col in columns %}
+    <div class="col" data-rating="{{ col.band.rating }}"
+         {% if movable %}ondragover="event.preventDefault(); this.classList.add('dragover');"
+         ondragleave="this.classList.remove('dragover');"
+         ondrop="dropPerson(event, {{ col.band.rating }})"{% endif %}>
+      <div class="col-hd"><span>{{ col.band.rating }} · {{ col.band.label }}</span>
+        <span class="n">{{ col.people|length }}</span></div>
+      {% for s in col.people %}
+      <div class="person" {% if movable %}draggable="true"
+           ondragstart="event.dataTransfer.setData('text/plain', '{{ s.id }}');"{% endif %}>
+        <span class="nm">{{ s.profile.display_name }}</span>
+        <div class="meta">{{ s.profile.team.name|default:"—" }} · {{ s.weighted_score }}
+          {% if s.final_rating is not None and s.final_rating != s.system_rating %}
+            <span class="moved">moved {{ s.system_rating }}→{{ s.final_rating }}</span>{% endif %}
+          {% if s.rating_floor_applied %}<span class="floor">floored</span>{% endif %}
+        </div>
+        {% if movable %}
+        <div style="margin-top:5px;">
+          <select style="font-size:.68rem; padding:2px;" id="sel{{ s.id }}">
+            {% for c2 in columns %}<option value="{{ c2.band.rating }}"
+              {% if c2.band.rating == col.band.rating %}selected{% endif %}>{{ c2.band.rating }}</option>{% endfor %}
+          </select>
+          <button class="btn-pms" style="font-size:.66rem; padding:2px 8px;"
+                  onclick="movePerson({{ s.id }}, document.getElementById('sel{{ s.id }}').value)">Move</button>
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const PMS_CSRF = '{{ csrf_token }}';
+function pmsFlash(ok, msg) {
+  const el = document.getElementById('pmsFlash');
+  el.className = 'pms-flash ' + (ok ? 'ok' : 'err');
+  el.textContent = msg;
+}
+async function movePerson(scoreId, rating) {
+  const reason = (document.getElementById('moveReason') || {value:''}).value.trim();
+  if (!reason) { pmsFlash(false, 'Type the reason for the move first — it goes to the audit log.'); return; }
+  const resp = await fetch('{% url "pms_calibrate_move" cycle.id %}', {method:'POST',
+    headers:{'X-CSRFToken': PMS_CSRF, 'Content-Type':'application/json'},
+    body: JSON.stringify({score_id: +scoreId, rating: +rating, reason: reason})});
+  const j = await resp.json();
+  if (j.ok) { location.reload(); } else { pmsFlash(false, j.error); }
+}
+function dropPerson(ev, rating) {
+  ev.preventDefault();
+  ev.currentTarget.classList.remove('dragover');
+  const id = ev.dataTransfer.getData('text/plain');
+  if (id) movePerson(id, rating);
+}
+</script>
+{% endblock %}

@@ -1,0 +1,155 @@
+{% extends 'attendance/base.html' %}
+{% block title %}PMS Dashboard · {{ cycle.month|date:"M Y" }} · Taamul{% endblock %}
+{% block page_title %}PMS Dashboard — {{ cycle.month|date:"F Y" }}{% endblock %}
+{% block content %}
+<style>
+.pms-wrap { max-width:1250px; }
+.provnote { font-size:.78rem; padding:9px 13px; border-radius:8px; margin-bottom:12px;
+  background:#FFFBEB; border:1px solid #FDE68A; color:#92400E; }
+.dash-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
+.btn-pms { font-size:.76rem; font-weight:650; padding:6px 13px; border-radius:7px;
+  border:1px solid #E2E8F0; background:#fff; color:#334155; text-decoration:none; }
+.cardrow { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:14px;
+  margin-bottom:14px; }
+.pms-card { background:#fff; border:1px solid #E2E8F0; border-radius:10px; }
+.pms-card .hd { padding:11px 16px; border-bottom:1px solid #F1F5F9; font-weight:650; font-size:.82rem; }
+.pms-card .bd { padding:0; overflow-x:auto; }
+.pms-card .bd.pad { padding:12px 16px; }
+table.d-t { width:100%; border-collapse:collapse; font-size:.78rem; }
+.d-t th { text-align:left; font-size:.66rem; text-transform:uppercase; letter-spacing:.5px;
+  color:#94A3B8; padding:7px 12px; border-bottom:1px solid #E2E8F0; }
+.d-t th.num, .d-t td.num { text-align:right; font-variant-numeric:tabular-nums; }
+.d-t td { padding:7px 12px; border-bottom:1px solid #F1F5F9; }
+.distbar { display:flex; align-items:center; gap:8px; }
+.distbar .track { flex:1; height:9px; background:#F1F5F9; border-radius:99px; overflow:hidden; position:relative; }
+.distbar .fill { height:100%; background:var(--primary-color,#EA580C); border-radius:99px; }
+.distbar .tick { position:absolute; top:-2px; bottom:-2px; width:2px; background:#0F172A; opacity:.35; }
+.ragdots { display:flex; gap:14px; font-size:.78rem; }
+.ragdots b { font-variant-numeric:tabular-nums; }
+.dot { display:inline-block; width:9px; height:9px; border-radius:99px; margin-right:5px; }
+.dot.green { background:#10B981; } .dot.amber { background:#F59E0B; } .dot.red { background:#EF4444; }
+.meta { font-size:.74rem; color:#64748B; }
+a.sc { color:var(--primary-color,#EA580C); text-decoration:none; font-weight:600; }
+a.sc:hover { text-decoration:underline; }
+.trend { display:flex; gap:12px; align-items:flex-end; }
+.trend .m { text-align:center; font-size:.68rem; color:#64748B; }
+.trend .bar { width:34px; background:var(--primary-color,#EA580C); border-radius:4px 4px 0 0;
+  margin:0 auto 4px; opacity:.85; }
+.trend b { font-variant-numeric:tabular-nums; color:#0F172A; }
+</style>
+
+<div class="pms-wrap">
+  <div class="dash-top">
+    <div class="ragdots">
+      <span><span class="dot green"></span><b>{{ rag_counts.green }}</b> green</span>
+      <span><span class="dot amber"></span><b>{{ rag_counts.amber }}</b> amber</span>
+      <span><span class="dot red"></span><b>{{ rag_counts.red }}</b> red</span>
+      <span class="meta">· {{ holds }} incentive hold(s) · {{ scores|length }} scored</span>
+    </div>
+    <a class="btn-pms" href="{% url 'pms_cycles' %}">‹ Cycles</a>
+  </div>
+
+  {% if not published %}
+  <div class="provnote">This month is <b>{{ cycle.status }}</b> — RAG, rank and incentive
+    figures appear at publish; the distribution below uses the ratings as they currently stand.</div>
+  {% endif %}
+
+  <div class="cardrow">
+    <div class="pms-card">
+      <div class="hd">Rating distribution vs forced curve</div>
+      <div class="bd pad">
+        {% for d in dist %}
+        <div class="distbar" style="margin-bottom:8px;">
+          <span style="width:60px; font-size:.75rem;">Rating {{ d.rating }}</span>
+          <span class="track"><span class="fill" style="width:{{ d.pct }}%;"></span>
+            <span class="tick" style="left:{{ d.target_pct }}%;" title="curve {{ d.target_pct }}%"></span></span>
+          <span style="width:90px; text-align:right; font-size:.74rem;" class="meta">
+            {{ d.n }} ({{ d.pct }}% / {{ d.target_pct }}%)</span>
+        </div>
+        {% endfor %}
+        <div class="meta">Dark tick = where the forced curve says the bar should end.</div>
+      </div>
+    </div>
+
+    <div class="pms-card">
+      <div class="hd">Six-month trend <span class="meta">avg weighted score</span></div>
+      <div class="bd pad">
+        {% if trend %}
+        <div class="trend">
+          {% for t in trend %}
+          <div class="m">
+            <div class="bar" style="height:{% widthratio t.avg 1.5 90 %}px;"></div>
+            <b>{{ t.avg }}</b><br>{{ t.cycle.month|date:"M y" }}<br>
+            <span class="meta">{{ t.greens }}g/{{ t.reds }}r</span>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}<span class="meta">No scored months yet.</span>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="cardrow">
+    <div class="pms-card">
+      <div class="hd">Teams</div>
+      <div class="bd">
+        <table class="d-t">
+          <thead><tr><th>Team</th><th class="num">People</th><th class="num">Avg score</th>
+            <th class="num">G / A / R</th><th class="num">Holds</th></tr></thead>
+          <tbody>
+          {% for t in team_rows %}
+            <tr><td>{{ t.team }}</td><td class="num">{{ t.n }}</td><td class="num">{{ t.avg }}</td>
+              <td class="num">{{ t.green }} / {{ t.amber }} / {{ t.red }}</td><td class="num">{{ t.holds }}</td></tr>
+          {% empty %}<tr><td colspan="5" class="meta" style="padding:16px;">Nothing scored.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="pms-card">
+      <div class="hd">Top and bottom</div>
+      <div class="bd">
+        <table class="d-t">
+          <thead><tr><th>Person</th><th class="num">Score</th><th class="num">Rating</th></tr></thead>
+          <tbody>
+          {% for s in top %}
+            <tr><td><a class="sc" href="{% url 'pms_scorecard' cycle.id s.profile.id %}">{{ s.profile.display_name }}</a>
+              <span class="meta">{{ s.profile.role_code }}</span></td>
+              <td class="num">{{ s.weighted_score }}</td>
+              <td class="num">{{ s.final_rating|default:s.system_rating }}</td></tr>
+          {% endfor %}
+          {% if bottom %}<tr><td colspan="3" class="meta" style="text-align:center;">···</td></tr>
+          {% for s in bottom %}
+            <tr><td><a class="sc" href="{% url 'pms_scorecard' cycle.id s.profile.id %}">{{ s.profile.display_name }}</a>
+              <span class="meta">{{ s.profile.role_code }}</span></td>
+              <td class="num">{{ s.weighted_score }}</td>
+              <td class="num">{{ s.final_rating|default:s.system_rating }}</td></tr>
+          {% endfor %}{% endif %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="pms-card">
+    <div class="hd">Open consequence actions <span class="meta">all cycles</span>
+      <a class="sc" style="float:right; font-size:.74rem;" href="{% url 'pms_actions' %}">manage ›</a></div>
+    <div class="bd">
+      <table class="d-t">
+        <thead><tr><th>Person</th><th>Action</th><th>Trigger</th><th>Due</th><th>Status</th></tr></thead>
+        <tbody>
+        {% for a in open_actions %}
+          <tr><td>{{ a.profile.display_name }}</td>
+            <td>{{ a.get_action_type_display }}</td>
+            <td class="meta">{{ a.trigger|truncatechars:60 }}</td>
+            <td>{{ a.due_date|date:"d M Y"|default:"—" }}</td>
+            <td>{{ a.get_status_display }}</td></tr>
+        {% empty %}<tr><td colspan="5" class="meta" style="padding:16px;">Nothing open — every consequence is closed out.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

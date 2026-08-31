@@ -1,0 +1,155 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Scorecard · {{ profile.display_name }} · {{ cycle.month|date:"M Y" }}{% endblock %}
+{% block page_title %}{{ profile.display_name }} — {{ cycle.month|date:"F Y" }}{% endblock %}
+{% block content %}
+<style>
+.pms-wrap { max-width:1000px; }
+.sc-head { display:flex; align-items:center; justify-content:space-between; gap:12px;
+  flex-wrap:wrap; margin-bottom:14px; }
+.sc-id { font-size:.8rem; color:#64748B; }
+.sc-id b { color:#0F172A; }
+.sc-badges { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.badge { font-size:.72rem; font-weight:650; padding:4px 12px; border-radius:99px; }
+.badge.rating { background:var(--primary-color,#EA580C); color:#fff; font-size:.8rem; }
+.badge.green { background:#ECFDF5; color:#047857; }
+.badge.amber { background:#FFFBEB; color:#B45309; }
+.badge.red { background:#FEF2F2; color:#B91C1C; }
+.badge.hold { background:#FEF2F2; color:#B91C1C; border:1px dashed #FCA5A5; }
+.badge.floor { background:#FEF2F2; color:#B91C1C; }
+.badge.grey { background:#F1F5F9; color:#64748B; }
+.pms-card { background:#fff; border:1px solid #E2E8F0; border-radius:10px; margin-bottom:16px; }
+.pms-card .hd { padding:11px 16px; border-bottom:1px solid #F1F5F9; font-weight:650; font-size:.82rem; }
+.pms-card .bd { padding:0; overflow-x:auto; }
+.pms-card .bd.pad { padding:12px 16px; }
+table.sc-t { width:100%; border-collapse:collapse; font-size:.8rem; }
+.sc-t th { text-align:left; font-size:.68rem; text-transform:uppercase; letter-spacing:.5px;
+  color:#94A3B8; padding:8px 12px; border-bottom:1px solid #E2E8F0; }
+.sc-t th.num, .sc-t td.num { text-align:right; font-variant-numeric:tabular-nums; }
+.sc-t td { padding:8px 12px; border-bottom:1px solid #F1F5F9; }
+.achbar { display:inline-block; width:70px; height:7px; border-radius:99px; background:#F1F5F9;
+  overflow:hidden; vertical-align:middle; margin-left:8px; }
+.achbar i { display:block; height:100%; background:var(--primary-color,#EA580C); }
+.provnote { font-size:.78rem; padding:9px 13px; border-radius:8px; margin-bottom:12px;
+  background:#FFFBEB; border:1px solid #FDE68A; color:#92400E; }
+.flagnote { font-size:.78rem; padding:9px 13px; border-radius:8px; margin-bottom:12px;
+  background:#FEF2F2; border:1px solid #FECACA; color:#B91C1C; }
+.meta { font-size:.75rem; color:#64748B; }
+.hist { display:flex; gap:10px; flex-wrap:wrap; }
+.hist .m { text-align:center; font-size:.7rem; color:#64748B; }
+.hist .m b { display:block; font-size:.95rem; color:#0F172A; font-variant-numeric:tabular-nums; }
+.btn-pms { font-size:.76rem; font-weight:650; padding:6px 13px; border-radius:7px;
+  border:1px solid #E2E8F0; background:#fff; color:#334155; text-decoration:none; }
+</style>
+
+<div class="pms-wrap">
+  <div class="sc-head">
+    <div class="sc-id">
+      <b>{{ profile.display_name }}</b> · {{ profile.get_role_code_display|default:profile.role_code }}
+      · {{ profile.team.name|default:"no team" }}
+    </div>
+    <div class="sc-badges">
+      {% if score %}
+        <span class="badge rating">Rating {{ eff_rating }}</span>
+        {% if score.rag %}<span class="badge {{ score.rag }}">{{ score.rag|upper }}</span>{% endif %}
+        {% if score.rank_in_role %}<span class="badge grey">#{{ score.rank_in_role }} in role</span>{% endif %}
+        {% if score.rating_floor_applied %}<span class="badge floor" title="An open confirmed compliance flag caps the rating at 2.">compliance floor</span>{% endif %}
+        {% if score.incentive_hold %}<span class="badge hold">incentive held</span>
+        {% elif score.incentive_multiplier is not None %}<span class="badge grey">incentive ×{{ score.incentive_multiplier }}</span>{% endif %}
+      {% else %}
+        <span class="badge grey">not scored{% if not published %} yet{% endif %}</span>
+      {% endif %}
+      {% if not portal %}<a class="btn-pms" href="{% url 'pms_cycles' %}">‹ Cycles</a>
+      {% else %}<a class="btn-pms" href="{% url 'pms_portal_home' %}">‹ My team</a>{% endif %}
+    </div>
+  </div>
+
+  {% if not published %}
+  <div class="provnote">This month is <b>{{ cycle.status }}</b> — figures below are
+    provisional{% if portal %} and ratings are withheld until the month is published{% endif %}.</div>
+  {% endif %}
+
+  {% for f in open_flags %}
+  <div class="flagnote">Compliance: {{ f.get_flag_type_display }} — {{ f.get_status_display }}.
+    {% if f.status == 'confirmed' %}While confirmed and unresolved this floors the rating at 2 and holds the incentive.{% endif %}</div>
+  {% endfor %}
+
+  {% if score and kpi_detail %}
+  <div class="pms-card">
+    <div class="hd">Scored result — weighted {{ score.weighted_score }}
+      <span class="meta">(system rating {{ score.system_rating }}{% if score.final_rating is not None and score.final_rating != score.system_rating %}, calibrated to {{ score.final_rating }}{% endif %})</span>
+    </div>
+    <div class="bd">
+      <table class="sc-t">
+        <thead><tr><th>KPI</th><th class="num">Weight</th><th class="num">Target</th>
+          <th class="num">Actual</th><th class="num">Achievement</th><th class="num">Contribution</th></tr></thead>
+        <tbody>
+        {% for d in kpi_detail %}
+          <tr>
+            <td>{{ d.label }} <span class="meta">{{ d.unit }}</span></td>
+            <td class="num">{% widthratio d.weight 1 100 %}%</td>
+            <td class="num">{{ d.target }}</td>
+            <td class="num">{{ d.actual }}</td>
+            <td class="num">{{ d.achievement }}
+              <span class="achbar"><i style="width:{% widthratio d.achievement 1.5 100 %}%;"></i></span></td>
+            <td class="num">{{ d.contribution }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% else %}
+  <div class="pms-card">
+    <div class="hd">Working sheet <span class="meta">targets and entered actuals — scored at freeze</span></div>
+    <div class="bd">
+      <table class="sc-t">
+        <thead><tr><th>KPI</th><th class="num">Weight</th><th class="num">Target</th><th class="num">Actual so far</th></tr></thead>
+        <tbody>
+        {% for c in live %}
+          <tr>
+            <td>{{ c.kpi.label }}{% if c.derived %} <span class="meta">(derived at freeze)</span>{% endif %}</td>
+            <td class="num">{% widthratio c.kpi.weight 1 100 %}%</td>
+            <td class="num">{{ c.target.target_value|default:"—" }}</td>
+            <td class="num">{{ c.actual.actual_value|default:"—" }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if history|length > 1 %}
+  <div class="pms-card">
+    <div class="hd">Last {{ history|length }} scored months</div>
+    <div class="bd pad"><div class="hist">
+      {% for h in history %}
+      <div class="m"><b>{{ h.weighted_score }}</b>{{ h.cycle.month|date:"M y" }}<br>
+        <span class="meta">r{{ h.final_rating|default:h.system_rating }}</span></div>
+      {% endfor %}
+    </div></div>
+  </div>
+  {% endif %}
+
+  {% if actions %}
+  <div class="pms-card">
+    <div class="hd">Consequence history</div>
+    <div class="bd">
+      <table class="sc-t">
+        <thead><tr><th>Action</th><th>Trigger</th><th>Due</th><th>Status</th></tr></thead>
+        <tbody>
+        {% for a in actions %}
+          <tr>
+            <td>{{ a.get_action_type_display }} <span class="meta">{{ a.cycle.month|date:"M Y"|default:"" }}</span></td>
+            <td class="meta">{{ a.trigger }}</td>
+            <td>{{ a.due_date|date:"d M Y"|default:"—" }}</td>
+            <td>{{ a.get_status_display }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

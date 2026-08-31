@@ -1,0 +1,190 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Sales PMS — Cycles · Taamul{% endblock %}
+{% block page_title %}Sales PMS{% endblock %}
+{% block content %}
+<style>
+.pms-wrap { max-width:1100px; }
+.pms-card { background:#fff; border:1px solid #E2E8F0; border-radius:10px; margin-bottom:16px; }
+.pms-card .hd { display:flex; align-items:center; justify-content:space-between;
+  padding:12px 18px; border-bottom:1px solid #F1F5F9; font-weight:650; font-size:.85rem; }
+.pms-card .bd { padding:14px 18px; }
+.pms-facts { display:flex; gap:24px; font-size:.8rem; color:#64748B; }
+.pms-facts b { color:#0F172A; font-variant-numeric:tabular-nums; }
+.stepper { display:flex; gap:4px; align-items:center; flex-wrap:wrap; }
+.step { font-size:.68rem; font-weight:650; padding:3px 9px; border-radius:99px;
+  background:#F1F5F9; color:#94A3B8; letter-spacing:.2px; }
+.step.done { background:#ECFDF5; color:#047857; }
+.step.now { background:var(--primary-color,#EA580C); color:#fff; }
+.step-sep { color:#CBD5E1; font-size:.7rem; }
+table.pms-t { width:100%; border-collapse:collapse; font-size:.83rem; }
+.pms-t th { text-align:left; font-size:.7rem; text-transform:uppercase; letter-spacing:.5px;
+  color:#94A3B8; padding:8px 10px; border-bottom:1px solid #E2E8F0; }
+.pms-t td { padding:10px; border-bottom:1px solid #F1F5F9; vertical-align:middle; }
+.pms-t td.num { font-variant-numeric:tabular-nums; text-align:right; }
+.btn-pms { font-size:.76rem; font-weight:650; padding:6px 13px; border-radius:7px;
+  border:1px solid #E2E8F0; background:#fff; color:#334155; cursor:pointer; font-family:inherit; }
+.btn-pms:hover { background:#F1F5F9; }
+.btn-pms.primary { background:var(--primary-color,#EA580C); border-color:var(--primary-color,#EA580C); color:#fff; }
+.btn-pms.primary:hover { opacity:.9; }
+.btn-pms:disabled { opacity:.5; cursor:default; }
+.pms-links a { font-size:.76rem; margin-right:10px; color:var(--primary-color,#EA580C);
+  text-decoration:none; font-weight:600; }
+.pms-links a:hover { text-decoration:underline; }
+.pms-flash { font-size:.78rem; padding:8px 12px; border-radius:8px; margin-bottom:12px; display:none; }
+.pms-flash.ok { display:block; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; }
+.pms-flash.err { display:block; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; }
+.newcycle { display:flex; gap:8px; align-items:center; }
+.newcycle input { padding:6px 10px; border:1px solid #E2E8F0; border-radius:7px;
+  font-size:.8rem; font-family:inherit; }
+</style>
+
+<div class="pms-wrap">
+  <div id="pmsFlash" class="pms-flash"></div>
+
+  <div class="pms-card">
+    <div class="hd">Remote Sales Performance — monthly cycles</div>
+    <div class="bd">
+      <div class="pms-facts">
+        <span><b>{{ profiles_count }}</b> people on scorecards</span>
+        <span><b>{{ kpis_configured }}</b> KPIs configured</span>
+        <span><a href="{% url 'pms_actions' %}" style="color:var(--primary-color,#EA580C); font-weight:650; text-decoration:none;">Consequence actions ›</a></span>
+        {% if not kpis_configured %}<span style="color:#B45309;">run <code>manage.py seed_pms --apply</code> first</span>{% endif %}
+      </div>
+      {% if may_manage %}
+      <div class="newcycle" style="margin-top:12px;">
+        <input type="month" id="newMonth">
+        <button class="btn-pms primary" onclick="createCycle()">Create cycle</button>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="pms-card">
+    <div class="hd">Cycles</div>
+    <div class="bd" style="padding:0;">
+      <table class="pms-t">
+        <thead><tr>
+          <th>Month</th><th>Lifecycle</th><th class="num">Targets</th>
+          <th class="num">Actuals</th><th class="num">Scores</th><th></th><th></th>
+        </tr></thead>
+        <tbody>
+        {% for r in rows %}
+          <tr>
+            <td style="font-weight:650;">{{ r.cycle.month|date:"M Y" }}</td>
+            <td>
+              <div class="stepper">
+                {% for s in status_flow %}
+                  <span class="step {% if s == r.cycle.status %}now{% elif forloop.counter0 < r.done_idx %}done{% endif %}">{{ s }}</span>
+                  {% if not forloop.last %}<span class="step-sep">›</span>{% endif %}
+                {% endfor %}
+              </div>
+            </td>
+            <td class="num">{{ r.targets }}</td>
+            <td class="num">{{ r.actuals }}</td>
+            <td class="num">{{ r.scores }}</td>
+            <td class="pms-links">
+              <a href="{% url 'pms_targets' r.cycle.id %}">Targets</a>
+              <a href="{% url 'pms_input' r.cycle.id %}">Input</a>
+              <a href="{% url 'pms_import' r.cycle.id %}">Import</a>
+              <a href="{% url 'pms_dashboard' r.cycle.id %}">Dashboard</a>
+              <a href="{% url 'pms_calibration' r.cycle.id %}">Calibration</a>
+            </td>
+            <td style="text-align:right;">
+              {% if may_manage and r.cycle.status != 'closed' %}
+              <button class="btn-pms {% if r.cycle.status == 'input' or r.cycle.status == 'calibration' %}primary{% endif %}"
+                      onclick="advanceCycle({{ r.cycle.id }}, '{{ r.cycle.status }}')">
+                {% if r.cycle.status == 'open' %}Open input
+                {% elif r.cycle.status == 'input' %}Freeze &amp; score
+                {% elif r.cycle.status == 'frozen' %}Open calibration
+                {% elif r.cycle.status == 'calibration' %}Publish
+                {% else %}Close{% endif %}
+              </button>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="7" style="color:#94A3B8; padding:18px;">No cycles yet.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {% if may_manage %}
+  <div class="pms-card">
+    <div class="hd">Team Leader portal access
+      <span style="font-weight:400; font-size:.72rem; color:#94A3B8;">
+        the linked login sees exactly one team — its own. TL accounts only this phase.</span></div>
+    <div class="bd" style="padding:0;">
+      <table class="pms-t">
+        <thead><tr><th>Team Leader</th><th>Team</th><th>Login</th><th></th></tr></thead>
+        <tbody>
+        {% for p in tl_profiles %}
+          <tr>
+            <td style="font-weight:650;">{{ p.display_name }}</td>
+            <td>{{ p.team.name|default:"—" }}</td>
+            <td>
+              {% if p.portal_user %}<code>{{ p.portal_user.username }}</code>
+              {% else %}<input id="lnk{{ p.id }}" placeholder="username"
+                style="padding:5px 8px; border:1px solid #E2E8F0; border-radius:6px; font-size:.76rem;">{% endif %}
+            </td>
+            <td style="text-align:right;">
+              {% if p.portal_user %}
+              <button class="btn-pms" onclick="linkUser({{ p.id }}, '')">Remove access</button>
+              {% else %}
+              <button class="btn-pms primary" onclick="linkUser({{ p.id }}, document.getElementById('lnk{{ p.id }}').value)">Link</button>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" style="color:#94A3B8; padding:16px;">No Team Leader profiles yet.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const PMS_CSRF = '{{ csrf_token }}';
+function pmsFlash(ok, msg) {
+  const el = document.getElementById('pmsFlash');
+  el.className = 'pms-flash ' + (ok ? 'ok' : 'err');
+  el.textContent = msg;
+}
+async function pmsPost(url, form) {
+  const resp = await fetch(url, {method:'POST',
+    headers:{'X-CSRFToken': PMS_CSRF},
+    body: form || new FormData()});
+  return resp.json();
+}
+async function createCycle() {
+  const m = document.getElementById('newMonth').value;
+  if (!m) { pmsFlash(false, 'Pick a month first.'); return; }
+  const fd = new FormData(); fd.append('month', m);
+  const j = await pmsPost('{% url "pms_cycle_create" %}', fd);
+  if (j.ok) { location.reload(); } else { pmsFlash(false, j.error); }
+}
+async function linkUser(profileId, username) {
+  if (username === '' && !confirm('Remove this Team Leader’s portal access?')) return;
+  const resp = await fetch('{% url "pms_link_user" %}', {method:'POST',
+    headers:{'X-CSRFToken': PMS_CSRF, 'Content-Type':'application/json'},
+    body: JSON.stringify({profile_id: profileId, username: username})});
+  const j = await resp.json();
+  if (j.ok) { location.reload(); } else { pmsFlash(false, j.error); }
+}
+async function advanceCycle(id, status) {
+  const warn = {
+    'input': 'Freeze locks every actual and scores the month. Continue?',
+    'calibration': 'Publish stamps final ratings and creates consequence actions. Continue?'
+  }[status];
+  if (warn && !confirm(warn)) return;
+  const j = await pmsPost('/payroll/pms/' + id + '/advance/');
+  if (j.ok) { pmsFlash(true, j.message); setTimeout(() => location.reload(), 600); }
+  else { pmsFlash(false, j.error); }
+}
+</script>
+{% endblock %}
