@@ -27,6 +27,24 @@
                 </div>
             </div>
 
+            {% if current_salary.offer_letter_salary is not None or current_salary.contract_salary is not None %}
+            <div class="salary-ref-view" title="Recorded from the paperwork. Not part of gross and not used in any calculation.">
+                {% if current_salary.offer_letter_salary is not None %}
+                <div class="salary-ref-item">
+                    <span class="salary-ref-label">As per offer letter</span>
+                    <span class="salary-ref-value">{{ current_salary.currency }} {{ current_salary.offer_letter_salary|floatformat:2 }}</span>
+                </div>
+                {% endif %}
+                {% if current_salary.contract_salary is not None %}
+                <div class="salary-ref-item">
+                    <span class="salary-ref-label">As per employment contract</span>
+                    <span class="salary-ref-value">{{ current_salary.currency }} {{ current_salary.contract_salary|floatformat:2 }}</span>
+                </div>
+                {% endif %}
+                <div class="salary-ref-hint">reference only — not used in any calculation</div>
+            </div>
+            {% endif %}
+
             <!-- Component breakdown -->
             <div class="salary-components">
                 {% if current_salary.basic %}
@@ -118,6 +136,8 @@
                             <th>Phone</th>
                             <th>Other</th>
                             <th>Gross</th>
+                            <th title="As per offer letter — reference only">Offer</th>
+                            <th title="As per employment contract — reference only">Contract</th>
                             <th>Status</th>
                             <th>Reason</th>
                             <th>By</th>
@@ -133,6 +153,8 @@
                             <td>{{ rev.phone|floatformat:2 }}</td>
                             <td>{{ rev.other_allowance|floatformat:2 }}</td>
                             <td class="salary-gross-cell">{{ rev.currency }} {{ rev.gross|floatformat:2 }}</td>
+                            <td class="salary-ref-cell">{% if rev.offer_letter_salary is not None %}{{ rev.offer_letter_salary|floatformat:2 }}{% else %}—{% endif %}</td>
+                            <td class="salary-ref-cell">{% if rev.contract_salary is not None %}{{ rev.contract_salary|floatformat:2 }}{% else %}—{% endif %}</td>
                             <td>
                                 <span class="salary-status-badge salary-status-{{ rev.status }}">
                                     {{ rev.get_status_display }}
@@ -213,6 +235,31 @@
                 </div>
             </div>
 
+            {% comment %}
+            Deliberately outside the component grid above: these two are what
+            the paperwork says, not components of pay. They are recorded for
+            reference and are excluded from gross, from the live preview and
+            from every payroll calculation. Blank is a real answer — it means
+            no figure is on record, which is not the same as a figure of zero.
+            {% endcomment %}
+            <div class="salary-ref-block">
+                <div class="salary-ref-note">Reference figures — stored for the record, not used in any calculation</div>
+                <div class="form-row-2">
+                    <div class="form-row">
+                        <label>Salary as per Offer Letter <span style="font-weight:400; color:var(--text-secondary);">(optional)</span></label>
+                        <input type="number" name="offer_letter_salary" min="0" step="0.01"
+                               value="{{ current_salary.offer_letter_salary|default_if_none:'' }}"
+                               placeholder="Not recorded">
+                    </div>
+                    <div class="form-row">
+                        <label>Salary as per Employment Contract <span style="font-weight:400; color:var(--text-secondary);">(optional)</span></label>
+                        <input type="number" name="contract_salary" min="0" step="0.01"
+                               value="{{ current_salary.contract_salary|default_if_none:'' }}"
+                               placeholder="Not recorded">
+                    </div>
+                </div>
+            </div>
+
             <div class="form-row">
                 <label>Reason for Revision <span style="font-weight:400; color:var(--text-secondary);">(optional)</span></label>
                 <input type="text" name="revision_reason"
@@ -230,6 +277,35 @@
 </div>
 
 <style>
+/* ── Reference figures (offer letter / contract) ─────────────────────
+   Visually separated from the components so they cannot be mistaken for
+   part of the gross: no bar, no share of the total, and a standing note
+   saying what they are. */
+.salary-ref-view {
+    display: flex; align-items: center; gap: 22px; flex-wrap: wrap;
+    margin: 0 0 18px; padding: 10px 14px; border-radius: 10px;
+    background: var(--bg-subtle, #f8fafc); border: 1px dashed var(--border-color, #e2e8f0);
+}
+.salary-ref-item { display: flex; flex-direction: column; gap: 2px; }
+.salary-ref-label {
+    font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.4px;
+    color: var(--text-secondary, #94a3b8); font-weight: 700;
+}
+.salary-ref-value { font-family: monospace; font-weight: 700; font-size: 0.95rem; }
+.salary-ref-hint {
+    margin-left: auto; font-size: 0.68rem; font-style: italic;
+    color: var(--text-secondary, #94a3b8);
+}
+.salary-ref-block {
+    margin: 4px 0 14px; padding: 10px 12px; border-radius: 10px;
+    border: 1px dashed var(--border-color, #e2e8f0);
+}
+.salary-ref-note {
+    font-size: 0.68rem; color: var(--text-secondary, #94a3b8);
+    margin-bottom: 8px; font-style: italic;
+}
+.salary-ref-cell { color: var(--text-secondary, #64748b); }
+
 /* ── Salary Structure — Current Gross Hero ──────────────────────────── */
 .salary-gross-wrap {
     text-align: center;

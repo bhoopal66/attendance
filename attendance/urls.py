@@ -34,6 +34,7 @@ urlpatterns = [
     path('set-period/', views.set_period, name='set_period'),
     # Employee Management (Admin)
     path('employees/', views.employee_management, name='employee_management'),
+    path('employees/create/', views.create_employee, name='create_employee'),
     path('employees/update/', views.update_employee, name='update_employee'),
     path('employees/bulk-update/', views.bulk_update_employees, name='bulk_update_employees'),
     path('employees/merge/', views.merge_employees, name='merge_employees'),

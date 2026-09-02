@@ -112,22 +112,52 @@
 .rr-empty { text-align: center; padding: 2.5rem 1rem; color: var(--text-secondary); font-size: .85rem; }
 .rr-emp-name { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 
-/* ── Category breakdown modal ─────────────────────────────────────────── */
+/* ── Per-employee month-by-month drill-down ────────────────────────────
+   Was a small centred card listing aggregated category totals for the whole
+   range. It answered "what was deducted overall" but not "which month", which
+   is the question anyone opening a name is actually asking. It is now a wide
+   panel carrying one row per month with the same columns as the payroll
+   summary, so the annual view expands into the monthly detail behind it. */
 .rr-modal-overlay {
-    display: none; position: fixed; inset: 0; background: rgba(15,23,42,.45);
-    z-index: 1000; align-items: center; justify-content: center;
+    position: fixed; inset: 0; background: rgba(15, 23, 42, .55);
+    display: none; align-items: flex-start; justify-content: center;
+    z-index: 1000; padding: 28px 18px; overflow: auto;
 }
 .rr-modal-overlay.active { display: flex; }
 .rr-modal {
-    background: var(--surface-color); border-radius: 14px; padding: 20px 22px;
-    min-width: 380px; max-width: 460px; max-height: 80vh; overflow-y: auto;
-    box-shadow: 0 10px 40px rgba(0,0,0,.2);
+    background: var(--card-bg, #fff); border-radius: 12px; padding: 0;
+    width: min(1500px, 98vw); box-shadow: 0 18px 45px rgba(15, 23, 42, .28);
 }
 .rr-modal-head {
-    display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px; border-bottom: 1px solid var(--border-color, #e2e8f0);
 }
 .rr-modal-title { font-weight: 700; font-size: .95rem; color: var(--text-primary); }
+.rr-modal-sub { font-size: .72rem; color: var(--text-secondary); font-weight: 400; margin-top: 2px; }
 .rr-modal-close { cursor: pointer; color: var(--text-secondary); font-size: 1rem; }
+/* The table is wider than most screens; it scrolls inside the panel rather
+   than pushing the page sideways. */
+.rr-mm-wrap { overflow-x: auto; max-height: 74vh; }
+.rr-mm { width: 100%; border-collapse: collapse; font-size: .72rem; }
+.rr-mm th, .rr-mm td { padding: 5px 7px; white-space: nowrap; border-bottom: 1px solid var(--border-color, #eef2f7); }
+.rr-mm thead th {
+    position: sticky; top: 0; z-index: 2; background: #fcfcfb; text-align: right;
+    font-size: .6rem; text-transform: uppercase; letter-spacing: .3px; color: #64748b; font-weight: 700;
+}
+.rr-mm thead th:first-child, .rr-mm tbody td:first-child, .rr-mm tfoot td:first-child { text-align: left; }
+.rr-mm tbody td, .rr-mm tfoot td { text-align: right; font-family: 'SF Mono', Consolas, monospace; }
+.rr-mm tbody td:first-child { font-family: inherit; font-weight: 600; }
+.rr-mm .grp { background: #f6f7fb; color: #334155; text-align: center; letter-spacing: .6px; }
+.rr-mm .edge { border-left: 1px solid var(--border-color, #e2e8f0); }
+.rr-mm .tot { border-left: 1px dashed var(--border-color, #e2e8f0); font-weight: 700; }
+.rr-mm tfoot td { background: #fcfcfb; font-weight: 700; border-top: 1px solid #cbd5e1; }
+.rr-mm .unpaid td { color: #94a3b8; font-style: italic; }
+.rr-mm .neg { color: #dc2626; }
+.rr-mm .pos { color: #15803d; }
+.rr-mm .muted-cell { color: #cbd5e1; }
+/* Rebuilt from the deduction entries rather than read from the lock — same
+   figure, weaker provenance, so it is marked instead of passing as locked. */
+.rr-mm .derived { text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: #cbd5e1; }
 .rr-modal table { width: 100%; border-collapse: collapse; font-size: .83rem; }
 .rr-modal td { padding: 6px 4px; }
 
@@ -330,10 +360,13 @@
 <div class="rr-modal-overlay" id="rrModalOverlay" onclick="if(event.target===this) rrCloseBreakdown()">
     <div class="rr-modal">
         <div class="rr-modal-head">
-            <div class="rr-modal-title" id="rrModalTitle">Breakdown</div>
+            <div>
+                <div class="rr-modal-title" id="rrModalTitle">Breakdown</div>
+                <div class="rr-modal-sub" id="rrModalSub"></div>
+            </div>
             <span class="rr-modal-close" onclick="rrCloseBreakdown()">✕</span>
         </div>
-        <div id="rrModalContent"></div>
+        <div class="rr-mm-wrap" id="rrModalContent"></div>
     </div>
 </div>
 
@@ -343,33 +376,135 @@ const RR_ROWS = [
     {
         name: '{{ row.employee_name|escapejs }}',
         currency: '{{ row.currency }}',
-        categories: {{ row.categories_json|default:"{}"|safe }},
+        section: '{{ row.department|escapejs }}',
+        months: {{ row.months_json|default:"[]"|safe }},
+        net_payroll: {{ row.net_payroll|default:0 }},
+        total_deductions: {{ row.total_deductions|default:0 }},
+        total_additions: {{ row.total_additions|default:0 }},
         final_salary: {{ row.final_salary|default:0 }},
         months_included: {{ row.months_included }},
         months_total: {{ row.months_total }}
     }{% if not forloop.last %},{% endif %}
     {% endfor %}
 ];
-const RR_CAT_LABELS = {{ cat_labels_json|default:"{}"|safe }};
+
+/* One row per month, columns matching the payroll summary's per-employee row.
+   Every month in the window is listed, including months with no locked
+   PaidSalaryRecord — those render as "not paid" rather than vanishing, so an
+   incomplete year is visible instead of just being a smaller total. */
+/* Column labels come from the server, built from the same DeductionType
+   registry payroll aggregates by — a hard-coded list here silently dropped
+   every category added since (loan repayments among them) from the itemized
+   columns while their amounts stayed inside the total. */
+const RR_DED_COLS = {{ ded_col_labels_json|safe }};
+const RR_ADD_COLS = {{ add_col_labels_json|safe }};
 
 function rrOpenBreakdown(idx) {
     const row = RR_ROWS[idx];
     if (!row) return;
-    const fmt = v => Number(v).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
-    const entries = Object.entries(row.categories || {});
-    let rowsHtml = entries.map(([k, v]) => `
-        <tr><td style="color:var(--text-secondary);">${RR_CAT_LABELS[k] || k}</td>
-            <td style="text-align:right; font-family:monospace;">${row.currency} ${fmt(v)}</td></tr>
-    `).join('');
-    if (!rowsHtml) {
-        rowsHtml = `<tr><td colspan="2" style="color:var(--text-secondary); padding:10px 4px;">No itemized entries across this range.</td></tr>`;
-    }
-    document.getElementById('rrModalTitle').textContent = `${row.name} — ${row.months_included}/${row.months_total} months`;
+    const fmt = v => Number(v || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    const cur = row.currency;
+
+    /* A zero is shown as a dash: on a table this wide, columns of 0.00 read as
+       data and hide the figures that matter.
+
+       null is NOT zero and must not look like it. It means the figure is
+       unknowable — either the category was never counted toward this
+       employee's total (attendance already priced into Net Payroll), or the
+       month was locked before itemized breakdowns were recorded. Those cells
+       carry an explanation instead of a number, the same way the dashboard
+       handles them. */
+    const cell = (v, cls) => (Number(v) ? `<td class="${cls || ''}">${fmt(v)}</td>`
+                                        : `<td class="${cls || ''} muted-cell">—</td>`);
+    const na = (cls, why) => `<td class="${cls || ''} muted-cell" title="${why}">–</td>`;
+    const signed = (v, sign, cls, why) => {
+        if (v === null || v === undefined) return na(cls, why);
+        return Number(v) ? `<td class="${cls || ''}">${sign}${fmt(v)}</td>`
+                         : `<td class="${cls || ''} muted-cell">—</td>`;
+    };
+    const WHY_UNCAPTURED = 'Itemized breakdown was not captured when this month was locked, and the deduction entries on file no longer add up to the locked total, so the split cannot be shown. The total beside it is the locked figure and is authoritative.';
+    const WHY_DERIVED = 'Rebuilt from the deduction entries on file — this month was locked before the itemized split was stored. Shown because these figures add up exactly to the locked total beside them.';
+    const WHY_IN_NET = 'Already reflected in Net Payroll — this salary is scaled by attendance, so it is not deducted a second time.';
+
+    const months = row.months || [];
+    const span = 6 + RR_DED_COLS.length + RR_ADD_COLS.length + 6;
+    const body = months.map(m => {
+        if (!m.paid) {
+            return `<tr class="unpaid"><td>${m.label}</td>
+                    <td colspan="${span - 1}" style="text-align:left;font-family:inherit;">not marked as paid — no locked figures for this month</td></tr>`;
+        }
+        return `<tr>
+            <td>${m.label}</td>
+            ${cell(m.offer_salary)}
+            ${cell(m.net_payroll, 'edge')}
+            ${m.deductions.map(v => signed(v, '-', m.ded_derived ? 'neg derived' : 'neg', m.ded_uncaptured ? WHY_UNCAPTURED : (m.ded_derived ? WHY_DERIVED : WHY_IN_NET))).join('')}
+            ${signed(m.carryover_in, '-', 'neg')}
+            ${signed(m.total_deductions, '-', 'neg tot')}
+            ${m.additions.map(v => signed(v, '+', m.add_derived ? 'pos derived' : 'pos', m.add_derived ? WHY_DERIVED : WHY_UNCAPTURED)).join('')}
+            ${signed(m.total_additions, '+', 'pos tot')}
+            ${cell(m.paid_leave_value, 'edge')}
+            ${cell(m.annual_leave_value)}
+            ${cell(m.carryover_out)}
+            <td class="tot">${fmt(m.final_salary)}</td>
+            <td style="font-family:inherit;">${m.payment_date || '—'}</td>
+            <td style="font-family:inherit;">${m.payment_method || '—'}${m.is_partial ? ' <span style="color:#b45309;">(partial)</span>' : ''}</td>
+        </tr>`;
+    }).join('');
+
+    const sum = key => months.reduce((a, m) => a + (m.paid ? Number(m[key] || 0) : 0), 0);
+    const sumIdx = (key, i) => months.reduce((a, m) => a + (m.paid ? Number((m[key] || [])[i] || 0) : 0), 0);
+    /* A column whose every month is unknown totals to nothing knowable. */
+    const allNull = (key, i) => months.filter(m => m.paid).every(m => (m[key] || [])[i] === null);
+
+    const foot = `<tr>
+        <td>Total</td>
+        ${cell(sum('offer_salary'))}
+        ${cell(sum('net_payroll'), 'edge')}
+        ${RR_DED_COLS.map((_, i) => signed(allNull('deductions', i) ? null : sumIdx('deductions', i), '-', 'neg', WHY_UNCAPTURED)).join('')}
+        ${signed(sum('carryover_in'), '-', 'neg')}
+        ${signed(sum('total_deductions'), '-', 'neg tot')}
+        ${RR_ADD_COLS.map((_, i) => signed(allNull('additions', i) ? null : sumIdx('additions', i), '+', 'pos', WHY_UNCAPTURED)).join('')}
+        ${signed(sum('total_additions'), '+', 'pos tot')}
+        ${cell(sum('paid_leave_value'), 'edge')}
+        ${cell(sum('annual_leave_value'))}
+        <!-- Carryover Out is deliberately not totalled: a carryover re-books
+             itself every month it survives, so summing the column would count
+             the same unrecovered balance once per month it stayed open. -->
+        <td class="muted-cell" title="Not totalled — a carryover re-books itself every month it survives, so a sum would count the same balance repeatedly."></td>
+        <td class="tot">${fmt(sum('final_salary'))}</td>
+        <td colspan="2"></td>
+    </tr>`;
+
+    document.getElementById('rrModalTitle').textContent = row.name;
+    document.getElementById('rrModalSub').textContent =
+        `${row.section || '—'} · ${cur} · ${row.months_included} of ${row.months_total} months paid`;
     document.getElementById('rrModalContent').innerHTML = `
-        <table>
-            ${rowsHtml}
-            <tr><td style="font-weight:700; border-top:1px solid var(--border-color); padding-top:8px;">Final Salary (sum)</td>
-                <td style="text-align:right; font-family:monospace; font-weight:700; border-top:1px solid var(--border-color); padding-top:8px;">${row.currency} ${fmt(row.final_salary)}</td></tr>
+        <table class="rr-mm">
+            <thead>
+                <tr>
+                    <th rowspan="2">Month</th>
+                    <th rowspan="2" title="Contracted monthly salary at the time this month was locked.">As per<br>Offer Letter</th>
+                    <th rowspan="2" class="edge" title="After attendance scaling and commission, before deductions.">Net Payroll</th>
+                    <th class="grp" colspan="${RR_DED_COLS.length + 2}">DEDUCTIONS (${cur})</th>
+                    <th class="grp" colspan="${RR_ADD_COLS.length + 1}">ADDITIONS (${cur})</th>
+                    <th class="grp" colspan="2" title="Already inside Net Payroll — shown for information, never added again.">PAID LEAVE</th>
+                    <th rowspan="2">Carryover<br>Out</th>
+                    <th rowspan="2">Final Salary</th>
+                    <th rowspan="2">Paid On</th>
+                    <th rowspan="2">Method</th>
+                </tr>
+                <tr>
+                    ${RR_DED_COLS.map((c, i) => `<th${i === 0 ? ' class="edge"' : ''}>${c}</th>`).join('')}
+                    <th>Carryover In</th>
+                    <th class="tot">Total</th>
+                    ${RR_ADD_COLS.map((c, i) => `<th${i === 0 ? ' class="edge"' : ''}>${c}</th>`).join('')}
+                    <th class="tot">Total</th>
+                    <th class="edge">Approved Leave</th>
+                    <th>Annual Leave</th>
+                </tr>
+            </thead>
+            <tbody>${body || `<tr><td colspan="${span}" style="text-align:left;font-family:inherit;color:var(--text-secondary);padding:12px;">No months in this window.</td></tr>`}</tbody>
+            <tfoot>${foot}</tfoot>
         </table>
     `;
     document.getElementById('rrModalOverlay').classList.add('active');

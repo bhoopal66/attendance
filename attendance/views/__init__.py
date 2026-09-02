@@ -46,6 +46,7 @@ from .api import (
 )
 from .employee_management import (
     employee_management,
+    create_employee,
     update_employee,
     bulk_update_employees,
     merge_employees,
@@ -124,6 +125,7 @@ __all__ = [
     'set_period',
     # Employee Management
     'employee_management',
+    'create_employee',
     'update_employee',
     'bulk_update_employees',
     'merge_employees',

@@ -172,10 +172,74 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 
 // ============================================
+// In-place refresh (keeps the calendar modal open)
+// ============================================
+
+/**
+ * Re-fetch the current report page in the background and swap in the fresh markup
+ * for one employee only — their calendar panel inside the open modal, and their row
+ * in the list behind it. Used instead of window.location.reload() after an edit so
+ * the admin stays on the same employee's calendar and can keep marking days.
+ *
+ * The server re-renders the day cells (status, colours, summary totals), so nothing
+ * about the status calculation is duplicated here.
+ *
+ * @param {string} empKey  "<kind>-<id>", e.g. "inhouse-12"
+ * @param {number} [day]   day-of-month to flash as just-saved
+ */
+function refreshEmployeeView(empKey, day) {
+    return fetch(window.location.href, {
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    })
+        .then(response => response.text())
+        .then(html => {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+
+            const freshPanel = doc.getElementById('cal-' + empKey);
+            const livePanel = document.getElementById('cal-' + empKey);
+            if (freshPanel && livePanel) {
+                livePanel.innerHTML = freshPanel.innerHTML;
+                if (day) flashDayCell(livePanel, day);
+            }
+
+            const selector = '.emp-row[data-emp-key="' + empKey + '"]';
+            const freshRow = doc.querySelector(selector);
+            const liveRow = document.querySelector(selector);
+            if (freshRow && liveRow) {
+                // Preserve the live-search visibility the row already had.
+                const display = liveRow.style.display;
+                liveRow.innerHTML = freshRow.innerHTML;
+                liveRow.className = freshRow.className;
+                liveRow.style.display = display;
+            }
+        })
+        .catch(() => { /* stale figures are recoverable; a lost modal is not */ });
+}
+
+function flashDayCell(panel, day) {
+    const cells = panel.querySelectorAll('.att-d');
+    for (const cell of cells) {
+        const dn = cell.querySelector('.dn');
+        if (dn && dn.textContent.trim() === String(day)) {
+            cell.classList.add('just-saved');
+            setTimeout(() => cell.classList.remove('just-saved'), 1600);
+            break;
+        }
+    }
+}
+
+// ============================================
 // Edit Modal Functions (in-house)
 // ============================================
 
-function openEditModal(employeeId, employeeName, day, firstIn, lastOut, isWfh, isPaidLeave) {
+// Shift for the day currently open in the editor, used by the quick-mark
+// buttons. Set from the day cell (which knows its own Saturday / special-period
+// shift) with the employee's default as a fallback for days that have none.
+let currentEditShift = { start: '', end: '', isSaturday: false };
+
+function openEditModal(employeeId, employeeName, day, firstIn, lastOut, isWfh, isPaidLeave,
+                       shiftStart, shiftEnd) {
     const modal = document.getElementById('editModal');
     if (!modal) return;
 
@@ -198,6 +262,21 @@ function openEditModal(employeeId, employeeName, day, firstIn, lastOut, isWfh, i
     document.getElementById('editWfh').checked = isWfh || false;
     document.getElementById('editPaidLeave').checked = isPaidLeave || false;
 
+    // Sundays carry no shift of their own — fall back to the employee's.
+    const panel = document.getElementById('cal-inhouse-' + employeeId);
+    currentEditShift = {
+        start: shiftStart || (panel && panel.dataset.defaultShiftStart) || '',
+        end: shiftEnd || (panel && panel.dataset.defaultShiftEnd) || '',
+        isSaturday: new Date(selectedYear, selectedMonth - 1, day).getDay() === 6
+    };
+    document.querySelectorAll('.qm-btn').forEach(b => b.classList.remove('active'));
+    const hint = document.getElementById('quickMarkHint');
+    if (hint) {
+        hint.textContent = currentEditShift.start && currentEditShift.end
+            ? `Present fills ${currentEditShift.start}–${currentEditShift.end} (this day's shift). Review, then save.`
+            : 'No shift on file for this day — enter the times by hand.';
+    }
+
     // Clear any previous messages
     const msgEl = document.getElementById('modalMessage');
     msgEl.style.display = 'none';
@@ -211,6 +290,69 @@ function closeEditModal() {
     if (modal) {
         modal.classList.remove('show');
     }
+}
+
+/**
+ * Fill the day editor for one of the three states HR marks by hand.
+ *
+ * The times are what the server scores, so they are chosen to land on the
+ * intended status under the existing rules in _compute_inhouse_calendar:
+ *   present — exactly the day's shift, so first_in <= shift_start (not late)
+ *             and worked seconds >= the shift's duration.
+ *   half    — arrival after 12:00, which is what makes a day a half day.
+ *   absent  — no times at all, and no WFH/paid-leave flag that would override.
+ *
+ * Nothing is saved here; the fields stay editable so an unusual day can be
+ * adjusted before saving.
+ */
+function setQuickMarkHint(text) {
+    const hint = document.getElementById('quickMarkHint');
+    if (hint) hint.textContent = text;
+}
+
+function quickMark(kind) {
+    const firstIn = document.getElementById('editFirstIn');
+    const lastOut = document.getElementById('editLastOut');
+    const wfh = document.getElementById('editWfh');
+    const paidLeave = document.getElementById('editPaidLeave');
+
+    if (kind === 'present') {
+        if (!currentEditShift.start || !currentEditShift.end) {
+            setQuickMarkHint('No shift on file for this day — enter the times by hand.');
+            return;
+        }
+        firstIn.value = currentEditShift.start;
+        lastOut.value = currentEditShift.end;
+        wfh.checked = false;
+        paidLeave.checked = false;
+    } else if (kind === 'half') {
+        if (!currentEditShift.end) {
+            setQuickMarkHint('No shift end on file for this day — enter the times by hand.');
+            return;
+        }
+        // 12:30 rather than 12:00 so a shift that itself starts at noon still
+        // reads as an after-noon arrival.
+        firstIn.value = '12:30';
+        lastOut.value = currentEditShift.end;
+        wfh.checked = false;
+        paidLeave.checked = false;
+        if (currentEditShift.isSaturday) {
+            // Saturday is a 10:00–14:00 shift and the half-day rule is
+            // "arrived after noon", which Saturday is explicitly excluded from.
+            // Say so rather than let the saved day come back as Late.
+            setQuickMarkHint('Heads up: Saturday has no half-day state — this will save as Late/Early.');
+        }
+    } else if (kind === 'absent') {
+        firstIn.value = '';
+        lastOut.value = '';
+        wfh.checked = false;
+        paidLeave.checked = false;
+    }
+
+    document.querySelectorAll('.qm-btn').forEach(b => b.classList.remove('active'));
+    const map = { present: '.qm-present', half: '.qm-half', absent: '.qm-absent' };
+    const btn = document.querySelector(map[kind]);
+    if (btn) btn.classList.add('active');
 }
 
 // Handle edit form submission
@@ -247,14 +389,16 @@ document.addEventListener('DOMContentLoaded', function () {
                 .then(response => response.json())
                 .then(data => {
                     saveBtn.disabled = false;
-                    saveBtn.textContent = 'Save';
+                    saveBtn.textContent = 'Save Changes';
 
                     if (data.success) {
                         msgEl.className = 'modal-message success';
                         msgEl.textContent = '✓ ' + data.message;
                         msgEl.style.display = 'block';
 
-                        setTimeout(() => { window.location.reload(); }, 1000);
+                        const empKey = 'inhouse-' + formData.employee_id;
+                        const day = parseInt(formData.date.slice(8, 10), 10);
+                        refreshEmployeeView(empKey, day).then(() => { closeEditModal(); });
                     } else {
                         msgEl.className = 'modal-message error';
                         msgEl.textContent = '✗ ' + (data.error || 'Failed to save');
@@ -263,7 +407,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 })
                 .catch(error => {
                     saveBtn.disabled = false;
-                    saveBtn.textContent = 'Save';
+                    saveBtn.textContent = 'Save Changes';
                     msgEl.className = 'modal-message error';
                     msgEl.textContent = '✗ Network error. Please try again.';
                     msgEl.style.display = 'block';
@@ -344,13 +488,15 @@ document.addEventListener('DOMContentLoaded', function() {
         .then(r => r.json())
         .then(data => {
             if (data.success) {
-                msg.textContent = 'Saved! Reload to see updated calendar.';
+                msg.textContent = 'Saved.';
                 msg.className = 'modal-message success';
                 msg.style.display = 'block';
-                setTimeout(function() {
-                    closeRemoteEditModal();
-                    window.location.reload();
-                }, 900);
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Save Changes';
+
+                const empKey = 'remote-' + payload.employee_id;
+                const day = parseInt(payload.date.slice(8, 10), 10);
+                refreshEmployeeView(empKey, day).then(function() { closeRemoteEditModal(); });
             } else {
                 msg.textContent = data.error || 'Failed to save.';
                 msg.className = 'modal-message error';

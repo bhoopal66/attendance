@@ -34,7 +34,6 @@ one renders an empty table rather than silently reusing the other tab's):
                     {% if totals.inr %}<span class="s-inr">₹ {{ totals.inr|floatformat:2|intcomma }}</span>{% endif %}
                     {% if totals.npr %}<span class="s-npr">Rs. {{ totals.npr|floatformat:2|intcomma }}</span>{% endif %}
                 </div>
-                <a class="btn-pdf" href="?format=pdf&tab={{ tab_slug }}&month={{ selected_month }}&year={{ selected_year }}">&#8595; PDF</a>
                 <a class="btn-print-rep" href="?format=print&tab={{ tab_slug }}&month={{ selected_month }}&year={{ selected_year }}" target="_blank">&#128424; Print</a>
             </div>
         </div>

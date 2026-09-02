@@ -8,6 +8,7 @@ from . import views_audit
 from . import views_notes
 from . import views_range_report
 from . import views_deduction_types
+from . import views_deduction_ledger
 from . import views_loans
 from . import views_rules
 from . import views_paid_holidays
@@ -59,6 +60,9 @@ urlpatterns = [
     path('api/deductions/add/', views.add_deduction, name='add_deduction'),
     path('api/deductions/delete/<int:deduction_id>/', views.delete_deduction_entry, name='delete_deduction_entry'),
     path('api/deductions/autofill/', views.autofill_deduction, name='autofill_deduction'),
+    # Per-employee deduction/addition ledger (Deductions tab drill-down)
+    path('api/deduction-ledger/<str:emp_type>/<int:emp_id>/',
+         views_deduction_ledger.deduction_ledger_api, name='deduction_ledger_api'),
     # Carryover skip/unskip
     path('api/carryover/<int:carryover_id>/toggle-skip/', views.toggle_carryover_skip, name='toggle_carryover_skip'),
     # Payslip download

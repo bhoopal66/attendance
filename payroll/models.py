@@ -1404,6 +1404,7 @@ class Loan(models.Model):
     #: created with a matching type without a translation table.
     PURPOSE_CHOICES = [
         ('advance', 'Salary Advance'),
+        ('wps', 'WPS'),
         ('visa_cost', 'Visa Cost'),
         ('asset', 'Asset / Equipment'),
         ('training', 'Training Cost'),

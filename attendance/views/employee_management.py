@@ -30,6 +30,8 @@ ALLOWED_UPDATE_FIELDS = {
     'tcr_id',
     # payroll fields
     'currency', 'payroll_type', 'is_fixed_salary', 'visa_provider', 'salary_cycle_start_day',
+    # attendance source (Employee only — RemoteEmployee derives status from call minutes)
+    'attendance_source',
     # remote sales onboarding fields (RemoteEmployee only)
     'warning_count', 'last_warning_date',
 }
@@ -63,6 +65,9 @@ def _serialize_employee(emp, emp_type, remote_by_tcr=None, inhouse_by_tcr=None):
     data['payroll_type'] = getattr(emp, 'payroll_type', 'attendance') or 'attendance'
     data['visa_provider'] = getattr(emp, 'visa_provider', '') or ''
     data['salary_cycle_start_day'] = getattr(emp, 'salary_cycle_start_day', 21) or 21
+    # Blank for remote employees — the field does not exist there, and an
+    # invented default would read as a deliberate answer.
+    data['attendance_source'] = getattr(emp, 'attendance_source', '') or ''
     data['warning_count'] = getattr(emp, 'warning_count', 0) or 0
     last_warning_date = getattr(emp, 'last_warning_date', None)
     data['last_warning_date'] = last_warning_date.strftime('%Y-%m-%d') if last_warning_date else ''
@@ -151,6 +156,143 @@ def _get_employee_by_type(employee_id, employee_type):
 
 @login_required
 @user_passes_test(section_required('employees'), login_url='/report/')
+@require_http_methods(["POST"])
+def create_employee(request):
+    """Create an in-house employee by hand, for someone with no biometric record.
+
+    In-house only, deliberately. A RemoteEmployee's day status is derived from
+    call minutes rather than stored, so "mark this day present" has nowhere to
+    live on that model; an Employee row covers every payroll section a manually
+    tracked person can belong to.
+
+    Everything downstream then treats them as an ordinary attendance-based
+    employee — the payroll math, the summaries and the calendar are untouched.
+    The only difference is that HR writes the AttendanceRecord rows instead of
+    the upload.
+    """
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
+
+    name = (data.get('name') or '').strip()
+    if not name:
+        return JsonResponse({'success': False, 'error': 'Name is required'}, status=400)
+
+    department = (data.get('department') or '').strip()
+    # Required, and not merely for tidiness: payroll.services_payroll_engine
+    # .select_employees() picks in-house staff by department='Admin' or
+    # department='Sales'. An employee with neither lands in NO payroll section
+    # and is silently never paid — no error, no empty row, just absence. Better
+    # to refuse the record than to create one that cannot be paid.
+    valid_departments = {c[0] for c in Employee.DEPARTMENT_CHOICES}
+    if department not in valid_departments:
+        return JsonResponse({
+            'success': False,
+            'error': ('Department must be one of: ' + ', '.join(sorted(valid_departments)) +
+                      '. Without it the employee would not appear in any payroll section.'),
+        }, status=400)
+
+    joining_date = (data.get('joining_date') or '').strip()
+    try:
+        joining_obj = datetime.date.fromisoformat(joining_date) if joining_date else None
+    except ValueError:
+        return JsonResponse({'success': False, 'error': 'Joining date is not a valid date'},
+                            status=400)
+
+    # The company employee ID, always supplied by HR — nothing is generated
+    # here. Its format is enforced by the model's TCR\d+ validator on
+    # full_clean() below, and its uniqueness by the column itself.
+    tcr_id = (data.get('tcr_id') or '').strip().upper()
+
+    person_id = (data.get('person_id') or '').strip()
+    if not person_id and not tcr_id:
+        # person_id is required at the database level and is the identifier
+        # shown on the report and in the profile URL. With no fingerprint slot
+        # to use, the TCR ID has to be the one, so it cannot also be blank.
+        return JsonResponse({
+            'success': False,
+            'error': ('Enter a TCR ID. It becomes this employee\'s identifier '
+                      'when they have no fingerprint Person ID.'),
+        }, status=400)
+
+    if person_id:
+        # An admin who already knows the machine slot can pre-register the
+        # employee against it; they are biometric from the start and the next
+        # upload will find them via Tier 0 instead of creating a duplicate.
+        attendance_source = Employee.SOURCE_BIOMETRIC
+        if Employee.objects.filter(person_id=person_id, name=name).exists():
+            return JsonResponse({
+                'success': False,
+                'error': f'An employee named {name} already exists with person ID {person_id}.',
+            }, status=400)
+    else:
+        # No machine slot, so person_id — a required field, and the identifier
+        # shown on the report and in the profile URL — carries the TCR ID HR
+        # gave. The machine only ever exports numeric IDs (_clean_id even
+        # strips their leading zeros), so a TCR-prefixed value cannot collide
+        # with a real slot.
+        person_id = tcr_id
+        attendance_source = Employee.SOURCE_MANUAL
+
+    emp = Employee(
+        person_id=person_id,
+        name=name,
+        department=department,
+        tcr_id=tcr_id or None,
+        joining_date=joining_obj,
+        attendance_source=attendance_source,
+    )
+
+    optional = ('email', 'phone', 'location', 'team', 'visa_provider')
+    for field in optional:
+        if data.get(field):
+            setattr(emp, field, data[field])
+
+    if data.get('salary') not in (None, ''):
+        emp.salary = data['salary']
+    if data.get('currency'):
+        emp.currency = data['currency']
+    if data.get('payroll_type'):
+        emp.payroll_type = data['payroll_type']
+    if data.get('shift_start'):
+        emp.shift_start = data['shift_start']
+    if data.get('shift_end'):
+        emp.shift_end = data['shift_end']
+    emp.is_fixed_salary = bool(data.get('is_fixed_salary'))
+
+    try:
+        emp.full_clean()
+        emp.save()
+    except ValidationError as e:
+        flat = '; '.join(
+            f"{f}: {', '.join(msgs)}" for f, msgs in e.message_dict.items()
+        ) if hasattr(e, 'message_dict') else str(e)
+        return JsonResponse({'success': False, 'error': flat}, status=400)
+    except Exception:
+        logger.exception("Error creating employee '%s'", name)
+        return JsonResponse({'success': False, 'error': 'Failed to create employee.'}, status=500)
+
+    from ..audit import log_audit
+    log_audit(
+        request.user.username, 'create', emp,
+        note=(f'Employee added manually via Employee Management '
+              f'(attendance source: {emp.get_attendance_source_display()})'),
+    )
+
+    logger.info(
+        "Employee created: '%s' (id=%s, person_id=%s, source=%s) by %s",
+        emp.name, emp.id, emp.person_id, emp.attendance_source, request.user.username,
+    )
+    return JsonResponse({
+        'success': True,
+        'message': f'{emp.name} added.',
+        'employee': _serialize_employee(emp, 'inhouse'),
+    })
+
+
+@login_required
+@user_passes_test(section_required('employees'), login_url='/report/')
 def update_employee(request):
     """API endpoint to update employee data."""
     if request.method != 'POST':
@@ -183,8 +325,10 @@ def update_employee(request):
             for field in ALLOWED_UPDATE_FIELDS:
                 if field not in data or field == 'salary_cycle_start_day':
                     continue
-                # designation/warning fields only exist on RemoteEmployee
-                if field in ('designation', 'warning_count', 'last_warning_date') and not hasattr(emp, field):
+                # designation/warning fields only exist on RemoteEmployee,
+                # attendance_source only on Employee
+                if field in ('designation', 'warning_count', 'last_warning_date',
+                             'attendance_source') and not hasattr(emp, field):
                     continue
                 value = data[field]
                 if field in ('email', 'phone', 'department', 'location', 'team', 'designation',
@@ -252,8 +396,10 @@ def update_employee(request):
     for field in ALLOWED_UPDATE_FIELDS:
         if field not in data or field == 'salary_cycle_start_day':
             continue
-        # designation/warning fields only exist on RemoteEmployee
-        if field in ('designation', 'warning_count', 'last_warning_date') and not hasattr(emp, field):
+        # designation/warning fields only exist on RemoteEmployee,
+        # attendance_source only on Employee
+        if field in ('designation', 'warning_count', 'last_warning_date',
+                     'attendance_source') and not hasattr(emp, field):
             continue
         value = data[field]
         if field in ('email', 'phone', 'department', 'location', 'team', 'designation',
@@ -380,6 +526,23 @@ def _merge_inhouse_employees(keep, drop):
     # Archive drop's current person_id so future uploads still resolve correctly
     EmployeeIDAlias.objects.get_or_create(employee=keep, person_id=drop.person_id)
 
+    # If a manually-marked record absorbs a biometric one, the survivor is
+    # biometric from here on: it now holds machine punches and the machine's
+    # slot. Left as 'manual' it would keep being skipped by every matching
+    # tier in _lookup_or_create_employee — including the alias just written
+    # above — and the next upload would create a THIRD record for the same
+    # person, which is precisely the duplicate the merge was meant to end.
+    # The machine id is taken over directly rather than left to resolve via
+    # the alias, so the very next upload matches on the Tier 0 fast path.
+    # Applied AFTER drop.delete() below: the two records usually share a name,
+    # and Employee is unique on (person_id, name).
+    promote_to_person_id = (
+        drop.person_id
+        if (keep.attendance_source == Employee.SOURCE_MANUAL
+            and drop.attendance_source == Employee.SOURCE_BIOMETRIC)
+        else None
+    )
+
     # Rebuild keep's monthly summaries. The transfers above are bulk queryset
     # updates, so the MonthlySummary invalidation signals never fire for them,
     # and the summary rows carried over from drop describe only drop's half of
@@ -395,6 +558,17 @@ def _merge_inhouse_employees(keep, drop):
         _store_summary(keep, _year, _month)
 
     drop.delete()
+
+    if promote_to_person_id:
+        old_manual_id = keep.person_id
+        keep.person_id = promote_to_person_id
+        keep.attendance_source = Employee.SOURCE_BIOMETRIC
+        keep.save(update_fields=['person_id', 'attendance_source', 'updated_at'])
+        logger.info(
+            "Merge promoted manually-marked employee %s (id=%s) to biometric: "
+            "person_id %s → %s",
+            keep.name, keep.id, old_manual_id, keep.person_id,
+        )
 
 
 def _merge_remote_employees(keep, drop):

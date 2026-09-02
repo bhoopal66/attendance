@@ -51,3 +51,18 @@ def dictsumby_nested(lst, key_path):
         except (TypeError, ValueError):
             pass
     return round(total, 2)
+
+@register.filter
+def index(sequence, position):
+    """Item at `position` in a list, or None.
+
+    Needed where two parallel lists are rendered together — the addition
+    columns and their AED equivalents — because Django's template language
+    has no way to walk two sequences at once. Out-of-range and non-list
+    inputs return None rather than raising, so a shorter list renders as
+    "no value" instead of breaking the page.
+    """
+    try:
+        return sequence[position]
+    except (IndexError, KeyError, TypeError):
+        return None

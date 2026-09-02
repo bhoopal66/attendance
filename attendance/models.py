@@ -626,6 +626,42 @@ class Employee(BaseEmployee):
     """In-house employee tracked via attendance machine."""
     person_id = models.CharField(max_length=50, db_index=True)
 
+    # Where this employee's daily attendance comes from.
+    #
+    # Deliberately on Employee and not on BaseEmployee: a RemoteEmployee's day
+    # status is DERIVED from call minutes rather than stored, so the field
+    # would not mean anything there, and a field that silently does nothing on
+    # half the employees is exactly the kind of thing that gets trusted later
+    # and turns out never to have been read.
+    #
+    # This changes NO payroll arithmetic. A manually-marked employee is an
+    # ordinary attendance-based employee — same AttendanceRecord rows, same
+    # deductions, same summaries. The only thing it governs is who is allowed
+    # to WRITE those rows: the biometric upload skips manual employees when
+    # matching by name/alias, so an unrelated same-named person appearing in a
+    # machine export can never quietly take over a hand-maintained record and
+    # change what it gets paid on.
+    SOURCE_BIOMETRIC = 'biometric'
+    SOURCE_MANUAL = 'manual'
+    ATTENDANCE_SOURCE_CHOICES = [
+        (SOURCE_BIOMETRIC, 'Biometric machine'),
+        (SOURCE_MANUAL, 'Marked manually by HR'),
+    ]
+    attendance_source = models.CharField(
+        max_length=20,
+        choices=ATTENDANCE_SOURCE_CHOICES,
+        default=SOURCE_BIOMETRIC,
+        db_index=True,
+        help_text="Biometric: days come from the fingerprint machine upload. "
+                  "Manual: HR marks each day on the attendance calendar by hand, "
+                  "and the upload will never adopt this record.",
+    )
+
+    @property
+    def is_manually_marked(self):
+        """True when HR keys this employee's attendance in by hand."""
+        return self.attendance_source == self.SOURCE_MANUAL
+
     shift_start = models.TimeField(
         null=True, blank=True,
         help_text="Expected arrival time for Mon-Fri (e.g., 09:30). Saturday is always 10:00-14:00."
@@ -865,6 +901,10 @@ class SalaryStructure(models.Model):
     ----------
     basic, housing, transport, phone, other_allowance  → gross = sum of all five
 
+    `offer_letter_salary` and `contract_salary` sit alongside these as
+    reference-only records of what the paperwork states. They are never summed
+    into gross and no calculation reads them.
+
     Immutability
     ------------
     Rows are never edited after creation.  The admin class enforces this.
@@ -917,6 +957,28 @@ class SalaryStructure(models.Model):
     other_allowance = models.DecimalField(
         max_digits=12, decimal_places=2, default=0,
         help_text="Any other allowance not covered above",
+    )
+
+    # ── Reference figures — recorded, never calculated with ─────────────────
+    # The offer letter and the signed contract are the documents HR is asked
+    # about when a figure is disputed, and the two do not always agree with
+    # each other or with the components above. They are kept here so the
+    # answer is on the record rather than in someone's inbox.
+    #
+    # NULL, not 0: "no figure recorded" and "a figure of zero" are different
+    # answers to that question, and a default of 0 would make every existing
+    # revision claim a zero-dirham offer letter. Nothing reads these — not
+    # gross, not payroll, not gratuity — by design.
+    offer_letter_salary = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Monthly salary as stated in the offer letter. Reference "
+                  "only — excluded from gross and from every calculation.",
+    )
+    contract_salary = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Monthly salary as stated in the employment contract. "
+                  "Reference only — excluded from gross and from every "
+                  "calculation.",
     )
 
     currency = models.CharField(
@@ -977,7 +1039,12 @@ class SalaryStructure(models.Model):
 
     @property
     def gross(self):
-        """Total gross salary = sum of all five components."""
+        """Total gross salary = sum of all five components.
+
+        `offer_letter_salary` and `contract_salary` are deliberately NOT part
+        of this sum: they are what the paperwork says, recorded for reference,
+        while gross is what the components add up to and what payroll pays.
+        """
         return (
             (self.basic or 0)
             + (self.housing or 0)
@@ -1382,6 +1449,7 @@ class Recoverable(models.Model):
     RECOVERABLE_TYPES = [
         ('visa_cost',   'Visa Cost'),
         ('advance',     'Salary Advance'),
+        ('wps',         'WPS'),
         ('asset',       'Asset / Equipment'),
         ('training',    'Training Cost'),
         ('air_ticket',  'Air Ticket'),

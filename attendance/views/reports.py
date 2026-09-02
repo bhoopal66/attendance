@@ -87,6 +87,13 @@ def _compute_inhouse_calendar(employee, days_in_month, selected_year, selected_m
             (day_shift_start.hour * 60 + day_shift_start.minute)
         ) * 60 if day_shift_start and day_shift_end else 0
 
+        # Handed to the calendar's day editor so its "Present" button fills the
+        # very shift this day is scored against — Saturday hours and any active
+        # SpecialShiftPeriod included. Recomputing it in JS from the employee's
+        # default shift would quietly mark Ramadan and Saturday days late.
+        shift_start_hm = day_shift_start.strftime('%H:%M') if day_shift_start else ''
+        shift_end_hm = day_shift_end.strftime('%H:%M') if day_shift_end else ''
+
         status = ''
         is_half_day = False
         is_late = False
@@ -105,6 +112,8 @@ def _compute_inhouse_calendar(employee, days_in_month, selected_year, selected_m
             calendar_data[day] = {
                 'record': record,
                 'status': 'green',
+                'shift_start': shift_start_hm,
+                'shift_end': shift_end_hm,
                 'is_wfh': True,
                 'is_sunday': is_sunday,
                 'is_saturday': is_saturday,
@@ -134,6 +143,8 @@ def _compute_inhouse_calendar(employee, days_in_month, selected_year, selected_m
                 calendar_data[day] = {
                     'record': record,
                     'status': status,
+                    'shift_start': shift_start_hm,
+                    'shift_end': shift_end_hm,
                     'is_sunday': is_sunday,
                     'is_saturday': is_saturday,
                     'is_half_day': False,
@@ -210,6 +221,8 @@ def _compute_inhouse_calendar(employee, days_in_month, selected_year, selected_m
         calendar_data[day] = {
             'record': record,
             'status': status,
+            'shift_start': shift_start_hm,
+            'shift_end': shift_end_hm,
             'is_wfh': False,
             'is_sunday': is_sunday,
             'is_saturday': is_saturday,
@@ -432,6 +445,10 @@ def attendance_report(request):
         approved_leave_days = bulk_leave_days[employee.id]
 
         employee.type = 'inhouse'
+        # Fallback for the day editor on days that have no shift of their own
+        # (Sundays), so its quick-mark buttons still have times to fill.
+        employee.default_shift_start = emp_shift_start.strftime('%H:%M') if emp_shift_start else ''
+        employee.default_shift_end = emp_shift_end.strftime('%H:%M') if emp_shift_end else ''
         employee.is_linked = bool(employee.tcr_id and employee.tcr_id in remote_name_by_tcr)
         employee.linked_remote_name = remote_name_by_tcr.get(employee.tcr_id)
 

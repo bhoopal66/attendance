@@ -205,16 +205,28 @@ def _lookup_or_create_employee(person_id, name):
     (by name or person_id) and their person_id is updated if it changed.
     The fallback tiers (name matching, alias history, create new) only apply
     to employees WITHOUT a tcr_id.
+
+    Manually-marked employees (attendance_source='manual') are excluded from
+    EVERY tier. They have no machine slot by definition, so any match against
+    one would be a coincidence of names — and a match here does not merely
+    read the record, it REWRITES its person_id and starts filling its calendar
+    from the machine. Silently switching a hand-maintained employee onto
+    biometric data changes what payroll deducts, so an unrelated new hire who
+    happens to share a name is made to create their own record instead. That
+    surfaces as two visibly similar rows an admin can merge, rather than as a
+    salary that quietly moved.
     """
+    machine_tracked = Employee.objects.exclude(attendance_source=Employee.SOURCE_MANUAL)
+
     # Tier 0: Exact match on person_id + name (fast path, any employee)
-    employee = Employee.objects.filter(person_id=person_id, name=name).first()
+    employee = machine_tracked.filter(person_id=person_id, name=name).first()
     if employee:
         return employee, False
 
     # --- Confirmed employees (tcr_id is set) take priority ---
 
     # Tier 1a: Confirmed employee matched by name
-    confirmed_by_name = Employee.objects.filter(name=name, tcr_id__isnull=False, is_active=True)
+    confirmed_by_name = machine_tracked.filter(name=name, tcr_id__isnull=False, is_active=True)
     if confirmed_by_name.count() == 1:
         employee = confirmed_by_name.first()
         if employee.person_id != person_id:
@@ -229,12 +241,12 @@ def _lookup_or_create_employee(person_id, name):
     # If only person_id matches but the name differs, treat it as a reassigned
     # machine ID (e.g., leaver's slot given to a new hire) and fall through to
     # create a fresh record. Admin can merge later if it really was the same person.
-    confirmed_by_pid = Employee.objects.filter(
+    confirmed_by_pid = machine_tracked.filter(
         person_id=person_id, name=name, tcr_id__isnull=False, is_active=True
     ).first()
     if confirmed_by_pid:
         return confirmed_by_pid, False
-    name_mismatch_pid = Employee.objects.filter(
+    name_mismatch_pid = machine_tracked.filter(
         person_id=person_id, tcr_id__isnull=False, is_active=True
     ).exclude(name=name).first()
     if name_mismatch_pid:
@@ -247,7 +259,7 @@ def _lookup_or_create_employee(person_id, name):
     # --- Fallback tiers for employees WITHOUT tcr_id ---
 
     # Tier 2: Active employee with same name (no tcr_id)
-    active_by_name = Employee.objects.filter(name=name, is_active=True, tcr_id__isnull=True)
+    active_by_name = machine_tracked.filter(name=name, is_active=True, tcr_id__isnull=True)
     count = active_by_name.count()
 
     if count == 1:
@@ -271,6 +283,8 @@ def _lookup_or_create_employee(person_id, name):
     # through to create a new record.
     alias = EmployeeIDAlias.objects.filter(
         person_id=person_id, employee__is_active=True, employee__name=name
+    ).exclude(
+        employee__attendance_source=Employee.SOURCE_MANUAL
     ).select_related('employee').first()
     if alias:
         employee = alias.employee
@@ -282,6 +296,8 @@ def _lookup_or_create_employee(person_id, name):
         return employee, False
     mismatched_alias = EmployeeIDAlias.objects.filter(
         person_id=person_id, employee__is_active=True
+    ).exclude(
+        employee__attendance_source=Employee.SOURCE_MANUAL
     ).select_related('employee').first()
     if mismatched_alias:
         logger.info(
@@ -291,6 +307,19 @@ def _lookup_or_create_employee(person_id, name):
         )
 
     # Tier 4: Create new
+    shadowed = Employee.objects.filter(
+        name=name, is_active=True, attendance_source=Employee.SOURCE_MANUAL
+    ).first()
+    if shadowed:
+        # Not an error — see the docstring. But it is the one case where the
+        # upload knowingly creates a near-duplicate, so it must be visible
+        # rather than buried in a row count.
+        logger.warning(
+            "Upload name '%s' matches manually-marked employee id=%s (person_id=%s), "
+            "which is never auto-adopted — creating a separate biometric record "
+            "with person_id=%s. Merge them if this is the same person.",
+            name, shadowed.id, shadowed.person_id, person_id,
+        )
     employee = Employee.objects.create(person_id=person_id, name=name)
     logger.info("Created new employee: %s (person_id=%s)", name, person_id)
     return employee, True

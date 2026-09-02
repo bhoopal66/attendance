@@ -138,6 +138,19 @@
 .att-d.empty{background:#FAFBFC}
 .att-d.future{opacity:.38}
 .att-d.editable:hover{background:#DBEAFE;cursor:pointer}
+/* Manually-marked employees: no biometric feed, HR keys the days in */
+.manual-badge{display:inline-flex;align-items:center;gap:.25rem;background:#EDE9FE;color:#5B21B6;font-size:.66rem;font-weight:700;padding:.1rem .4rem;border-radius:4px;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap}
+.manual-badge.sm{font-size:.6rem;padding:.05rem .3rem}
+/* Quick-mark buttons in the day editor */
+.quick-mark{display:flex;gap:.4rem}
+.qm-btn{flex:1;padding:.45rem .3rem;border:1px solid var(--border-color);border-radius:7px;background:var(--surface-color);font-size:.8rem;font-weight:600;color:var(--text-secondary);cursor:pointer;transition:all .12s}
+.qm-btn:hover{border-color:transparent;color:#fff}
+.qm-present:hover,.qm-present.active{background:#16A34A;border-color:#16A34A;color:#fff}
+.qm-half:hover,.qm-half.active{background:#D97706;border-color:#D97706;color:#fff}
+.qm-absent:hover,.qm-absent.active{background:#DC2626;border-color:#DC2626;color:#fff}
+/* Brief confirmation flash after an inline edit (no page reload happens now) */
+@keyframes justSavedPulse{0%{box-shadow:inset 0 0 0 2px var(--primary-color)}100%{box-shadow:inset 0 0 0 2px transparent}}
+.att-d.just-saved{animation:justSavedPulse 1.6s ease-out}
 .att-d.editable:hover .edit-icon{opacity:1}
 .att-d .dn{font-size:.82rem;font-weight:700;color:#334155;line-height:1;margin-bottom:.2rem}
 .att-d.sun .dn{color:#DC2626}
@@ -315,6 +328,8 @@
 [data-theme="dark"] .cal-sum-item.si-amber strong { color: #ebc08e; }
 [data-theme="dark"] .cal-sum-item.si-blue strong { color: #8eabeb; }
 [data-theme="dark"] .cal-linked-note { color: #92e7b2; background: #113b1e; }
+[data-theme="dark"] .manual-badge { background: #2a1f47; color: #c4b1f5; }
+[data-theme="dark"] .qm-btn { background: #121A2E; }
 [data-theme="dark"] .modal-head { background: #121A2E; }
 [data-theme="dark"] .modal-close-btn { background: #121A2E; color: #b2bbc8; }
 [data-theme="dark"] .modal-close-btn:hover { background: #3b1111; color: #eb8e8e; }
@@ -377,12 +392,12 @@
         </div>
         {% for employee in employees %}
         {% if employee.type == 'inhouse' %}
-        <div class="emp-row {% if employee.summary.total_deductions == 0 %}row-ok{% elif employee.summary.total_deductions <= 1 %}row-warn{% else %}row-bad{% endif %}" data-name="{{ employee.name|lower }}" onclick="openCalModal({{ employee.id }})">
+        <div class="emp-row {% if employee.summary.total_deductions == 0 %}row-ok{% elif employee.summary.total_deductions <= 1 %}row-warn{% else %}row-bad{% endif %}" data-name="{{ employee.name|lower }}" data-emp-key="inhouse-{{ employee.id }}" onclick="openCalModal('inhouse-{{ employee.id }}')">
             <div class="er-name">
                 <div class="er-av">{{ employee.name|slice:":1"|upper }}</div>
                 <div class="er-info">
                     <span class="er-fullname">{{ employee.name }}{% if not employee.is_active %}<span class="att-badge-off">Off</span>{% endif %}{% if employee.is_linked %}<span class="linked-badge"><svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>Linked</span>{% endif %}</span>
-                    <span class="er-id">ID: {{ employee.person_id }}</span>
+                    <span class="er-id">ID: {{ employee.person_id }}{% if employee.is_manually_marked %} <span class="manual-badge sm" title="No biometric record — attendance is marked by hand">Manual</span>{% endif %}</span>
                 </div>
             </div>
             <div class="er-metrics">
@@ -416,7 +431,7 @@
             </div>
         </div>
         {% else %}
-        <div class="emp-row {% if employee.summary.absent_days == 0 %}row-ok{% elif employee.summary.absent_days <= 3 %}row-warn{% else %}row-bad{% endif %}" data-name="{{ employee.name|lower }}" onclick="openCalModal({{ employee.id }})">
+        <div class="emp-row {% if employee.summary.absent_days == 0 %}row-ok{% elif employee.summary.absent_days <= 3 %}row-warn{% else %}row-bad{% endif %}" data-name="{{ employee.name|lower }}" data-emp-key="remote-{{ employee.id }}" onclick="openCalModal('remote-{{ employee.id }}')">
             <div class="er-name">
                 <div class="er-av remote">{{ employee.name|slice:":1"|upper }}</div>
                 <div class="er-info">
@@ -485,7 +500,9 @@
         </div>
         <div class="cal-modal-body">
             {% for employee in employees %}
-            <div class="cal-panel" id="cal-{{ employee.id }}" style="display:none">
+            <div class="cal-panel" id="cal-{{ employee.type }}-{{ employee.id }}" style="display:none"
+                 data-default-shift-start="{{ employee.default_shift_start|default:'' }}"
+                 data-default-shift-end="{{ employee.default_shift_end|default:'' }}">
                 {% if employee.type == 'inhouse' %}
                 <!-- ── In-house (fingerprint) panel ───────────────────────── -->
                 <div class="cal-panel-head">
@@ -494,6 +511,7 @@
                         <div>
                             <h2 class="cal-panel-name">{{ employee.name }}{% if not employee.is_active %} <span class="att-badge-off">Inactive</span>{% endif %}</h2>
                             <span class="cal-panel-id">ID: {{ employee.person_id }} &middot; {{ month_name }} {{ selected_year }}</span>
+                            {% if employee.is_manually_marked %}<span class="manual-badge" title="No biometric record — HR marks each day here by hand">Marked manually</span>{% endif %}
                         </div>
                     </div>
                     <button onclick="downloadEmployeeReport({{ employee.id }}, '{{ employee.name }}')" class="btn-dl-sm">
@@ -530,7 +548,7 @@
                             {% with day_info=employee.calendar_data|get_item:day %}
                             {% if day_info %}
                             <div class="att-d status-{{ day_info.status }} {% if day_info.is_sunday %}sun{% endif %} {% if day > current_day %}future{% endif %} {% if user.is_superuser %}editable{% endif %}"
-                                {% if user.is_superuser %}onclick="openEditModal({{ employee.id }}, '{{ employee.name }}', {{ day }}, '{{ day_info.record.first_in|time:'H:i'|default:'' }}', '{{ day_info.record.last_out|time:'H:i'|default:'' }}', {{ day_info.is_wfh|yesno:'true,false' }}, {{ day_info.is_paid_leave|yesno:'true,false' }})"{% endif %}>
+                                {% if user.is_superuser %}onclick="openEditModal({{ employee.id }}, '{{ employee.name }}', {{ day }}, '{{ day_info.record.first_in|time:'H:i'|default:'' }}', '{{ day_info.record.last_out|time:'H:i'|default:'' }}', {{ day_info.is_wfh|yesno:'true,false' }}, {{ day_info.is_paid_leave|yesno:'true,false' }}, '{{ day_info.shift_start }}', '{{ day_info.shift_end }}')"{% endif %}>
                                 <span class="dn">{{ day }}</span>
                                 {% if day_info.is_grace %}<span class="grace-tick">✕</span>{% endif %}
                                 {% if day_info.is_wfh %}
@@ -709,6 +727,18 @@
                 <input type="hidden" id="editEmployeeId" name="employee_id">
                 <input type="hidden" id="editDate" name="date">
                 <div class="modal-form-group">
+                    <label>Mark as</label>
+                    <div class="quick-mark">
+                        <button type="button" class="qm-btn qm-present" onclick="quickMark('present')"
+                                title="Fills this day's shift times — counts as a full day present">Present</button>
+                        <button type="button" class="qm-btn qm-half" onclick="quickMark('half')"
+                                title="Arrival after 12:00 — counts as a half day">Half Day</button>
+                        <button type="button" class="qm-btn qm-absent" onclick="quickMark('absent')"
+                                title="Clears the day — counts as absent">Absent</button>
+                    </div>
+                    <div class="wfh-hint" id="quickMarkHint" style="margin-left:0">Sets the fields below; review them, then save.</div>
+                </div>
+                <div class="modal-form-group">
                     <label class="wfh-toggle">
                         <input type="checkbox" id="editWfh" name="is_work_from_home">
                         <span>Work from Home</span>
@@ -791,22 +821,25 @@ window.reportConfig = {
 };
 
 /* ====== Calendar Detail Modal ====== */
-var employeeIds = [{% for e in employees %}{{ e.id }}{% if not forloop.last %},{% endif %}{% endfor %}];
-var currentEmpId = null;
+/* Employee keys are "<kind>-<id>" (e.g. "inhouse-12") — an in-house and a remote
+   employee can share a numeric pk, so the kind prefix is what keeps the panels apart. */
+var currentEmpKey = null;
 
-function openCalModal(id) {
+function openCalModal(key) {
+    key = String(key);
     document.querySelectorAll('.cal-panel').forEach(function(p) { p.style.display = 'none'; });
-    var panel = document.getElementById('cal-' + id);
-    if (panel) panel.style.display = 'block';
+    var panel = document.getElementById('cal-' + key);
+    if (!panel) return;
+    panel.style.display = 'block';
     document.getElementById('calModal').classList.add('show');
-    currentEmpId = id;
+    currentEmpKey = key;
     document.body.style.overflow = 'hidden';
 }
 
 function closeCalModal() {
     document.getElementById('calModal').classList.remove('show');
     document.body.style.overflow = '';
-    currentEmpId = null;
+    currentEmpKey = null;
 }
 
 function navModal(dir) {
@@ -816,14 +849,14 @@ function navModal(dir) {
     if (month > 12) { month = 1;  year += 1; }
     var url = window.location.pathname + '?month=' + month + '&year=' + year;
     if (cfg.showInactive) url += '&show_inactive=1';
-    if (currentEmpId) url += '&open=' + currentEmpId;
+    if (currentEmpKey) url += '&open=' + encodeURIComponent(currentEmpKey);
     window.location.href = url;
 }
 
 /* Auto-reopen modal after month navigation */
 document.addEventListener('DOMContentLoaded', function() {
     var openId = new URLSearchParams(window.location.search).get('open');
-    if (openId) openCalModal(parseInt(openId, 10));
+    if (openId) openCalModal(openId);
 });
 
 /* Close on backdrop click */
@@ -840,5 +873,5 @@ document.addEventListener('keydown', function(e) {
     else if (e.key === 'ArrowRight') { navModal(1);  e.preventDefault(); }
 });
 </script>
-<script src="{% static 'attendance/js/report.js' %}?v=7"></script>
+<script src="{% static 'attendance/js/report.js' %}?v=8"></script>
 {% endblock %}

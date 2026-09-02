@@ -143,6 +143,7 @@
 .type-badge { display: inline-flex; align-items: center; padding: 0.12rem 0.5rem; border-radius: 20px; font-size: 0.67rem; font-weight: 700; white-space: nowrap; letter-spacing: 0.02em; }
 .type-badge.inhouse { background: #ede9fe; color: #6d28d9; }
 .type-badge.remote  { background: #dbeafe; color: #1d4ed8; }
+.type-badge.manual  { background: #fef3c7; color: #92400e; }
 .linked-badge { display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.65rem; color: #166534; background: #dcfce7; border: 1px solid #86efac; border-radius: 20px; padding: 0.1rem 0.45rem; white-space: nowrap; font-weight: 600; }
 
 .badge { display: inline-flex; align-items: center; padding: 0.18rem 0.55rem; border-radius: 6px; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
@@ -580,6 +581,7 @@ select.em-input:focus { background-color: #fff; }
 [data-theme="dark"] .avatar.remote { background: #11233b; color: #8ea7eb; }
 [data-theme="dark"] .type-badge.inhouse { background: #19113b; color: #b28eeb; }
 [data-theme="dark"] .type-badge.remote { background: #11233b; color: #8ea7eb; }
+[data-theme="dark"] .type-badge.manual { background: #3b2e11; color: #ebd08e; }
 [data-theme="dark"] .linked-badge { color: #92e7b2; background: #113b20; }
 [data-theme="dark"] .badge-fixed { background: #113b20; color: #92e7b2; }
 [data-theme="dark"] .badge-attendance { background: #11233b; color: #8ea7eb; }
@@ -794,6 +796,10 @@ select.em-input:focus { background-color: #fff; }
             <option value="">All Depts</option>
             {% for dept in departments %}<option value="{{ dept }}">{{ dept }}</option>{% endfor %}
         </select>
+        <button class="btn-save" style="margin-left:auto" onclick="openAddModal()">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Add Employee
+        </button>
     </div>
 
     <!-- Bulk Actions Bar -->
@@ -859,6 +865,7 @@ select.em-input:focus { background-color: #fff; }
                                 <div class="emp-sub">
                                     {% if emp.location == 'Remote' %}<span class="type-badge remote">Remote</span>
                                     {% else %}<span class="type-badge inhouse">In-House</span>{% endif %}
+                                    {% if emp.attendance_source == 'manual' %}<span class="type-badge manual" title="No biometric record — attendance is marked by hand">Manual</span>{% endif %}
                                     <span class="linked-badge">
                                         <svg xmlns="http://www.w3.org/2000/svg" width="9" height="9" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
                                         Linked
@@ -930,6 +937,7 @@ select.em-input:focus { background-color: #fff; }
                                     {% if emp.location == 'Remote' %}<span class="type-badge remote">Remote</span>
                                     {% elif emp.location == 'Inhouse' %}<span class="type-badge inhouse">Inhouse</span>
                                     {% else %}<span class="type-badge {{ emp.type }}">{{ emp.type|title }}</span>{% endif %}
+                                    {% if emp.attendance_source == 'manual' %}<span class="type-badge manual" title="No biometric record — attendance is marked by hand">Manual</span>{% endif %}
                                     {% if emp.tcr_id %}<span class="emp-id">{{ emp.tcr_id }}</span>{% endif %}
                                 </div>
                             </div>
@@ -1004,6 +1012,122 @@ select.em-input:focus { background-color: #fff; }
 </div><!-- /emp-container -->
 
 <!-- Delete Confirmation Modal -->
+<!-- Add Employee Modal -->
+<div class="modal-overlay" id="addModal">
+    <div class="modal-box" style="max-width:560px">
+        <div class="modal-head">
+            <h3>Add Employee</h3>
+            <button class="modal-close" onclick="closeAddModal()">&#x2715;</button>
+        </div>
+        <div class="modal-body" style="max-height:70vh;overflow-y:auto">
+            <p style="font-size:0.82rem;color:var(--text-secondary);margin:0 0 1rem;line-height:1.5">
+                For someone with no record on the fingerprint machine. Leave the Person ID
+                blank and HR marks their attendance by hand on the calendar; everything
+                else &mdash; payroll, deductions, payslips &mdash; works exactly as it does
+                for anyone else.
+            </p>
+
+            <div class="em-g2">
+                <div>
+                    <label class="em-label">Full Name<span class="req">*</span></label>
+                    <input type="text" class="em-input" id="addName" placeholder="e.g. Aisha Khan">
+                </div>
+                <div>
+                    <label class="em-label">TCR ID<span class="req">*</span></label>
+                    <input type="text" class="em-input" id="addTcrId" placeholder="e.g. TCR1820826">
+                    <div style="font-size:0.7rem;color:var(--text-secondary);margin-top:4px">
+                        Format TCR followed by digits. Becomes their identifier when there
+                        is no fingerprint Person ID.
+                    </div>
+                </div>
+            </div>
+
+            <div class="em-g2">
+                <div>
+                    <label class="em-label">Department<span class="req">*</span></label>
+                    <select class="em-input" id="addDepartment">
+                        <option value="">-- Select --</option>
+                        <option value="Admin">Admin</option>
+                        <option value="Sales">Sales</option>
+                    </select>
+                    <div style="font-size:0.7rem;color:var(--text-secondary);margin-top:4px">
+                        Required &mdash; payroll groups employees by department, and one with
+                        neither would appear in no section at all.
+                    </div>
+                </div>
+                <div>
+                    <label class="em-label">Person ID (fingerprint)</label>
+                    <input type="text" class="em-input" id="addPersonId" placeholder="Leave blank if not on the machine">
+                    <div style="font-size:0.7rem;color:var(--text-secondary);margin-top:4px">
+                        Blank &rarr; the TCR ID is used as their identifier and the
+                        fingerprint upload will never claim this record.
+                    </div>
+                </div>
+            </div>
+
+            <div class="em-g2">
+                <div>
+                    <label class="em-label">Joining Date</label>
+                    <input type="date" class="em-input" id="addJoiningDate">
+                </div>
+                <div>
+                    <label class="em-label">Monthly Salary</label>
+                    <input type="number" class="em-input" id="addSalary" step="0.01" min="0" placeholder="e.g. 4000">
+                </div>
+            </div>
+
+            <div class="em-g2">
+                <div>
+                    <label class="em-label">Currency</label>
+                    <select class="em-input" id="addCurrency">
+                        <option value="AED">AED</option>
+                        <option value="INR">INR</option>
+                        <option value="NPR">NPR</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="em-label">Payroll Type</label>
+                    <select class="em-input" id="addPayrollType">
+                        <option value="attendance">Attendance Based</option>
+                        <option value="performance">Performance Based</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="em-g2">
+                <div>
+                    <label class="em-label">Shift Start</label>
+                    <input type="time" class="em-input" id="addShiftStart" placeholder="10:00">
+                    <div style="font-size:0.7rem;color:var(--text-secondary);margin-top:4px">
+                        Blank uses the 10:00&ndash;19:00 default.
+                    </div>
+                </div>
+                <div>
+                    <label class="em-label">Shift End</label>
+                    <input type="time" class="em-input" id="addShiftEnd" placeholder="19:00">
+                </div>
+            </div>
+
+            <div class="em-g2">
+                <div>
+                    <label class="em-label">Email</label>
+                    <input type="email" class="em-input" id="addEmail" placeholder="optional">
+                </div>
+                <div>
+                    <label class="em-label">Phone</label>
+                    <input type="text" class="em-input" id="addPhone" placeholder="optional">
+                </div>
+            </div>
+
+            <div id="addError" style="display:none;background:#FEE2E2;color:#991B1B;padding:.55rem .7rem;border-radius:6px;font-size:.82rem"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-cancel" onclick="closeAddModal()">Cancel</button>
+            <button class="btn-save" id="confirmAddBtn" onclick="submitAddEmployee()">Add Employee</button>
+        </div>
+    </div>
+</div>
+
 <div class="modal-overlay" id="deleteModal">
     <div class="modal-box" style="max-width:420px">
         <div class="modal-head">
@@ -1265,6 +1389,20 @@ select.em-input:focus { background-color: #fff; }
                     <label class="em-label">Leaving Date</label>
                     <input type="date" id="editLeavingDate" class="em-input">
                     <div class="em-help">Leave blank if the employee is still active</div>
+                </div>
+
+                <!-- In-house only: RemoteEmployee derives its day status from call minutes -->
+                <div class="em-g1" id="attendanceSourceField" style="display:none">
+                    <label class="em-label">Attendance Source</label>
+                    <select id="editAttendanceSource" class="em-input">
+                        <option value="biometric">Biometric machine</option>
+                        <option value="manual">Marked manually by HR</option>
+                    </select>
+                    <div class="em-help">
+                        Manual means the fingerprint upload will never adopt this record, and
+                        HR marks each day on the attendance calendar. Payroll is unaffected
+                        either way &mdash; the days are read the same.
+                    </div>
                 </div>
 
                 <!-- Remote Sales onboarding (Sales + Remote only) -->
@@ -1826,6 +1964,11 @@ function openEditModal(id, type, linkedRemoteId) {
     updateRemoteSalesVisibility();
     updateInhouseSalesVisibility();
 
+    // Attendance source — only meaningful for records backed by an Employee row
+    const srcField = document.getElementById('attendanceSourceField');
+    srcField.style.display = emp.type === 'remote' ? 'none' : '';
+    document.getElementById('editAttendanceSource').value = emp.attendance_source || 'biometric';
+
     // Payroll tab
     const isFixed = emp.is_fixed_salary;
     const ptype   = emp.payroll_type || 'attendance';
@@ -1903,6 +2046,8 @@ async function saveEmployee() {
         currency:                 editCurrency,
         visa_provider:            document.getElementById('editVisaProvider').value,
         salary_cycle_start_day:   isNaN(cycleDay) ? 21 : cycleDay,
+        // attendance source (in-house only; ignored server-side for remote)
+        ...(type === 'remote' ? {} : { attendance_source: document.getElementById('editAttendanceSource').value }),
         // remote sales onboarding
         warning_count:            editWarningCount,
         last_warning_date:        document.getElementById('editLastWarningDate').value || null,
@@ -2300,5 +2445,84 @@ async function confirmDelete() {
 document.getElementById('deleteModal').addEventListener('click', function(e) {
     if (e.target === this) closeDeleteModal();
 });
+
+// ── Add Employee ────────────────────────────────────────────────────
+const ADD_FIELDS = {
+    name: 'addName', tcr_id: 'addTcrId', department: 'addDepartment',
+    person_id: 'addPersonId', joining_date: 'addJoiningDate', salary: 'addSalary',
+    currency: 'addCurrency', payroll_type: 'addPayrollType',
+    shift_start: 'addShiftStart', shift_end: 'addShiftEnd',
+    email: 'addEmail', phone: 'addPhone',
+};
+
+function openAddModal() {
+    Object.values(ADD_FIELDS).forEach(id => {
+        const el = document.getElementById(id);
+        if (el.tagName === 'SELECT') el.selectedIndex = 0;
+        else el.value = '';
+    });
+    document.getElementById('addError').style.display = 'none';
+    document.getElementById('confirmAddBtn').disabled = false;
+    document.getElementById('confirmAddBtn').textContent = 'Add Employee';
+    document.getElementById('addModal').classList.add('show');
+    setTimeout(() => document.getElementById('addName').focus(), 100);
+}
+
+function closeAddModal() {
+    document.getElementById('addModal').classList.remove('show');
+}
+
+async function submitAddEmployee() {
+    const err = document.getElementById('addError');
+    const btn = document.getElementById('confirmAddBtn');
+    const payload = {};
+    Object.entries(ADD_FIELDS).forEach(([key, id]) => {
+        payload[key] = document.getElementById(id).value.trim();
+    });
+
+    // Mirrored server-side — this only saves a round trip, it is not the guard.
+    if (!payload.name) { showAddError('Name is required'); return; }
+    if (!payload.department) { showAddError('Department is required'); return; }
+    if (!payload.tcr_id && !payload.person_id) {
+        showAddError('Enter a TCR ID — it becomes their identifier when there is no Person ID.');
+        return;
+    }
+
+    err.style.display = 'none';
+    btn.disabled = true;
+    btn.textContent = 'Adding…';
+    try {
+        const res = await fetch('/employees/create/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrf() },
+            body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (data.success) {
+            showToast(data.message, 'success');
+            closeAddModal();
+            setTimeout(() => location.reload(), 700);
+        } else {
+            showAddError(data.error || 'Could not add employee');
+            btn.disabled = false;
+            btn.textContent = 'Add Employee';
+        }
+    } catch {
+        showAddError('Network error. Please try again.');
+        btn.disabled = false;
+        btn.textContent = 'Add Employee';
+    }
+}
+
+function showAddError(message) {
+    const err = document.getElementById('addError');
+    err.textContent = message;
+    err.style.display = 'block';
+}
+
+document.getElementById('addModal').addEventListener('click', function(e) {
+    if (e.target === this) closeAddModal();
+});
+
 </script>
 {% endblock %}

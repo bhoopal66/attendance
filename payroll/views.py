@@ -61,6 +61,20 @@ FOREIGN_CURRENCIES = ('INR', 'NPR')  # non-AED currencies with dashboard-level d
 logger = logging.getLogger('payroll')
 
 
+# The payroll categories, slug first. The slug is what `category_slug` produces
+# ("Sales Perf: In-House" -> lowercased, ": " and " " both to "-") and what the
+# colour swatches, the row stripes, the summary table's category filter and the
+# filtered report all key off — one list so they cannot list different sets.
+CATEGORY_LEGEND_ITEMS = [
+    ('admin-in-house', 'Admin: In-House'),
+    ('admin-remote', 'Admin: Remote'),
+    ('sales-fixed-in-house', 'Sales Fixed: In-House'),
+    ('sales-fixed-remote', 'Sales Fixed: Remote'),
+    ('sales-perf-remote', 'Sales Perf: Remote'),
+    ('sales-perf-in-house', 'Sales Perf: In-House'),
+]
+
+
 # ============================================
 # Payroll Calculation Helpers
 # ============================================
@@ -3529,6 +3543,12 @@ def payroll_dashboard(request):
 
     active_by_emp = _defaultdict(list)
     all_deductions_list = []
+    # Labels come from the Deduction Master, not from the model's own choice
+    # list: a type added there is not in DEDUCTION_CATEGORY_CHOICES, so
+    # get_category_display() hands back the raw code ("loan_repayment") and
+    # the statement reads like a database dump. Django's display stays as the
+    # fallback for anything the master doesn't know.
+    _ded_type_names = {c: n for c, n, _t in deduction_type_meta()}
     _recovery_map = _build_deduction_recovery_map()
     _today = timezone.localdate()
     _today_idx = _today.year * 12 + (_today.month - 1)
@@ -3547,12 +3567,35 @@ def payroll_dashboard(request):
         # started is neither recovered nor "pending", it just hasn't run yet.
         is_upcoming = start_idx > _today_idx
         is_finished = end_idx < _today_idx
+        is_recovered = is_finished and _entry_is_recovered(
+            end_idx, (emp_type_str, emp_obj.id), _recovery_map, _today_idx
+        )
+        # Status is resolved once, here, so the tab's filter chips, the table
+        # cells and the printed report all label an entry identically instead
+        # of each re-deriving the same if/elif ladder.
+        if is_active_this_month:
+            status_key, status_label = 'active', 'Active this month'
+        elif is_upcoming:
+            status_key, status_label = 'upcoming', 'Upcoming'
+        elif not is_finished:
+            status_key, status_label = 'progress', 'In progress'
+        elif entry.entry_type == 'deduction':
+            status_key, status_label = (
+                ('recovered', 'Recovered') if is_recovered else ('pending', 'Pending recovery')
+            )
+        else:
+            status_key, status_label = 'completed', 'Completed'
+        # Progress is measured against the month being *viewed* (not today), so
+        # the column reads as "where this entry stands in the selected month".
+        installments_done = max(0, min(entry.split_months, target_idx - start_idx + 1))
+        installment_amt = float(entry.installment_amount)
         all_deductions_list.append({
             'id': entry.id,
             'employee': emp_obj,
             'employee_type': emp_type_str,
             'currency': entry.currency,
-            'category_display': entry.get_category_display(),
+            'category_display': (_ded_type_names.get(entry.category)
+                                 or entry.get_category_display()),
             'entry_type': entry.entry_type,
             'total_amount': float(entry.total_amount),
             'split_months': entry.split_months,
@@ -3563,10 +3606,24 @@ def payroll_dashboard(request):
             'end_year': end_y,
             'note': entry.note,
             'created_at': entry.created_at.strftime('%d %b %Y'),
-            'is_recovered': is_finished and _entry_is_recovered(end_idx, (emp_type_str, emp_obj.id), _recovery_map, _today_idx),
+            'is_recovered': is_recovered,
             'is_active_this_month': is_active_this_month,
             'is_upcoming': is_upcoming,
             'is_finished': is_finished,
+            'status_key': status_key,
+            'status_label': status_label,
+            'installments_done': installments_done,
+            'remaining_amount': round(
+                float(entry.total_amount) - installments_done * installment_amt, 2
+            ),
+            # Signed impact on the selected month only — zero when the entry
+            # is dormant that month, so a column of these sums to the month's
+            # real net effect on payroll.
+            'month_impact': round(
+                (-installment_amt if entry.entry_type == 'deduction' else installment_amt)
+                if is_active_this_month else 0.0, 2
+            ),
+            'created_sort': entry.created_at.strftime('%Y%m%d%H%M%S'),
         })
 
     all_payroll_inhouse = list(employed_in_month(
@@ -3588,52 +3645,16 @@ def payroll_dashboard(request):
         key = ('inhouse', co.employee_id) if co.employee_id else ('remote', co.remote_employee_id)
         carryover_by_emp[key] = float(co.overflow_amount)
 
-    # ---- Employee-wise deduction/addition history (Deductions tab) ----
-    # Groups the same entries from all_deductions_list (already ordered newest-first
-    # by created_at) under each employee, so the tab can show one row per employee
-    # with a complete, drill-down history instead of one giant flat table.
-    _ded_group_map = {}
-    deduction_groups = []
-    for entry_dict in all_deductions_list:
-        key = (entry_dict['employee_type'], entry_dict['employee'].id)
-        group = _ded_group_map.get(key)
-        if group is None:
-            group = {
-                'employee': entry_dict['employee'],
-                'employee_type': entry_dict['employee_type'],
-                'currency': entry_dict['currency'],
-                'entries': [],
-                'lifetime_deduction': 0.0,
-                'lifetime_addition': 0.0,
-                'active_deduction': 0.0,
-                'active_addition': 0.0,
-                'active_count': 0,
-                'pending_count': 0,
-            }
-            _ded_group_map[key] = group
-            deduction_groups.append(group)
-        group['entries'].append(entry_dict)
-        if entry_dict['entry_type'] == 'deduction':
-            group['lifetime_deduction'] = round(group['lifetime_deduction'] + entry_dict['total_amount'], 2)
-        else:
-            group['lifetime_addition'] = round(group['lifetime_addition'] + entry_dict['total_amount'], 2)
-        if entry_dict['is_active_this_month']:
-            group['active_count'] += 1
-            if entry_dict['entry_type'] == 'deduction':
-                group['active_deduction'] = round(group['active_deduction'] + entry_dict['installment_amount'], 2)
-            else:
-                group['active_addition'] = round(group['active_addition'] + entry_dict['installment_amount'], 2)
-        if entry_dict['entry_type'] == 'deduction' and entry_dict['is_finished'] and not entry_dict['is_recovered']:
-            group['pending_count'] += 1
-
-    for group in deduction_groups:
-        group['lifetime_net'] = round(group['lifetime_addition'] - group['lifetime_deduction'], 2)
-        group['active_net'] = round(group['active_addition'] - group['active_deduction'], 2)
-        group['entry_count'] = len(group['entries'])
-        group['carryover_in'] = carryover_by_emp.get(
-            (group['employee_type'], group['employee'].id), 0.0
-        )
-    deduction_groups.sort(key=lambda g: g['employee'].name.lower())
+    # ---- Deductions tab: employee list + month figures --------------------
+    # One summary row per employee who has anything on record, built by
+    # services_deduction_ledger from the same instalment expansion the
+    # drill-down ledger uses — so a list row and the ledger it opens can never
+    # disagree by a rounding cent. The per-employee history itself is NOT built
+    # here: it is fetched from /payroll/api/deduction-ledger/ when a row is
+    # opened, because rendering every employee's whole history into this page
+    # would multiply its size for data almost none of which is read.
+    from .services_deduction_ledger import ledger_index
+    deduction_employees = ledger_index(selected_year, selected_month)
 
     # Build lookup from pre-computed payroll rows so leave/late deduction display
     # uses the employee's actual salary-cycle period instead of the calendar month summary.
@@ -4236,6 +4257,206 @@ def payroll_dashboard(request):
         final_total_combined_aed += final_total_npr_aed
     final_total_combined_aed = round(final_total_combined_aed, 2)
 
+    # ── Summary: Net Payroll split by currency ────────────────────────────
+    # The single Net Payroll column stacked AED, INR and NPR figures on top of
+    # one another, so the column could not honestly be totalled and two
+    # adjacent rows were not comparable. It is now one column per currency
+    # plus an AED-equivalent (1 AED = N foreign, so foreign -> AED divides).
+    #
+    # RATE FALLBACK. The month's own ExchangeRate is used when one exists. When
+    # it does not - which is the normal state early in a month, before anyone
+    # has entered it - the most recent earlier rate is carried forward rather
+    # than leaving the whole column dashed; for a month older than any recorded
+    # rate the earliest one is carried back. The label of the month the rate
+    # actually came from travels with it (`net_rate_info`) and is shown on the
+    # page, so a carried rate is never passed off as this month's official one.
+    # Only a currency with no rate ever recorded stays unconvertible.
+    _rate_abbr = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul',
+                  'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    _this_month_key = (selected_year, selected_month)
+
+    def _resolve_net_rate(currency, exact_rate):
+        """(rate, month_label, is_fallback) for converting `currency` to AED."""
+        if exact_rate and exact_rate > 0:
+            return exact_rate, f'{_rate_abbr[selected_month]} {selected_year}', False
+        _rows = [r for r in ExchangeRate.objects.filter(currency=currency)
+                 .order_by('-year', '-month') if r.rate and r.rate > 0]
+        if not _rows:
+            return None, '', False
+        _pick = next((r for r in _rows if (r.year, r.month) <= _this_month_key), _rows[-1])
+        return float(_pick.rate), f'{_rate_abbr[_pick.month]} {_pick.year}', True
+
+    _inr_net_rate, _inr_rate_label, _inr_rate_fallback = _resolve_net_rate('INR', inr_exchange_rate)
+    _npr_net_rate, _npr_rate_label, _npr_rate_fallback = _resolve_net_rate('NPR', npr_exchange_rate)
+    _net_rates = {'AED': 1.0, 'INR': _inr_net_rate, 'NPR': _npr_net_rate}
+
+    net_total_aed = net_total_inr = net_total_npr = 0.0
+    net_total_aed_equiv = 0.0
+    _net_fx_missing = set()
+    _net_currencies_present = set()
+    for _row in final_rows:
+        _cur = _row.get('currency') or 'AED'
+        _net = float(_row.get('payroll_net') or 0)
+        _net_currencies_present.add(_cur)
+        if _cur == 'INR':
+            net_total_inr = round(net_total_inr + _net, 2)
+        elif _cur == 'NPR':
+            net_total_npr = round(net_total_npr + _net, 2)
+        elif _cur == 'AED':
+            net_total_aed = round(net_total_aed + _net, 2)
+        else:
+            # A currency outside the three the table has columns for shows a
+            # dash in every one of them, so adding it to the AED total would
+            # make the footer disagree with the column above it. Flagged
+            # rather than absorbed.
+            _net_fx_missing.add(_cur or '?')
+        _rate = _net_rates.get(_cur)
+        if _cur == 'AED':
+            _row['payroll_net_aed'] = round(_net, 2)
+        elif _rate and _rate > 0:
+            _row['payroll_net_aed'] = round(_net / _rate, 2)
+        else:
+            _row['payroll_net_aed'] = None
+            _net_fx_missing.add(_cur)
+        if _row['payroll_net_aed'] is not None:
+            net_total_aed_equiv = round(net_total_aed_equiv + _row['payroll_net_aed'], 2)
+    net_fx_missing = sorted(_net_fx_missing)
+
+    # ── AED equivalent of every own-currency cell on the summary table ─────
+    # Most money columns hold the row's OWN currency, so the footer under them
+    # was adding AED + INR + NPR together: 28,600 + 735,000 + 245,000 read as a
+    # gross payroll of "1,008,600", a number in no currency at all.
+    #
+    # Each such cell now carries its AED equivalent alongside the figure it
+    # displays, converted with the same resolved rates as everything else. The
+    # footer and the arrange-subtotals add THOSE up, so a total is always in one
+    # currency, and the client-side recompute on filtering reads the same
+    # numbers the server did. A row whose currency has no rate at all
+    # contributes nothing and is counted in `aed_totals['fx_missing']`, never
+    # added at face value.
+    _AED_CELL_KEYS = (
+        'basic', 'housing', 'transport', 'other_alw', 'gross_total',
+        'ded_late', 'ded_leave', 'ded_advance', 'ded_other', 'carryover_in',
+        'total_deductions', 'total_additions',
+        'paid_leave_value', 'annual_leave_value', 'carryover_out',
+        'final_salary',
+    )
+    aed_totals = {k: 0.0 for k in _AED_CELL_KEYS}
+    aed_totals['add_cols'] = [0.0] * len(addition_cols_meta)
+    aed_totals['fx_missing'] = 0
+
+    for _row in final_rows:
+        _cur = _row.get('currency') or 'AED'
+        _rate = 1.0 if _cur == 'AED' else _net_rates.get(_cur)
+        _ok = bool(_rate and _rate > 0)
+        if not _ok:
+            aed_totals['fx_missing'] += 1
+
+        def _conv(v, _r=_rate, _o=_ok):
+            if v is None or not _o:
+                return None
+            return round(float(v) / _r, 2)
+
+        _g = _row.get('gross') or {}
+        _dc = _row.get('ded_cols') or {}
+        _aed = {
+            'basic': _conv(_g.get('basic')),
+            'housing': _conv(_g.get('housing')),
+            'transport': _conv(_g.get('transport')),
+            'other_alw': _conv(_g.get('other')),
+            'gross_total': _conv(_g.get('total')),
+            'ded_late': _conv(_dc.get('late')),
+            'ded_leave': _conv(_dc.get('leave')),
+            'ded_advance': _conv(_dc.get('advance')),
+            'ded_other': _conv(_dc.get('other')),
+            'carryover_in': _conv(_row.get('carryover_in')),
+            'total_deductions': _conv(_row.get('total_deductions')),
+            'total_additions': _conv(_row.get('total_additions')),
+            'paid_leave_value': _conv(_row.get('paid_leave_value')),
+            'annual_leave_value': _conv(_row.get('annual_leave_value')),
+            'carryover_out': _conv(_row.get('carryover_out')),
+            # What is actually payable, converted — the figure every "total"
+            # on a payroll document is expected to be.
+            'final_salary': _conv(_row.get('final_salary')),
+        }
+        _add = _row.get('add_cols') or []
+        _aed['add_cols'] = [_conv(v) for v in _add] + [None] * (len(addition_cols_meta) - len(_add))
+        _row['aed'] = _aed
+
+        for _k in _AED_CELL_KEYS:
+            if _aed[_k] is not None:
+                aed_totals[_k] = round(aed_totals[_k] + _aed[_k], 2)
+        for _i, _v in enumerate(_aed['add_cols'][:len(addition_cols_meta)]):
+            if _v is not None:
+                aed_totals['add_cols'][_i] = round(aed_totals['add_cols'][_i] + _v, 2)
+
+    # ── Summary: the headline figures, broken down by section ─────────────
+    # This replaced a strip of KPI cards. The cards could only carry one
+    # figure each, so the page showed a gross total and a to-pay total with
+    # nothing to explain the distance between them; the gap is almost entirely
+    # commission-paid staff, whose salary field is nominal and whose pay is
+    # commission, and that only becomes visible per section.
+    #
+    # Every money column here is AED-equivalent except the three "to pay"
+    # currency columns, which stay in the currency the section is actually
+    # paid in. Conversion uses the same resolved rates as the rest of the page
+    # (`_net_rates`), carry-forward included, so this table and the per-employee
+    # table below cannot disagree.
+    _SECTION_ORDER = ['Admin: In-House', 'Admin: Remote',
+                      'Sales Fixed: In-House', 'Sales Fixed: Remote',
+                      'Sales Perf: In-House', 'Sales Perf: Remote']
+
+    def _blank_section(label):
+        return {'label': label, 'count': 0, 'gross': 0.0, 'net': 0.0,
+                'deductions': 0.0, 'additions': 0.0, 'carryover_out': 0.0,
+                'pay_aed': 0.0, 'pay_inr': 0.0, 'pay_npr': 0.0,
+                'pay_equiv': 0.0, 'fx_missing': 0}
+
+    _sections = {}
+    for _row in final_rows:
+        _label = _row.get('category_label') or _row.get('department') or '—'
+        _cur = _row.get('currency') or 'AED'
+        _rate = 1.0 if _cur == 'AED' else _net_rates.get(_cur)
+        _sec = _sections.setdefault(_label, _blank_section(_label))
+        _sec['count'] += 1
+        if _cur == 'INR':
+            _sec['pay_inr'] = round(_sec['pay_inr'] + float(_row.get('final_salary') or 0), 2)
+        elif _cur == 'NPR':
+            _sec['pay_npr'] = round(_sec['pay_npr'] + float(_row.get('final_salary') or 0), 2)
+        elif _cur == 'AED':
+            _sec['pay_aed'] = round(_sec['pay_aed'] + float(_row.get('final_salary') or 0), 2)
+        if not _rate or _rate <= 0:
+            # No rate ever recorded for this currency: the row is counted in
+            # the headcount and in its own currency column, but adding it to
+            # an AED column at face value would inflate every AED figure in
+            # the row. Flagged instead.
+            _sec['fx_missing'] += 1
+            continue
+        _sec['gross'] = round(_sec['gross'] + float((_row.get('gross') or {}).get('total') or 0) / _rate, 2)
+        _sec['net'] = round(_sec['net'] + float(_row.get('payroll_net') or 0) / _rate, 2)
+        _sec['deductions'] = round(_sec['deductions'] + float(_row.get('total_deductions') or 0) / _rate, 2)
+        _sec['additions'] = round(_sec['additions'] + float(_row.get('total_additions') or 0) / _rate, 2)
+        _sec['carryover_out'] = round(_sec['carryover_out'] + float(_row.get('carryover_out') or 0) / _rate, 2)
+        _sec['pay_equiv'] = round(_sec['pay_equiv'] + float(_row.get('final_salary') or 0) / _rate, 2)
+
+    summary_sections = [_sections[k] for k in _SECTION_ORDER if k in _sections]
+    summary_sections += [v for k, v in _sections.items() if k not in _SECTION_ORDER]
+    summary_totals = _blank_section('Total')
+    for _sec in summary_sections:
+        for _k in ('count', 'gross', 'net', 'deductions', 'additions', 'carryover_out',
+                   'pay_aed', 'pay_inr', 'pay_npr', 'pay_equiv', 'fx_missing'):
+            summary_totals[_k] = round(summary_totals[_k] + _sec[_k], 2)
+
+    # What the page tells the reader about the rates behind the Total (AED)
+    # column - only for currencies actually on screen this month.
+    net_rate_info = []
+    for _cur, _rate, _label, _is_fb in (('INR', _inr_net_rate, _inr_rate_label, _inr_rate_fallback),
+                                        ('NPR', _npr_net_rate, _npr_rate_label, _npr_rate_fallback)):
+        if _cur in _net_currencies_present and _rate:
+            net_rate_info.append({'currency': _cur, 'rate': _rate,
+                                  'month_label': _label, 'is_fallback': _is_fb})
+    net_rate_is_fallback = any(r['is_fallback'] for r in net_rate_info)
+
     all_employees_json = json.dumps(
         [{'id': e.id, 'name': e.name, 'type': 'inhouse', 'dept': e.department or '', 'currency': e.currency}
          for e in all_payroll_inhouse] +
@@ -4449,6 +4670,153 @@ def payroll_dashboard(request):
     sales_perf_remote_rows = [r for r in sales_perf_rows if r['employee_type'] == 'remote']
     sales_perf_inhouse_totals = _section_totals(sales_perf_inhouse_rows)
 
+
+    # ---- Phase E1: Workforce & ledger categories + Payment status summary ----
+    # Read-only aggregation over data already computed above (final_rows,
+    # admin_inhouse_rows, etc.) — no new queries, no new state. "Payment
+    # status" is intentionally a two-bucket Paid/Unpaid split: today's
+    # PaidSalaryRecord model only tracks a binary is_paid flag, there is no
+    # partial-payment concept yet, so we don't fabricate one here.
+    _wf_total_employees = len(final_rows)
+    _wf_categories = [
+        {'key': 'admin_inhouse', 'label': 'Admin: In-House', 'count': len(admin_inhouse_rows)},
+        {'key': 'admin_remote', 'label': 'Admin: Remote', 'count': len(admin_remote_rows)},
+        {'key': 'sales_fixed_inhouse', 'label': 'Sales Fixed: In-House', 'count': len(sales_fixed_inhouse_rows)},
+        {'key': 'sales_fixed_remote', 'label': 'Sales Fixed: Remote', 'count': len(sales_fixed_remote_rows)},
+        {'key': 'sales_perf_remote', 'label': 'Sales Perf: Remote', 'count': len(sales_perf_remote_rows)},
+        {'key': 'sales_perf_inhouse', 'label': 'Sales Perf: In-House', 'count': len(sales_perf_inhouse_rows)},
+    ]
+    for _wf_cat in _wf_categories:
+        _wf_cat['pct'] = round((_wf_cat['count'] / _wf_total_employees * 100), 1) if _wf_total_employees else 0
+
+    # ---- Phase E6: three-way payment status --------------------------------
+    # "Paid" now means paid IN FULL. A partially-paid employee is its own
+    # bucket, reported as amount disbursed against amount owed, and the balance
+    # to pay is the sum of every outstanding amount — unpaid rows in full, plus
+    # the still-owed remainder of partial ones. Before E6 the balance was just
+    # the unpaid total, which would now understate what the business still owes.
+    _full = [r for r in final_rows if r.get('pay_status') == 'paid']
+    _part = [r for r in final_rows if r.get('pay_status') == 'partial']
+    _none = [r for r in final_rows if r.get('pay_status', 'unpaid') == 'unpaid']
+
+    def _sum(rows, field, currency):
+        return round(sum(r.get(field, 0) or 0 for r in rows if r['currency'] == currency), 2)
+
+    payment_status_summary = {
+        'paid_count': len(_full),
+        'partial_count': len(_part),
+        'unpaid_count': len(_none),
+        'paid_aed': _sum(_full, 'final_salary', 'AED'),
+        'paid_inr': _sum(_full, 'final_salary', 'INR'),
+        'paid_npr': _sum(_full, 'final_salary', 'NPR'),
+        # For partials: what actually went out, and what it was owed against.
+        'partial_paid_aed': _sum(_part, 'amount_paid', 'AED'),
+        'partial_owed_aed': _sum(_part, 'final_salary', 'AED'),
+        'partial_paid_inr': _sum(_part, 'amount_paid', 'INR'),
+        'partial_owed_inr': _sum(_part, 'final_salary', 'INR'),
+        'partial_paid_npr': _sum(_part, 'amount_paid', 'NPR'),
+        'partial_owed_npr': _sum(_part, 'final_salary', 'NPR'),
+        'unpaid_aed': _sum(_none, 'final_salary', 'AED'),
+        'unpaid_inr': _sum(_none, 'final_salary', 'INR'),
+        'unpaid_npr': _sum(_none, 'final_salary', 'NPR'),
+        # Balance still to pay = unpaid in full + unrecovered remainder of partials.
+        'balance_aed': round(_sum(_none, 'final_salary', 'AED') + _sum(_part, 'balance_due', 'AED'), 2),
+        'balance_inr': round(_sum(_none, 'final_salary', 'INR') + _sum(_part, 'balance_due', 'INR'), 2),
+        'balance_npr': round(_sum(_none, 'final_salary', 'NPR') + _sum(_part, 'balance_due', 'NPR'), 2),
+    }
+
+    # ---- Payment status, broken down by category ---------------------------
+    # The status table used to be three counts and one AED figure each, with
+    # the foreign currencies relegated to a footnote — so "12 unpaid" gave no
+    # clue whether that was the Admin team or thirty commission agents. Each
+    # status now carries its own per-category expansion, built from the same
+    # buckets the totals come from, so a row and its expansion can never
+    # disagree.
+    _CATEGORY_ORDER = [c['label'] for c in _wf_categories]
+
+    def _bucket_rows(rows, field):
+        """(totals, per-category rows) for one payment status.
+
+        `field` is the amount that status is measured by: what was paid for a
+        settled row, what actually went out for a partial one.
+        """
+        cats = {}
+        tot = {'count': 0, 'aed': 0.0, 'inr': 0.0, 'npr': 0.0, 'aed_equiv': 0.0, 'fx_missing': 0}
+        for r in rows:
+            label = r.get('category_label') or r.get('department') or '—'
+            cur = r['currency']
+            amt = float(r.get(field, 0) or 0)
+            c = cats.setdefault(label, {
+                'label': label,
+                'slug': r.get('category_slug') or 'other',
+                'count': 0, 'aed': 0.0, 'inr': 0.0, 'npr': 0.0, 'aed_equiv': 0.0, 'fx_missing': 0,
+            })
+            for tgt in (c, tot):
+                tgt['count'] += 1
+                if cur in ('AED', 'INR', 'NPR'):
+                    tgt[cur.lower()] = round(tgt[cur.lower()] + amt, 2)
+            rate = 1.0 if cur == 'AED' else _net_rates.get(cur)
+            if rate and rate > 0:
+                for tgt in (c, tot):
+                    tgt['aed_equiv'] = round(tgt['aed_equiv'] + amt / rate, 2)
+            else:
+                for tgt in (c, tot):
+                    tgt['fx_missing'] += 1
+        ordered = [cats[k] for k in _CATEGORY_ORDER if k in cats]
+        ordered += [v for k, v in cats.items() if k not in _CATEGORY_ORDER]
+        return tot, ordered
+
+    def _status_row(key, label, rows, field, note=''):
+        tot, cats = _bucket_rows(rows, field)
+        tot.update({'key': key, 'label': label, 'note': note, 'categories': cats})
+        return tot
+
+    # The balance row measures something different from the other three: for an
+    # unpaid row the whole salary is still owed, for a partial one only the
+    # remainder. `balance_due` is 0 on a settled row, so passing both lists
+    # through one field would understate it — hence the per-row field here.
+    for _r in final_rows:
+        _r['_still_owed'] = (float(_r.get('final_salary', 0) or 0)
+                             if _r.get('pay_status', 'unpaid') == 'unpaid'
+                             else float(_r.get('balance_due', 0) or 0))
+
+    payment_status_rows = [
+        _status_row('paid', 'Paid in full', _full, 'final_salary'),
+        _status_row('partial', 'Partially paid', _part, 'amount_paid',
+                    note='amount actually disbursed'),
+        _status_row('unpaid', 'Unpaid / pending', _none, 'final_salary'),
+    ]
+    payment_status_balance = _status_row(
+        'balance', 'Balance to pay', _none + _part, '_still_owed',
+        note='unpaid salaries in full, plus the outstanding remainder of partial ones')
+
+    # ---- Phase E4: Deductions & Carryovers ledger summary modal ----
+    # Read-only aggregation over all_deductions_list (already built above) —
+    # no new queries. Carryover figures reuse the carryover_pending_* totals
+    # already computed and passed into the context below.
+    _ledger_deduction_entries = 0
+    _ledger_addition_entries = 0
+    _ded_cat_counts = {}
+    for _entry in all_deductions_list:
+        if _entry['entry_type'] == 'deduction':
+            _ledger_deduction_entries += 1
+            _ded_cat_counts[_entry['category_display']] = _ded_cat_counts.get(_entry['category_display'], 0) + 1
+        else:
+            _ledger_addition_entries += 1
+    ledger_deduction_categories = sorted(
+        ({'label': label, 'count': count} for label, count in _ded_cat_counts.items()),
+        key=lambda c: -c['count']
+    )
+
+    # Final settlement payments accounted in this month (D19) — post-resignation block
+    try:
+        from .services_eos import payments_for_month as _eos_payments_for_month
+        settlement_payments = list(_eos_payments_for_month(selected_year, selected_month))
+    except Exception:
+        logger.exception('Settlement payments unavailable for %s-%s', selected_year, selected_month)
+        settlement_payments = []
+    settlement_payments_total = sum((p.amount for p in settlement_payments), 0)
+
     # ---- Report output: locked PDF download, or browser print view ----
     # Payroll reports are finished, signed-off documents rather than working
     # datasets, so they are issued as permission-locked PDFs and a print view
@@ -4547,6 +4915,274 @@ def payroll_dashboard(request):
                     blank(),
                 ],
             ))
+
+        # ── Payroll by Section (the Summary tab's headline table) ──
+        elif tab == 'summary-sections':
+            _report_title = f'Payroll by Section — {period_label}'
+            _blocks.append(Block(
+                accent='blue',
+                columns=[
+                    Col('Section', weight=2.2), Col('Staff', 'int', 0.7),
+                    Col('As per Offer Letter', 'num', 1.4), Col('Net (after attendance)', 'num', 1.4),
+                    Col('Deductions', 'num', 1.2), Col('Additions', 'num', 1.1),
+                    Col('Carryover Out', 'num', 1.2),
+                    Col('To Pay AED', 'num', 1.2), Col('To Pay INR', 'num', 1.3),
+                    Col('To Pay NPR', 'num', 1.2), Col('Total to Pay (AED)', 'num', 1.4),
+                ],
+                rows=[
+                    Row([
+                        text(sec['label']), integer(sec['count']),
+                        num(sec['gross']), num(sec['net']),
+                        num(sec['deductions'], neg=True), num(sec['additions']),
+                        num(sec['carryover_out']),
+                        num(sec['pay_aed']), num(sec['pay_inr']), num(sec['pay_npr']),
+                        num(sec['pay_equiv']),
+                    ])
+                    for sec in summary_sections
+                ],
+                total_row=[
+                    text('Total'), integer(summary_totals['count']),
+                    num(summary_totals['gross']), num(summary_totals['net']),
+                    num(summary_totals['deductions'], neg=True), num(summary_totals['additions']),
+                    num(summary_totals['carryover_out']),
+                    num(summary_totals['pay_aed']), num(summary_totals['pay_inr']),
+                    num(summary_totals['pay_npr']), num(summary_totals['pay_equiv']),
+                ],
+            ))
+
+        # ── Payment status, with each status' category breakdown ──
+        elif tab == 'payment-status':
+            _report_title = f'Payment Status — {period_label}'
+            _status_cols = [
+                Col('Status', weight=2.0), Col('Staff', 'int', 0.8),
+                Col('AED', 'num', 1.3), Col('INR', 'num', 1.4),
+                Col('NPR', 'num', 1.3), Col('Total (AED)', 'num', 1.4),
+            ]
+            _all_status = list(payment_status_rows) + [payment_status_balance]
+            _blocks.append(Block(
+                heading='Payment status',
+                accent='blue',
+                columns=_status_cols,
+                rows=[
+                    Row([text(st['label']), integer(st['count']), num(st['aed']),
+                         num(st['inr']), num(st['npr']), num(st['aed_equiv'])])
+                    for st in _all_status
+                ],
+            ))
+            # One block per status, so the printed page carries the same
+            # expansions the screen offers rather than only the collapsed view.
+            for st in _all_status:
+                if not st['categories']:
+                    continue
+                _blocks.append(Block(
+                    heading=f"{st['label']} — by category",
+                    accent='purple',
+                    columns=[Col('Category', weight=2.0)] + _status_cols[1:],
+                    rows=[
+                        Row([text(c['label']), integer(c['count']), num(c['aed']),
+                             num(c['inr']), num(c['npr']), num(c['aed_equiv'])])
+                        for c in st['categories']
+                    ],
+                    total_row=[
+                        text('Total'), integer(st['count']), num(st['aed']),
+                        num(st['inr']), num(st['npr']), num(st['aed_equiv']),
+                    ],
+                ))
+
+        # ── Per-Employee Final Salary, on its own ──
+        elif tab == 'summary-employees':
+            # The report answers for exactly what the screen is showing. The
+            # table's filters are client-side, so they travel here as query
+            # params and are re-applied to the same rows; a report that
+            # silently ignored them would be handed round as "the payroll" for
+            # a month while covering a different set of people from the screen
+            # it was printed from.
+            _f_status = request.GET.get('status') or 'all'
+            _f_category = request.GET.get('category') or 'all'
+            _f_currency = request.GET.get('currency') or 'all'
+            _f_provider = request.GET.get('provider') or 'all'
+            _f_visa = request.GET.get('visa') or 'all'
+            _f_q = (request.GET.get('q') or '').strip().lower()
+
+            def _keep(row):
+                if _f_status != 'all' and (row.get('pay_status') or 'unpaid') != _f_status:
+                    return False
+                if _f_category != 'all' and row.get('category_slug') != _f_category:
+                    return False
+                if _f_currency != 'all' and row.get('currency') != _f_currency:
+                    return False
+                _vp = row['employee'].visa_provider or 'own'
+                if _f_provider != 'all' and _vp != _f_provider:
+                    return False
+                if _f_visa != 'all' and _vp != _f_visa:
+                    return False
+                if _f_q and _f_q not in (row['employee'].name or '').lower():
+                    return False
+                return True
+
+            _emp_rows = [r for r in final_rows if _keep(r)]
+
+            # What the reader is looking at, stated on the document itself.
+            _filter_bits = []
+            if _f_status != 'all':
+                _filter_bits.append(f'status: {_f_status}')
+            if _f_category != 'all':
+                _filter_bits.append('category: '
+                                    + dict(CATEGORY_LEGEND_ITEMS).get(_f_category, _f_category))
+            if _f_currency != 'all':
+                _filter_bits.append(f'currency: {_f_currency}')
+            _prov = _f_provider if _f_provider != 'all' else (_f_visa if _f_visa != 'all' else None)
+            if _prov:
+                _filter_bits.append('visa provider: ' + ('Own Visa' if _prov == 'own' else _prov))
+            if _f_q:
+                _filter_bits.append(f'name contains "{request.GET.get("q").strip()}"')
+
+            _report_title = f'Per-Employee Final Salary — {period_label}'
+
+            def _aed_sum(rows, key):
+                """Total one column in AED.
+
+                Every money column on this report is in the employee's own
+                currency, so the only honest total is the converted one. The
+                per-row AED twins are the same values the dashboard footer
+                adds up, so the report and the screen cannot disagree. A row
+                whose currency has no recorded rate contributes nothing rather
+                than being added at face value.
+                """
+                return round(sum(
+                    (r.get('aed') or {}).get(key) or 0
+                    for r in rows if (r.get('aed') or {}).get(key) is not None), 2)
+
+            def _net_aed(rows):
+                return round(sum(r['payroll_net_aed'] for r in rows
+                                 if r.get('payroll_net_aed') is not None), 2)
+
+            def _emp_total_row(label, rows):
+                """A full total line: every column, converted, plus the one
+                figure that matters most — what is actually payable."""
+                return [
+                    text(f'{label} ({len(rows)})'), text('AED equivalent'), blank(),
+                    num(_aed_sum(rows, 'gross_total')),
+                    num(_net_aed(rows)),
+                    num(_net_aed(rows)),
+                    num(_aed_sum(rows, 'total_deductions'), neg=True),
+                    num(_aed_sum(rows, 'total_additions')),
+                    num(_aed_sum(rows, 'carryover_in'), neg=True),
+                    num(_aed_sum(rows, 'carryover_out')),
+                    num(_aed_sum(rows, 'final_salary')),
+                    blank(),
+                ]
+
+            _emp_net_aed = _net_aed(_emp_rows)
+
+            # Arrange — the same grouping the screen offers. One block per
+            # group, each with its own subtotal, then a grand total: the
+            # printed document has to match the arrangement it was printed
+            # from, or the two stop being the same report.
+            _arrange = request.GET.get('arrange') or 'default'
+            if _arrange == 'currency':
+                _filter_bits.append('arranged by currency')
+                _order = ['AED', 'INR', 'NPR']
+                _key = lambda r: r.get('currency') or '—'
+                _labels = {c: c for c in _order}
+            elif _arrange == 'category':
+                _filter_bits.append('arranged by category')
+                _order = [slug for slug, _ in CATEGORY_LEGEND_ITEMS]
+                _key = lambda r: r.get('category_slug') or '—'
+                _labels = dict(CATEGORY_LEGEND_ITEMS)
+            else:
+                _order, _key, _labels = None, None, {}
+
+            _groups = []
+            if _order is not None:
+                _seen = set()
+                for _k in _order:
+                    _members = [r for r in _emp_rows if _key(r) == _k]
+                    if _members:
+                        _groups.append((_labels.get(_k, _k), _members))
+                        _seen.add(_k)
+                # A value outside the known list still gets its own group,
+                # rather than dropping out of a report that claims to list
+                # everyone the filters kept.
+                for _r in _emp_rows:
+                    _k = _key(_r)
+                    if _k not in _seen:
+                        _seen.add(_k)
+                        _groups.append((_labels.get(_k, _k),
+                                        [r for r in _emp_rows if _key(r) == _k]))
+
+            _emp_cols = [
+                Col('Employee', weight=2.4), Col('Section', weight=1.5),
+                Col('Cur', weight=0.6), Col('As per Offer Letter', 'num', 1.3),
+                Col('Net Payroll', 'num', 1.3), Col('Net (AED)', 'num', 1.3),
+                Col('Deductions', 'num', 1.2), Col('Additions', 'num', 1.1),
+                Col('Carryover In', 'num', 1.2), Col('Carryover Out', 'num', 1.2),
+                Col('Final Salary', 'num', 1.3), Col('Status', weight=0.9),
+            ]
+
+            def _emp_row_cells(row):
+                return Row([
+                    text(row['employee'].name),
+                    text(row.get('category_label') or row['department']),
+                    text(row['currency']),
+                    num((row.get('gross') or {}).get('total') or 0),
+                    num(row['payroll_net']),
+                    num(row['payroll_net_aed']) if row.get('payroll_net_aed') is not None else text('—'),
+                    num(row['total_deductions'], neg=True), num(row['total_additions']),
+                    num(row['carryover_in'], neg=True), num(row['carryover_out']),
+                    num(row['final_salary']),
+                    text({'paid': 'PAID', 'partial': 'PARTIAL'}.get(row.get('pay_status'), 'Unpaid')),
+                ], paid=_paid(row))
+
+            if _groups:
+                _note = ('Filtered — ' + ' · '.join(_filter_bits) + '. ') if _filter_bits else ''
+                for _gi, (_glabel, _grows) in enumerate(_groups):
+                    _blocks.append(Block(
+                        heading=(_note if _gi == 0 else '') + _glabel,
+                        accent='purple',
+                        columns=_emp_cols,
+                        rows=[_emp_row_cells(r) for r in _grows],
+                        total_row=_emp_total_row(f'{_glabel} total', _grows),
+                    ))
+                _blocks.append(Block(
+                    heading='All groups — AED equivalent',
+                    accent='blue',
+                    columns=[Col('Group', weight=2.4), Col('Employees', 'int', 1.0),
+                             Col('Offer Letter', 'num', 1.4), Col('Net Payroll', 'num', 1.4),
+                             Col('Deductions', 'num', 1.3), Col('Additions', 'num', 1.2),
+                             Col('Final Salary (to pay)', 'num', 1.6)],
+                    rows=[
+                        Row([text(_glabel), integer(len(_grows)),
+                             num(_aed_sum(_grows, 'gross_total')), num(_net_aed(_grows)),
+                             num(_aed_sum(_grows, 'total_deductions'), neg=True),
+                             num(_aed_sum(_grows, 'total_additions')),
+                             num(_aed_sum(_grows, 'final_salary'))])
+                        for _glabel, _grows in _groups
+                    ],
+                    total_row=[
+                        text('Total'), integer(len(_emp_rows)),
+                        num(_aed_sum(_emp_rows, 'gross_total')), num(_emp_net_aed),
+                        num(_aed_sum(_emp_rows, 'total_deductions'), neg=True),
+                        num(_aed_sum(_emp_rows, 'total_additions')),
+                        num(_aed_sum(_emp_rows, 'final_salary')),
+                    ],
+                ))
+
+            else:
+                # Default arrangement: one flat block, the rows in the order
+                # the page builds them.
+                _blocks.append(Block(
+                    heading=(('Filtered — ' + ' · '.join(_filter_bits) + '. ') if _filter_bits else '')
+                            + 'Figures are in each employee\'s own currency; '
+                              'the Total line converts them and is stated in AED.',
+                    accent='purple',
+                    columns=_emp_cols,
+                    rows=[_emp_row_cells(r) for r in _emp_rows],
+                    # Each column above is in the employee's own currency, so
+                    # the total line converts first and says so — AED + INR +
+                    # NPR added raw is a number in no currency at all.
+                    total_row=_emp_total_row('Total', _emp_rows),
+                ))
 
         # ── Admin In-House ──
         elif tab == 'admin-inhouse':
@@ -4719,17 +5355,6 @@ def payroll_dashboard(request):
         elif tab == 'deductions':
             _report_title = f'Deductions & Additions — {month_label} {selected_year}'
 
-            def _ded_status(entry):
-                if entry['is_active_this_month']:
-                    return 'Active This Month'
-                if entry['is_upcoming']:
-                    return 'Upcoming'
-                if not entry['is_finished']:
-                    return 'In Progress'
-                if entry['entry_type'] == 'deduction':
-                    return 'Recovered' if entry['is_recovered'] else 'Pending Recovery'
-                return 'Completed'
-
             _ded_rows = []
             for entry in sorted(all_deductions_list, key=lambda e: e['employee'].name.lower()):
                 end_period = (f"{entry['end_month_name']} {entry['end_year']}"
@@ -4745,9 +5370,14 @@ def payroll_dashboard(request):
                     num(entry['total_amount']),
                     integer(entry['split_months']),
                     num(entry['installment_amount'], neg=is_ded),
+                    # The effect on THIS month — zero for an entry that does not
+                    # run in it. The old sheet printed the installment on every
+                    # row under a "This Month" heading, so dormant entries read
+                    # as money being taken.
+                    num(abs(entry['month_impact']), neg=is_ded) if entry['month_impact'] else blank(),
                     text(f"{entry['start_month_name']} {entry['start_year']}"),
                     text(end_period),
-                    text(_ded_status(entry)),
+                    text(entry['status_label']),
                 ]))
 
             _blocks.append(Block(
@@ -4757,14 +5387,50 @@ def payroll_dashboard(request):
                     Col('Category', weight=1.9), Col('Direction', weight=1.1),
                     Col('Note', weight=2.6), Col('Currency', weight=0.9),
                     Col('Total Amount', 'num', 1.3), Col('Split Months', 'int', 1.0),
-                    Col('This Month (Installment)', 'num', 1.6),
+                    Col('Per Month', 'num', 1.2),
+                    Col(f'Effect on {month_label}', 'num', 1.5),
                     Col('Start Period', weight=1.4), Col('End Period', weight=1.4),
                     Col('Recovery Status', weight=1.5),
                 ],
                 rows=_ded_rows,
             ))
 
+            # The carryover schedule, as a second block. It used to be its own
+            # tab and its own export; the Deductions ledger now shows it, so
+            # the Deductions export has to carry it or the printed report would
+            # be missing something the screen shows.
+            if carryover_schedule:
+                _co_status = {
+                    'cleared': 'FULLY RECOVERED', 'partial': 'PARTIALLY DEDUCTED',
+                    'pending': 'NOT YET DEDUCTED', 'skipped': 'SKIPPED / WAIVED',
+                }
+                _blocks.append(Block(
+                    heading='Payroll carryovers',
+                    accent='red',
+                    columns=[
+                        Col('Employee', weight=2.4), Col('Type', weight=1.0),
+                        Col('Currency', weight=0.9), Col('Salary went -ve in', weight=1.6),
+                        Col('Deducted from', weight=1.6), Col('Total to Deduct', 'num', 1.4),
+                        Col('Already Deducted', 'num', 1.4), Col('Still to Deduct', 'num', 1.4),
+                        Col('Status', weight=1.7),
+                    ],
+                    rows=[
+                        Row([
+                            text(co['employee'].name), text(co['employee_type'].capitalize()),
+                            text(co['currency']), text(co['from_label']), text(co['to_label']),
+                            num(co['overflow_amount']), num(co['applied_amount']),
+                            num(co['remaining'], neg=(co['remaining'] > 0)),
+                            text(_co_status.get(co['status'], co['status'])),
+                        ], paid=co['status'] in ('cleared', 'skipped'))
+                        for co in carryover_schedule
+                    ],
+                ))
+
         # ── Carryovers ──
+        # Reached two ways: `tab=carryovers`, which is now only an old bookmark
+        # (the tab itself was retired once the Deductions ledger absorbed it),
+        # and as a second block appended to the Deductions report below, so the
+        # export covers everything the one remaining tab now shows.
         elif tab == 'carryovers':
             _report_title = f'Deduction Carryover Schedule — {month_label} {selected_year}'
             status_map = {
@@ -4828,87 +5494,6 @@ def payroll_dashboard(request):
                     tab, selected_month, selected_year, request.user.username)
         return response
 
-    # ---- Phase E1: Workforce & ledger categories + Payment status summary ----
-    # Read-only aggregation over data already computed above (final_rows,
-    # admin_inhouse_rows, etc.) — no new queries, no new state. "Payment
-    # status" is intentionally a two-bucket Paid/Unpaid split: today's
-    # PaidSalaryRecord model only tracks a binary is_paid flag, there is no
-    # partial-payment concept yet, so we don't fabricate one here.
-    _wf_total_employees = len(final_rows)
-    _wf_categories = [
-        {'key': 'admin_inhouse', 'label': 'Admin: In-House', 'count': len(admin_inhouse_rows)},
-        {'key': 'admin_remote', 'label': 'Admin: Remote', 'count': len(admin_remote_rows)},
-        {'key': 'sales_fixed_inhouse', 'label': 'Sales Fixed: In-House', 'count': len(sales_fixed_inhouse_rows)},
-        {'key': 'sales_fixed_remote', 'label': 'Sales Fixed: Remote', 'count': len(sales_fixed_remote_rows)},
-        {'key': 'sales_perf_remote', 'label': 'Sales Perf: Remote', 'count': len(sales_perf_remote_rows)},
-        {'key': 'sales_perf_inhouse', 'label': 'Sales Perf: In-House', 'count': len(sales_perf_inhouse_rows)},
-    ]
-    for _wf_cat in _wf_categories:
-        _wf_cat['pct'] = round((_wf_cat['count'] / _wf_total_employees * 100), 1) if _wf_total_employees else 0
-
-    # ---- Phase E6: three-way payment status --------------------------------
-    # "Paid" now means paid IN FULL. A partially-paid employee is its own
-    # bucket, reported as amount disbursed against amount owed, and the balance
-    # to pay is the sum of every outstanding amount — unpaid rows in full, plus
-    # the still-owed remainder of partial ones. Before E6 the balance was just
-    # the unpaid total, which would now understate what the business still owes.
-    _full = [r for r in final_rows if r.get('pay_status') == 'paid']
-    _part = [r for r in final_rows if r.get('pay_status') == 'partial']
-    _none = [r for r in final_rows if r.get('pay_status', 'unpaid') == 'unpaid']
-
-    def _sum(rows, field, currency):
-        return round(sum(r.get(field, 0) or 0 for r in rows if r['currency'] == currency), 2)
-
-    payment_status_summary = {
-        'paid_count': len(_full),
-        'partial_count': len(_part),
-        'unpaid_count': len(_none),
-        'paid_aed': _sum(_full, 'final_salary', 'AED'),
-        'paid_inr': _sum(_full, 'final_salary', 'INR'),
-        'paid_npr': _sum(_full, 'final_salary', 'NPR'),
-        # For partials: what actually went out, and what it was owed against.
-        'partial_paid_aed': _sum(_part, 'amount_paid', 'AED'),
-        'partial_owed_aed': _sum(_part, 'final_salary', 'AED'),
-        'partial_paid_inr': _sum(_part, 'amount_paid', 'INR'),
-        'partial_owed_inr': _sum(_part, 'final_salary', 'INR'),
-        'partial_paid_npr': _sum(_part, 'amount_paid', 'NPR'),
-        'partial_owed_npr': _sum(_part, 'final_salary', 'NPR'),
-        'unpaid_aed': _sum(_none, 'final_salary', 'AED'),
-        'unpaid_inr': _sum(_none, 'final_salary', 'INR'),
-        'unpaid_npr': _sum(_none, 'final_salary', 'NPR'),
-        # Balance still to pay = unpaid in full + unrecovered remainder of partials.
-        'balance_aed': round(_sum(_none, 'final_salary', 'AED') + _sum(_part, 'balance_due', 'AED'), 2),
-        'balance_inr': round(_sum(_none, 'final_salary', 'INR') + _sum(_part, 'balance_due', 'INR'), 2),
-        'balance_npr': round(_sum(_none, 'final_salary', 'NPR') + _sum(_part, 'balance_due', 'NPR'), 2),
-    }
-
-    # ---- Phase E4: Deductions & Carryovers ledger summary modal ----
-    # Read-only aggregation over all_deductions_list (already built above) —
-    # no new queries. Carryover figures reuse the carryover_pending_* totals
-    # already computed and passed into the context below.
-    _ledger_deduction_entries = 0
-    _ledger_addition_entries = 0
-    _ded_cat_counts = {}
-    for _entry in all_deductions_list:
-        if _entry['entry_type'] == 'deduction':
-            _ledger_deduction_entries += 1
-            _ded_cat_counts[_entry['category_display']] = _ded_cat_counts.get(_entry['category_display'], 0) + 1
-        else:
-            _ledger_addition_entries += 1
-    ledger_deduction_categories = sorted(
-        ({'label': label, 'count': count} for label, count in _ded_cat_counts.items()),
-        key=lambda c: -c['count']
-    )
-
-    # Final settlement payments accounted in this month (D19) — post-resignation block
-    try:
-        from .services_eos import payments_for_month as _eos_payments_for_month
-        settlement_payments = list(_eos_payments_for_month(selected_year, selected_month))
-    except Exception:
-        logger.exception('Settlement payments unavailable for %s-%s', selected_year, selected_month)
-        settlement_payments = []
-    settlement_payments_total = sum((p.amount for p in settlement_payments), 0)
-
     return render(request, 'payroll/dashboard.html', {
         'selected_month': selected_month,
         'selected_year': selected_year,
@@ -4955,7 +5540,7 @@ def payroll_dashboard(request):
         'sales_perf_test_totals': sales_perf_test_totals,
         'deduction_rows': deduction_rows,
         'all_deductions_list': all_deductions_list,
-        'deduction_groups': deduction_groups,
+        'deduction_employees': deduction_employees,
         'final_rows': final_rows,
         # Phase E10 — itemized addition columns. The footer totals are computed
         # here rather than in the template because the column set is dynamic:
@@ -4985,6 +5570,17 @@ def payroll_dashboard(request):
         'unpaid_entry_count': unpaid_entry_count,
         'inr_exchange_rate': inr_exchange_rate,
         'npr_exchange_rate': npr_exchange_rate,
+        # Summary — Net Payroll split by currency + AED equivalent
+        'net_total_aed': net_total_aed,
+        'net_total_inr': net_total_inr,
+        'net_total_npr': net_total_npr,
+        'net_total_aed_equiv': net_total_aed_equiv,
+        'net_fx_missing': net_fx_missing,
+        'aed_totals': aed_totals,
+        'net_rate_info': net_rate_info,
+        'net_rate_is_fallback': net_rate_is_fallback,
+        'summary_sections': summary_sections,
+        'summary_totals': summary_totals,
         'all_employees_json': all_employees_json,
         'DEDUCTION_CATEGORY_CHOICES': DEDUCTION_CATEGORY_CHOICES,
         'DEDUCTION_TYPE_GROUPS': deduction_type_groups(),
@@ -5005,24 +5601,12 @@ def payroll_dashboard(request):
         'ledger_deductions_count': len(all_deductions_list),
         'ledger_carryovers_count': len(carryover_schedule),
         'payment_status_summary': payment_status_summary,
+        'payment_status_rows': payment_status_rows,
+        'payment_status_balance': payment_status_balance,
         # Phase E10 — the category colour key. Defined once here so the legend
         # include, the avatar chips and the row stripes can never list a
         # different set of categories from one another.
-        'category_legend_items': [
-            ('admin-in-house', 'Admin: In-House'),
-            ('admin-remote', 'Admin: Remote'),
-            # NB: 'in-house' with the hyphen — these must match the slug produced
-            # by category_slug above ("Sales Perf: In-House" -> lowercased, ": "
-            # and " " both to "-"), or the swatch silently loses its colour.
-            ('sales-fixed-in-house', 'Sales Fixed: In-House'),
-            ('sales-fixed-remote', 'Sales Fixed: Remote'),
-            ('sales-perf-remote', 'Sales Perf: Remote'),
-            ('sales-perf-in-house', 'Sales Perf: In-House'),
-        ],
-        # Phase E6: distinct sections present in final_rows, for the category
-        # filter dropdown. Derived from the rows themselves rather than a fixed
-        # list, so a new department never silently drops out of the filter.
-        'final_sections': sorted({r['department'] for r in final_rows if r.get('department')}),
+        'category_legend_items': CATEGORY_LEGEND_ITEMS,
         # Phase E4 — Deductions & Carryovers ledger summary modal
         'ledger_deduction_categories': ledger_deduction_categories,
         'ledger_deduction_entries': _ledger_deduction_entries,

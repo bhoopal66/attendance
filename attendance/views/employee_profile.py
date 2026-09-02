@@ -575,11 +575,26 @@ def _save_salary(request, emp):
         except Exception:
             return 0
 
+    def _dec_or_none(key):
+        """Reference figures are optional: blank means "not recorded", which
+        is a different fact from a recorded zero and must not become one."""
+        raw = (_get(request, key) or '').strip()
+        if raw == '':
+            return None
+        try:
+            from decimal import Decimal
+            val = Decimal(raw)
+            return val if val >= 0 else None
+        except Exception:
+            return None
+
     basic           = _dec('basic')
     housing         = _dec('housing')
     transport       = _dec('transport')
     phone           = _dec('phone')
     other_allowance = _dec('other_allowance')
+    offer_letter    = _dec_or_none('offer_letter_salary')
+    contract        = _dec_or_none('contract_salary')
     currency        = _get(request, 'currency') or emp.currency or 'AED'
     revision_reason = _get(request, 'revision_reason')
     raw_date        = _get(request, 'effective_from')
@@ -605,6 +620,9 @@ def _save_salary(request, emp):
         transport=transport,
         phone=phone,
         other_allowance=other_allowance,
+        # Recorded, never calculated with — see the model's field comments.
+        offer_letter_salary=offer_letter,
+        contract_salary=contract,
         currency=currency,
         revision_reason=revision_reason,
         status='approved',
