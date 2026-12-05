@@ -212,6 +212,13 @@ def _render_profile(request, employee):
     ]
     checklist_done = sum(1 for _, _, done in checklist_rows if done)
 
+    from attendance.services_first_week import build_rows, plan_for, should_show
+    first_week_show = should_show(employee.joining_date, saved,
+                                  force=request.GET.get('first_week') == '1')
+    first_week_rows = build_rows(is_inhouse, saved)
+    first_week_title = plan_for(is_inhouse)['title']
+    first_week_done = sum(1 for r in first_week_rows if r['done'])
+
     # All active in-house employees for the reporting_manager dropdown.
     # Self-exclusion applies only in-house — a RemoteEmployee pk is a different
     # table's pk and excluding by it would drop an unrelated manager.
@@ -335,6 +342,10 @@ def _render_profile(request, employee):
         'checklist_rows':     checklist_rows,
         'checklist_done':     checklist_done,
         'checklist_total':    len(ONBOARDING_ITEMS),
+        'first_week_show':    first_week_show,
+        'first_week_rows':    first_week_rows,
+        'first_week_title':   first_week_title,
+        'first_week_done':    first_week_done,
         'completeness':       employee.profile_completeness,
         'employment_history': employment_history,
         'current_salary':     current_salary,
@@ -410,6 +421,7 @@ def _handle_section_post(request, employee):
         'document':     _save_document,
         'recoverable':  _save_recoverable,
         'onboarding':   _save_onboarding,
+        'first_week':   _save_first_week,
         'compliance':   _save_compliance,
         'return_to_work':     _save_return_to_work,
         'sunday_entitlement': _save_sunday_override,
@@ -820,10 +832,17 @@ def _save_recoverable(request, emp):
 
 
 def _save_onboarding(request, emp):
-    checklist = {}
+    # Keep keys this form doesn't own (the first-week ticks live here too).
+    checklist = dict(emp.onboarding_checklist or {})
     for key in ONBOARDING_ITEMS:
         checklist[key] = request.POST.get(f'checklist_{key}') == 'on'
     emp.onboarding_checklist = checklist
+
+
+def _save_first_week(request, emp):
+    from attendance.services_first_week import DAY_KEYS, apply_ticks
+    ticked = {k for k in DAY_KEYS if request.POST.get(f'fw_{k}') == 'on'}
+    emp.onboarding_checklist = apply_ticks(emp.onboarding_checklist, ticked, _actor(request))
 
 
 def _actor(request):

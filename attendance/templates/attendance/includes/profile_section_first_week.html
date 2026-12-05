@@ -1,0 +1,52 @@
+{% comment %}Section card: First-week plan. Plan A (office) or Plan B (remote contractor) is picked by employee kind in the view.{% endcomment %}
+{% if first_week_show %}
+<div class="section-card full-width" id="first-week">
+    <div class="section-head">
+        <span class="section-title">
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            First Week &middot; {{ first_week_title }}
+        </span>
+        <span style="font-size:.78rem; color:var(--text-secondary);">
+            {{ first_week_done }} of 5 days done
+        </span>
+    </div>
+    <div class="section-body">
+        <form id="form-first_week"
+              onsubmit="event.preventDefault(); saveSection('first_week', this);">
+            {% csrf_token %}
+            <div class="first-week-grid">
+                {% for day in first_week_rows %}
+                <label class="first-week-day {% if day.done %}checked{% endif %}">
+                    <span class="fw-head">
+                        <input type="checkbox" name="fw_{{ day.key }}" {% if day.done %}checked{% endif %}>
+                        <strong>{{ day.label }}</strong>
+                    </span>
+                    <ul>
+                        {% for task in day.tasks %}<li>{{ task }}</li>{% endfor %}
+                    </ul>
+                    {% if day.done %}<span class="fw-stamp">Ticked by {{ day.by }} on {{ day.on }}</span>{% endif %}
+                </label>
+                {% endfor %}
+            </div>
+            <div class="checklist-save-wrap">
+                <button type="submit" class="btn-save">Save First Week</button>
+            </div>
+        </form>
+    </div>
+</div>
+<style>
+.first-week-grid { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:12px; }
+@media (max-width: 1100px) { .first-week-grid { grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); } }
+.first-week-day { display:flex; flex-direction:column; gap:6px; padding:12px; border:1px solid var(--border-color, #e5e7eb); border-radius:8px; cursor:pointer; text-align:left; align-items:stretch; }
+.first-week-day.checked { border-color:rgba(var(--primary-rgb), .6); background:rgba(var(--primary-rgb), .06); }
+.first-week-day .fw-head { display:flex; align-items:center; justify-content:flex-start; gap:8px; }
+.first-week-day input[type=checkbox] { accent-color: var(--primary-color); }
+.first-week-day ul { margin:0; padding-left:18px; font-size:.8rem; color:var(--text-secondary); }
+.first-week-day li { margin:2px 0; }
+.first-week-day .fw-stamp { font-size:.72rem; color:var(--text-secondary); }
+</style>
+{% else %}
+<div class="full-width" style="text-align:right; font-size:.78rem;">
+    <a href="?first_week=1#first-week">Show first-week plan ({{ first_week_done }} of 5 days done)</a>
+</div>
+{% endif %}
