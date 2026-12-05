@@ -1076,6 +1076,9 @@ tr.e6-partial-row { background: #fffcf5; }
 }
 .e6-amt-table { width: 100%; font-size: 0.8rem; }
 .e6-amt-table input { width: 110px; padding: 4px 8px; text-align: right; border: 1px solid #dbe3ec; border-radius: 6px; }
+.wps-due-note { font-size: 0.78rem; padding: 7px 10px; border-radius: 7px; margin: 0 0 14px; background: #f8fafc; color: #475569; border: 1px solid #e2e8f0; }
+.wps-due-note.ok { background: #f0fdf4; color: #166534; border-color: #bbf7d0; }
+.wps-due-note.late { background: #fef2f2; color: #991b1b; border-color: #fecaca; font-weight: 600; }
 .e6-wps-warn {
     margin-top: 12px; padding: 10px 12px; border-radius: 8px; font-size: 0.75rem;
     background: #fffbeb; border-left: 3px solid #f59e0b; color: #78350f;
@@ -3660,9 +3663,10 @@ three shapes.
             </div>
             <div>
                 <label for="e6PayDate">Date paid</label>
-                <input type="date" id="e6PayDate">
+                <input type="date" id="e6PayDate" oninput="wpsDueNote('e6PayDate', 'e6DueNote')">
             </div>
         </div>
+        <div class="wps-due-note" id="e6DueNote" role="status" aria-live="polite"></div>
 
         <div style="font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:6px;">
             Amount disbursed <span class="muted" style="font-weight:400;">— leave at the full figure for a normal payment</span>
@@ -3685,7 +3689,8 @@ three shapes.
         </div>
         <div class="e6-wps-warn" id="e6PartialWarn" style="display:none;">
             <strong>Partial payment.</strong> The unpaid remainder stays outstanding as a balance
-            against each affected employee. Nothing is deducted from next month.
+            against each affected employee. Nothing is deducted from next month. Paying the rest
+            after the due date above counts as a late payment under WPS.
         </div>
 
         <div style="margin-top:16px;padding-top:14px;border-top:1px solid #e8edf3;font-size:0.75rem;color:#64748b;">
@@ -3710,7 +3715,8 @@ three shapes.
             Balance due: <strong id="apBalanceDue"></strong>
         </div>
         <label for="apPayDate" style="display:block;font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:4px;">Date paid</label>
-        <input type="date" id="apPayDate" style="width:100%;padding:7px 10px;font-size:0.82rem;border:1px solid #dbe3ec;border-radius:7px;margin-bottom:14px;">
+        <input type="date" id="apPayDate" oninput="wpsDueNote('apPayDate', 'apDueNote')" style="width:100%;padding:7px 10px;font-size:0.82rem;border:1px solid #dbe3ec;border-radius:7px;margin-bottom:8px;">
+        <div class="wps-due-note" id="apDueNote" role="status" aria-live="polite"></div>
         <div style="font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:6px;">Payment</div>
         <div class="e6-split-list" id="apSplitList"></div>
         <div class="e6-split-actions" style="margin-top:6px;">
@@ -5192,6 +5198,32 @@ function markRowPaid(btn) {
     openPayModalFor([btn.closest('tr')]);
 }
 
+/* WPS due date (Ministerial Resolution 340/2026, in force 1 Jun 2026): a
+   month's wages are due on the 1st of the next month, and at least 85% must
+   be paid by then. Shown beside the payment date so a late payment is seen
+   before it is recorded, not after. Advisory only: nothing is blocked. */
+function wpsDueNote(inputId, noteId) {
+    const el = document.getElementById(noteId);
+    const val = document.getElementById(inputId).value;
+    if (!el) return;
+    const y = SELECTED_MONTH === 12 ? SELECTED_YEAR + 1 : SELECTED_YEAR;
+    const m = SELECTED_MONTH === 12 ? 1 : SELECTED_MONTH + 1;
+    const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const dueTxt = `1 ${MON[m - 1]} ${y}`;
+    const label = `${MON[SELECTED_MONTH - 1]} ${SELECTED_YEAR}`;
+    if (!val) { el.className = 'wps-due-note'; el.textContent = `Wages for ${label} are due by ${dueTxt} (WPS).`; return; }
+    const [py, pm, pd] = val.split('-').map(Number);
+    const days = Math.round((Date.UTC(py, pm - 1, pd) - Date.UTC(y, m - 1, 1)) / 864e5);
+    if (days > 0) {
+        el.className = 'wps-due-note late';
+        el.textContent = `${days} day${days > 1 ? 's' : ''} late. Wages for ${label} were due by ${dueTxt} (WPS). ` +
+            'MOHRE can act from day 2 and suspend new work permits from day 5 if less than 85% was paid on time.';
+    } else {
+        el.className = 'wps-due-note ok';
+        el.textContent = `On time. Wages for ${label} are due by ${dueTxt} (WPS).`;
+    }
+}
+
 function openPayModalFor(trs) {
     _e6PaySelection = [];
     trs.forEach(tr => {
@@ -5209,6 +5241,7 @@ function openPayModalFor(trs) {
               + '-' + String(today.getDate()).padStart(2, '0');
     document.getElementById('e6PayDate').value = iso;
     document.getElementById('e6PayMethod').value = 'wps';
+    wpsDueNote('e6PayDate', 'e6DueNote');
 
     document.getElementById('e6PayCount').textContent =
         _e6PaySelection.length > 1 ? `${_e6PaySelection.length} employees` : _e6PaySelection[0].name;
@@ -5622,6 +5655,7 @@ function openAddPaymentModal(empType, empId) {
     document.getElementById('apPayDate').value = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0')
         + '-' + String(today.getDate()).padStart(2, '0');
 
+    wpsDueNote('apPayDate', 'apDueNote');
     document.getElementById('apSplitList').innerHTML = e6SplitRowHtml('cash', _apContext.balance.toFixed(2));
     apRecalc();
 
