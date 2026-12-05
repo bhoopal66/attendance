@@ -1,0 +1,104 @@
+{% extends 'attendance/base.html' %}
+{% load humanize %}
+
+{% block title %}Payroll by Department · Taamul{% endblock %}
+{% block page_title %}Payroll by Department{% endblock %}
+
+{% block extra_css %}
+<style>
+    .pbd { padding: 20px; max-width: 1240px; margin: 0 auto; }
+    .pbd-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+    .pbd-title { font-size: 1.4rem; font-weight: 700; margin: 0; color: var(--text-primary, #1c1917); }
+    .pbd-sub { font-size: .85rem; color: var(--text-secondary, #57534e); margin: 4px 0 0; }
+    .pbd-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+    .pbd-filters label { display: flex; flex-direction: column; gap: 4px; font-size: .74rem; font-weight: 600; color: var(--text-secondary, #57534e); }
+    .pbd-filters select { min-height: 38px; padding: 0 10px; border: 1px solid #d6d3d1; border-radius: 8px; font: inherit; font-size: .85rem; background: #fff; }
+    .pbd-filters button { min-height: 38px; padding: 0 14px; border: 0; border-radius: 8px; background: #F97316; color: #fff; font-weight: 600; cursor: pointer; }
+    .pbd-filters button:focus-visible, .pbd-filters select:focus-visible, .pbd-card summary:focus-visible { outline: 2px solid #F97316; outline-offset: 2px; }
+    .pbd-note { font-size: .78rem; color: var(--text-secondary, #57534e); background: #fafaf9; border: 1px solid #e7e5e4; border-radius: 8px; padding: 8px 12px; margin-bottom: 18px; }
+    .pbd-warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+
+    .org-root { display: flex; justify-content: center; }
+    .org-node-root { background: #1c1917; color: #fff; border-radius: 12px; padding: 12px 20px; text-align: center; min-width: 240px; }
+    .org-node-root strong { display: block; font-size: 1rem; }
+    .org-node-root span { font-size: .8rem; color: #d6d3d1; }
+    .org-stem { width: 2px; height: 18px; background: #d6d3d1; margin: 0 auto; }
+    .org-row { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; padding-top: 18px; border-top: 2px solid #d6d3d1; }
+    .pbd-card { position: relative; background: #fff; border: 1px solid #e7e5e4; border-radius: 12px; padding: 14px; }
+    .pbd-card.unassigned { border-style: dashed; background: #fafaf9; }
+    .pbd-card.empty { opacity: .65; }
+    .pbd-card h3 { margin: 0 0 2px; font-size: .98rem; }
+    .pbd-count { font-size: .78rem; color: var(--text-secondary, #57534e); }
+    .pbd-money { margin: 10px 0 8px; font-variant-numeric: tabular-nums; font-weight: 700; font-size: .95rem; }
+    .pbd-money div { display: flex; justify-content: space-between; }
+    .pbd-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+    .pbd-chip { font-size: .7rem; padding: 2px 8px; border-radius: 999px; background: #f5f5f4; color: #44403c; }
+    .pbd-chip.pt { background: #fff7ed; color: #9a3412; }
+    .pbd-card summary { cursor: pointer; font-size: .78rem; font-weight: 600; color: #c2410c; margin-top: 8px; }
+    .pbd-people { width: 100%; border-collapse: collapse; font-size: .76rem; margin-top: 6px; }
+    .pbd-people td { padding: 4px 0; border-top: 1px solid #f5f5f4; }
+    .pbd-people td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .pbd-matrix { margin-top: 26px; background: #fff; border: 1px solid #e7e5e4; border-radius: 12px; overflow-x: auto; }
+    .pbd-matrix h2 { font-size: 1rem; margin: 0; padding: 14px 16px 4px; }
+    .pbd-matrix p { margin: 0; padding: 0 16px 10px; font-size: .78rem; color: var(--text-secondary, #57534e); }
+    .pbd-matrix table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    .pbd-matrix th, .pbd-matrix td { padding: 9px 16px; border-top: 1px solid #f5f5f4; text-align: right; font-variant-numeric: tabular-nums; }
+    .pbd-matrix th:first-child, .pbd-matrix td:first-child { text-align: left; }
+    .pbd-matrix thead th { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: #57534e; background: #fafaf9; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="pbd">
+    <div class="pbd-head">
+        <div>
+            <h1 class="pbd-title">Payroll by department · {{ month_name }} {{ year }}</h1>
+            <p class="pbd-sub">{{ data.total.headcount }} people on payroll{% for cur, amt in data.total.net.items %} · {{ cur }} {{ amt|floatformat:2|intcomma }}{% endfor %}</p>
+        </div>
+        <form class="pbd-filters" method="get">
+            <label>Month<select name="month">{% for i, n in months %}<option value="{{ i }}" {% if i == month %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+            <label>Year<select name="year"><option value="{{ year|add:'-1' }}">{{ year|add:'-1' }}</option><option value="{{ year }}" selected>{{ year }}</option><option value="{{ year|add:'1' }}">{{ year|add:'1' }}</option></select></label>
+            <label>Country<select name="country"><option value="__all" {% if country is None %}selected{% endif %}>All countries</option>{% for c, l in country_options %}<option value="{{ c }}" {% if country == c and country is not None %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+            <label>Pay type<select name="pay_type"><option value="">All pay types</option>{% for k, l in pay_type_options %}<option value="{{ k }}" {% if pay_type == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+            <button type="submit">Show</button>
+        </form>
+    </div>
+
+    <div class="pbd-note">Amounts are net pay after attendance, before deductions, additions and carryovers, shown per currency with no conversion. The full payroll stays on the <a href="{% url 'payroll_dashboard' %}?month={{ month }}&year={{ year }}">Payroll page</a>. Org department and country do not change how anyone is paid.</div>
+    {% if data.unassigned %}<div class="pbd-note pbd-warn">{{ data.unassigned }} {{ data.unassigned|pluralize:"person has,people have" }} no org department yet. Set it on the Employees page: select people, then "Set Org Department".</div>{% endif %}
+
+    <div class="org-root"><div class="org-node-root"><strong>Taamul People</strong><span>{{ data.total.headcount }} people · {{ data.departments|length }} department{{ data.departments|length|pluralize }}</span></div></div>
+    <div class="org-stem"></div>
+    <div class="org-row">
+        {% for d in data.departments %}
+        <div class="pbd-card {% if d.name == 'No org department' %}unassigned{% endif %}{% if not d.headcount %} empty{% endif %}">
+            <h3>{{ d.name }}</h3>
+            <div class="pbd-count">{{ d.headcount }} {{ d.headcount|pluralize:"person,people" }}</div>
+            <div class="pbd-money">{% for cur, amt in d.net.items %}<div><span>{{ cur }}</span><span>{{ amt|floatformat:2|intcomma }}</span></div>{% endfor %}</div>
+            <div class="pbd-chips">{% for l, n in d.pay_type_list %}<span class="pbd-chip pt">{{ l }} · {{ n }}</span>{% endfor %}</div>
+            <div class="pbd-chips">{% for l, n in d.country_list %}<span class="pbd-chip">{{ l }} · {{ n }}</span>{% endfor %}</div>
+            {% if d.headcount %}<details>
+                <summary>Show people</summary>
+                <table class="pbd-people">
+                    {% for p in d.people %}<tr><td>{{ p.name }}<div style="color:#78716c">{{ p.country_label }} · {{ p.pay_type_label }}</div></td><td class="num">{{ p.currency }} {{ p.net|floatformat:2|intcomma }}</td></tr>{% endfor %}
+                </table>
+            </details>{% endif %}
+        </div>
+        {% empty %}
+        <div class="pbd-card">No one on payroll matches these filters.</div>
+        {% endfor %}
+    </div>
+
+    <section class="pbd-matrix" aria-labelledby="mx">
+        <h2 id="mx">People by country and pay type</h2>
+        <p>Headcount on this month's payroll{% if pay_type or country is not None %}, with the filters above{% endif %}.</p>
+        <table>
+            <thead><tr><th>Country</th>{% for h in pay_type_headers %}<th>{{ h }}</th>{% endfor %}<th>Total</th></tr></thead>
+            <tbody>
+                {% for m in data.matrix %}<tr><td>{{ m.label }}</td>{% for n in m.counts %}<td>{{ n|default:"–" }}</td>{% endfor %}<td><strong>{{ m.total }}</strong></td></tr>{% endfor %}
+            </tbody>
+        </table>
+    </section>
+</div>
+{% endblock %}

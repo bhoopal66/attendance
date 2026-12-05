@@ -196,6 +196,14 @@
     cursor: pointer; transition: all .12s; flex-shrink: 0;
 }
 .btn-delete:hover { background: #ef4444; color: #fff; border-color: #ef4444; }
+.btn-deactivate {
+    display: inline-flex; align-items: center; padding: 0.3rem 0.65rem;
+    background: #fffbeb; color: #92400e; border: 1px solid #fcd34d;
+    border-radius: 7px; font-size: 0.78rem; font-weight: 600;
+    cursor: pointer; white-space: nowrap; transition: all .12s;
+}
+.btn-deactivate:hover { background: #fef3c7; }
+[data-theme="dark"] .btn-deactivate { background: #3a2a0a; color: #fcd34d; border-color: rgba(252, 211, 77, 0.4); }
 .btn-delete svg { width: 14px; height: 14px; flex-shrink: 0; display: block; }
 
 tr.linked-row { background: #fdfcff; }
@@ -815,10 +823,14 @@ select.em-input:focus { background-color: #fff; }
                 <option value="location">Update Location</option>
                 <option value="team">Update Team</option>
                 <option value="is_active">Change Status</option>
+                <option value="org_department">Set Org Department</option>
+                <option value="country_of_work">Set Country of Work</option>
             </select>
             <input type="text"   id="bulkValue"       class="bulk-input"   placeholder="Enter value…"  style="display:none">
             <select             id="bulkDeptValue"    class="bulk-select"  style="display:none"><option value="">-- Select --</option><option value="Sales">Sales</option><option value="Admin">Admin</option></select>
             <select             id="bulkStatusValue"  class="bulk-select"  style="display:none"><option value="true">Active</option><option value="false">Inactive</option></select>
+            <select             id="bulkOrgDeptValue" class="bulk-select"  style="display:none" aria-label="Org department"><option value="">-- None --</option>{% for d in org_departments %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select>
+            <select             id="bulkCountryValue" class="bulk-select"  style="display:none" aria-label="Country of work"><option value="">-- Not recorded --</option>{% for code, label in country_choices %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select>
             <button class="btn-bulk-apply" onclick="applyBulkUpdate()">Apply</button>
             <button class="btn-bulk-merge"  id="mergeBtn"  onclick="openMergeModal()" style="display:none">Merge</button>
             <button class="btn-bulk-link"   id="linkBtn"   onclick="openLinkModal()"  style="display:none"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="flex-shrink:0"><path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg> Link</button>
@@ -876,7 +888,7 @@ select.em-input:focus { background-color: #fff; }
                         </div>
                     </td>
                     <td>
-                        {% if emp.department %}<span class="dept-tag">{{ emp.department }}</span>{% else %}<span class="text-muted">—</span>{% endif %}
+                        {% if emp.department %}<span class="dept-tag">{{ emp.department }}</span>{% else %}<span class="text-muted">—</span>{% endif %}{% if emp.org_department or emp.country_label %}<div class="org-sub" style="font-size:0.72rem;color:var(--text-secondary);margin-top:3px;">{% if emp.org_department %}{{ emp.org_department }}{% endif %}{% if emp.org_department and emp.country_label %} · {% endif %}{{ emp.country_label }}</div>{% endif %}
                     </td>
                     <td>
                         <div class="contact-cell">
@@ -914,9 +926,16 @@ select.em-input:focus { background-color: #fff; }
                                 <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                                 Edit
                             </button>
+                            {% if emp.is_active %}
+                            <button class="btn-deactivate" onclick="openDeactivateModal({{ emp.id }}, 'inhouse', '{{ emp.name|escapejs }}', true)" title="Deactivate: mark as left, keep every record">Deactivate</button>
+                            {% else %}
+                            <button class="btn-deactivate" onclick="openDeactivateModal({{ emp.id }}, 'inhouse', '{{ emp.name|escapejs }}', false)" title="Reactivate">Reactivate</button>
+                            {% endif %}
+                            {% if can_delete %}
                             <button class="btn-delete" onclick="openDeleteModal({{ emp.id }}, 'inhouse', '{{ emp.name|escapejs }}')" title="Delete">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6m5 0V4a1 1 0 011-1h2a1 1 0 011 1v2"/></svg>
                             </button>
+                            {% endif %}
                         </div>
                     </td>
                 </tr>
@@ -944,7 +963,7 @@ select.em-input:focus { background-color: #fff; }
                         </div>
                     </td>
                     <td>
-                        {% if emp.department %}<span class="dept-tag">{{ emp.department }}</span>{% else %}<span class="text-muted">—</span>{% endif %}
+                        {% if emp.department %}<span class="dept-tag">{{ emp.department }}</span>{% else %}<span class="text-muted">—</span>{% endif %}{% if emp.org_department or emp.country_label %}<div class="org-sub" style="font-size:0.72rem;color:var(--text-secondary);margin-top:3px;">{% if emp.org_department %}{{ emp.org_department }}{% endif %}{% if emp.org_department and emp.country_label %} · {% endif %}{{ emp.country_label }}</div>{% endif %}
                     </td>
                     <td>
                         <div class="contact-cell">
@@ -982,9 +1001,16 @@ select.em-input:focus { background-color: #fff; }
                                 <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                                 Edit
                             </button>
+                            {% if emp.is_active %}
+                            <button class="btn-deactivate" onclick="openDeactivateModal({{ emp.id }}, '{{ emp.type }}', '{{ emp.name|escapejs }}', true)" title="Deactivate: mark as left, keep every record">Deactivate</button>
+                            {% else %}
+                            <button class="btn-deactivate" onclick="openDeactivateModal({{ emp.id }}, '{{ emp.type }}', '{{ emp.name|escapejs }}', false)" title="Reactivate">Reactivate</button>
+                            {% endif %}
+                            {% if can_delete %}
                             <button class="btn-delete" onclick="openDeleteModal({{ emp.id }}, '{{ emp.type }}', '{{ emp.name|escapejs }}')" title="Delete">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6m5 0V4a1 1 0 011-1h2a1 1 0 011 1v2"/></svg>
                             </button>
+                            {% endif %}
                         </div>
                     </td>
                 </tr>
@@ -1150,6 +1176,45 @@ select.em-input:focus { background-color: #fff; }
         <div class="modal-footer">
             <button class="btn-cancel" onclick="closeDeleteModal()">Cancel</button>
             <button class="btn-danger" id="confirmDeleteBtn" onclick="confirmDelete()">Delete Permanently</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal-overlay" id="deactivateModal">
+    <div class="modal-box" style="max-width:440px" role="dialog" aria-labelledby="deactivateTitle">
+        <div class="modal-head">
+            <h3 id="deactivateTitle">Deactivate employee</h3>
+            <button class="modal-close" onclick="closeDeactivateModal()" aria-label="Close">&#x2715;</button>
+        </div>
+        <div class="modal-body">
+            <p id="deactivateIntro" style="font-size:0.875rem;color:var(--text-secondary);margin:0 0 0.9rem;line-height:1.5"></p>
+            <div id="deactivateFields">
+                <div class="form-group">
+                    <label for="deactivateDate" style="font-size:0.79rem;font-weight:600;color:var(--text-secondary)">Last working day</label>
+                    <input type="date" id="deactivateDate" style="border:1px solid var(--border-color, #d6d3d1);border-radius:7px;padding:0.48rem 0.7rem;font-size:0.85rem;width:100%;box-sizing:border-box;margin-top:0.3rem;background:var(--surface-color);color:var(--text-primary)">
+                </div>
+                <div class="form-group">
+                    <label for="deactivateReason" style="font-size:0.79rem;font-weight:600;color:var(--text-secondary)">Reason</label>
+                    <select id="deactivateReason" style="border:1px solid var(--border-color, #d6d3d1);border-radius:7px;padding:0.48rem 0.7rem;font-size:0.85rem;width:100%;box-sizing:border-box;margin-top:0.3rem;background:var(--surface-color);color:var(--text-primary)">
+                        <option value="">Choose a reason</option>
+                        <option value="resigned">Resigned</option>
+                        <option value="ended_with_notice">Ended with notice</option>
+                        <option value="dismissed_art44">Dismissed under Art. 44</option>
+                        <option value="contract_ended">Contract ended</option>
+                        <option value="absence_reported">Absence report filed with MOHRE</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0">
+                    <label for="deactivateNote" style="font-size:0.79rem;font-weight:600;color:var(--text-secondary)">Note <span style="font-weight:400">(needed for Other, and the report reference for an absence report)</span></label>
+                    <input type="text" id="deactivateNote" maxlength="300" style="border:1px solid var(--border-color, #d6d3d1);border-radius:7px;padding:0.48rem 0.7rem;font-size:0.85rem;width:100%;box-sizing:border-box;margin-top:0.3rem;background:var(--surface-color);color:var(--text-primary)">
+                </div>
+            </div>
+            <div id="deactivateResult" class="merge-warning" style="display:none;margin-top:0.9rem"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-cancel" id="deactivateCancelBtn" onclick="closeDeactivateModal()">Cancel</button>
+            <button class="btn-danger" id="confirmDeactivateBtn" style="background:#d97706;border-color:#d97706" onclick="confirmDeactivate()">Deactivate</button>
         </div>
     </div>
 </div>
@@ -1700,7 +1765,9 @@ document.querySelectorAll('.row-checkbox').forEach(cb => {
 
 function onBulkFieldChange() {
     const field = document.getElementById('bulkField').value;
-    document.getElementById('bulkValue').style.display      = (field && field !== 'department' && field !== 'is_active') ? '' : 'none';
+    document.getElementById('bulkValue').style.display      = (field && !['department', 'is_active', 'org_department', 'country_of_work'].includes(field)) ? '' : 'none';
+    document.getElementById('bulkOrgDeptValue').style.display = (field === 'org_department') ? '' : 'none';
+    document.getElementById('bulkCountryValue').style.display = (field === 'country_of_work') ? '' : 'none';
     document.getElementById('bulkDeptValue').style.display  = (field === 'department') ? '' : 'none';
     document.getElementById('bulkStatusValue').style.display = (field === 'is_active') ? '' : 'none';
 }
@@ -1712,6 +1779,8 @@ async function applyBulkUpdate() {
     let value;
     if (field === 'department')   value = document.getElementById('bulkDeptValue').value;
     else if (field === 'is_active') value = document.getElementById('bulkStatusValue').value === 'true';
+    else if (field === 'org_department') value = document.getElementById('bulkOrgDeptValue').value;
+    else if (field === 'country_of_work') value = document.getElementById('bulkCountryValue').value;
     else                           value = document.getElementById('bulkValue').value;
 
     const selected = [];
@@ -2441,6 +2510,92 @@ async function confirmUnlink() {
 
 document.getElementById('linkModal').addEventListener('click', function(e) {
     if (e.target === this) closeLinkModal();
+});
+
+// ── Deactivate / Reactivate ─────────────────────────────────────────
+let deactivateTarget = null;
+
+function openDeactivateModal(id, type, name, deactivating) {
+    deactivateTarget = { id, type, name, deactivating };
+    const t = document.getElementById('deactivateTitle');
+    const btn = document.getElementById('confirmDeactivateBtn');
+    document.getElementById('deactivateResult').style.display = 'none';
+    const cancel = document.getElementById('deactivateCancelBtn');
+    cancel.textContent = 'Cancel';
+    cancel.onclick = () => closeDeactivateModal();
+    btn.style.display = '';
+    btn.disabled = false;
+    if (deactivating) {
+        t.textContent = `Deactivate ${name}?`;
+        document.getElementById('deactivateIntro').innerHTML =
+            'Nothing is deleted. They move to Inactive and stop appearing in attendance and payroll after their last working day. ' +
+            'Attendance, payslips, loans and documents all stay, and you can reactivate them later.';
+        document.getElementById('deactivateFields').style.display = '';
+        const now = new Date();
+        document.getElementById('deactivateDate').value = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+        document.getElementById('deactivateReason').value = '';
+        document.getElementById('deactivateNote').value = '';
+        btn.textContent = 'Deactivate';
+    } else {
+        t.textContent = `Reactivate ${name}?`;
+        document.getElementById('deactivateIntro').textContent =
+            'They become active again and their leaving date is cleared. Check their salary and pay cycle before the next payroll.';
+        document.getElementById('deactivateFields').style.display = 'none';
+        btn.textContent = 'Reactivate';
+    }
+    document.getElementById('deactivateModal').classList.add('show');
+}
+
+function closeDeactivateModal(reload) {
+    document.getElementById('deactivateModal').classList.remove('show');
+    deactivateTarget = null;
+    if (reload) location.reload();
+}
+
+async function confirmDeactivate() {
+    if (!deactivateTarget) return;
+    const { id, type, deactivating } = deactivateTarget;
+    const body = { id, type };
+    if (deactivating) {
+        body.last_working_day = document.getElementById('deactivateDate').value;
+        body.reason = document.getElementById('deactivateReason').value;
+        body.note = document.getElementById('deactivateNote').value;
+        if (!body.last_working_day) { showToast('Choose the last working day', 'error'); return; }
+        if (!body.reason) { showToast('Choose a reason', 'error'); return; }
+    }
+    const btn = document.getElementById('confirmDeactivateBtn');
+    btn.disabled = true;
+    try {
+        const res = await fetch(deactivating ? '/employees/deactivate/' : '/employees/reactivate/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrf() },
+            body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!data.success) { showToast(data.error || 'Could not save', 'error'); btn.disabled = false; return; }
+        showToast(data.message, 'success');
+        const open = data.open_items || [];
+        if (open.length) {
+            // Keep the dialog open so the next step is not missed.
+            const r = document.getElementById('deactivateResult');
+            r.textContent = `Still open: ${open.join(', ')}. Settle these in the final settlement (Payroll, Settlements).`;
+            r.style.display = '';
+            document.getElementById('deactivateFields').style.display = 'none';
+            btn.style.display = 'none';
+            const c = document.getElementById('deactivateCancelBtn');
+            c.textContent = 'Done';
+            c.onclick = () => closeDeactivateModal(true);
+        } else {
+            closeDeactivateModal(true);
+        }
+    } catch {
+        showToast('Error saving', 'error');
+        btn.disabled = false;
+    }
+}
+
+document.getElementById('deactivateModal').addEventListener('click', function(e) {
+    if (e.target === this) closeDeactivateModal();
 });
 
 // ── Delete ──────────────────────────────────────────────────────────

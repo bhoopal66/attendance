@@ -58,7 +58,10 @@
     font-size: 0.8rem; background: #fff; color: #334155;
 }
 .btn { padding: 8px 16px; border: none; border-radius: 8px; cursor: pointer; font-size: 0.875rem; font-weight: 500; }
-.btn-primary { background: #1D4ED8; color: #fff; }
+.btn-primary { background: var(--primary-color, #F97316); color: #fff; }
+.btn-primary:hover { background: var(--primary-hover, #EA6C00); }
+.btn:focus-visible, .tab-btn:focus-visible, .subtab-btn:focus-visible, .btn-print-rep:focus-visible,
+.ded-viewtab:focus-visible { outline: 2px solid #F97316; outline-offset: 2px; }
 .btn-primary:hover { background: #1E40AF; }
 .btn-secondary { background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; }
 .btn-secondary:hover { background: #e2e8f0; }
@@ -94,7 +97,7 @@
 .badge-fixed { background: #dcfce7; color: #15803d; }
 .badge-perf { background: #fff7ed; color: #c2410c; }
 .section-total {
-    font-size: 0.875rem; font-weight: 600; color: #1D4ED8;
+    font-size: 0.875rem; font-weight: 600; color: #C2410C;
 }
 /* Report action. One button per table: Print opens the report view, which
    both prints and offers the locked PDF download — so a separate PDF button
@@ -107,9 +110,9 @@
     white-space: nowrap;
 }
 .btn-print-rep {
-    background: #eff6ff; color: #1d4ed8; border: 1px solid #93c5fd;
+    background: #FFF7ED; color: #C2410C; border: 1px solid #FDBA74;
 }
-.btn-print-rep:hover { background: #dbeafe; border-color: #60a5fa; }
+.btn-print-rep:hover { background: #FFEDD5; border-color: #FB923C; }
 
 /* ---- Tables ---- */
 .table-wrap { overflow: auto; max-height: 68vh; }
@@ -305,7 +308,7 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
     box-shadow: 0 1px 2px rgba(15,23,42,0.04);
 }
 .emp-search-wrap input::placeholder { color: #64748b; }
-.emp-search-wrap input:focus { outline: none; border-color: #1D4ED8; background: #fff; box-shadow: 0 0 0 3px rgba(29,78,216,0.1); }
+.emp-search-wrap input:focus { outline: none; border-color: #F97316; background: #fff; box-shadow: 0 0 0 3px rgba(249,115,22,0.18); }
 .emp-search-wrap svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: #64748b; pointer-events: none; }
 .emp-search-wrap.emp-search-inline { margin-left: 0; }
 .emp-search-wrap.emp-search-inline input { width: 170px; }
@@ -339,16 +342,16 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
     color: #64748b; padding: 6px 14px; border-radius: 8px; cursor: pointer;
     display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
 }
-.ded-viewtab.active { background: #fff; color: #1D4ED8; box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
+.ded-viewtab.active { background: #fff; color: #C2410C; box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
 
 .btn-chip-xs { font-size: 0.68rem; padding: 3px 8px; }
 
 /* Sort affordance on the two tables' headers */
 .ded-sortable { cursor: pointer; user-select: none; }
-.ded-sortable:hover { color: #1D4ED8; }
+.ded-sortable:hover { color: #C2410C; }
 .ded-sortable::after { content: ' \2195'; font-size: 0.85em; opacity: 0.3; }
-.ded-sortable.sort-asc::after { content: ' \2191'; opacity: 1; color: #1D4ED8; }
-.ded-sortable.sort-desc::after { content: ' \2193'; opacity: 1; color: #1D4ED8; }
+.ded-sortable.sort-asc::after { content: ' \2191'; opacity: 1; color: #C2410C; }
+.ded-sortable.sort-desc::after { content: ' \2193'; opacity: 1; color: #C2410C; }
 
 .ded-emp-name { font-weight: 600; color: #0f172a; }
 /* Rows that actually move this month's pay. The first cell is sticky with its
@@ -616,7 +619,7 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
     width: 100%; padding: 9px 12px; border: 1px solid #e2e8f0; border-radius: 8px;
     font-size: 0.875rem; box-sizing: border-box;
 }
-.form-control:focus { outline: none; border-color: #1D4ED8; box-shadow: 0 0 0 3px rgba(29,78,216,0.1); }
+.form-control:focus { outline: none; border-color: #F97316; box-shadow: 0 0 0 3px rgba(249,115,22,0.18); }
 .form-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
 .modal-close { cursor: pointer; color: #94a3b8; font-size: 1.2rem; }
 
@@ -689,13 +692,13 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
     white-space: nowrap; transition: all 0.15s; flex-shrink: 0;
 }
 .tab-btn:hover { color: #0f172a; background: rgba(255,255,255,0.6); }
-.tab-btn.active { background: #fff; color: #1D4ED8; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+.tab-btn.active { background: #fff; color: #C2410C; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
 .tab-btn .tab-count {
     display: inline-block; font-size: 0.68rem; font-weight: 700;
-    background: #DBEAFE; color: #1D4ED8; border-radius: 10px;
+    background: #FFEDD5; color: #C2410C; border-radius: 10px;
     padding: 0 6px; margin-left: 4px; vertical-align: middle;
 }
-.tab-btn.active .tab-count { background: #1D4ED8; color: #fff; }
+.tab-btn.active .tab-count { background: #F97316; color: #fff; }
 .tab-panel { display: none; }
 .tab-panel.active { display: block; }
 
@@ -1076,6 +1079,9 @@ tr.e6-partial-row { background: #fffcf5; }
 }
 .e6-amt-table { width: 100%; font-size: 0.8rem; }
 .e6-amt-table input { width: 110px; padding: 4px 8px; text-align: right; border: 1px solid #dbe3ec; border-radius: 6px; }
+.wps-due-note { font-size: 0.78rem; padding: 7px 10px; border-radius: 7px; margin: 0 0 14px; background: #f8fafc; color: #475569; border: 1px solid #e2e8f0; }
+.wps-due-note.ok { background: #f0fdf4; color: #166534; border-color: #bbf7d0; }
+.wps-due-note.late { background: #fef2f2; color: #991b1b; border-color: #fecaca; font-weight: 600; }
 .e6-wps-warn {
     margin-top: 12px; padding: 10px 12px; border-radius: 8px; font-size: 0.75rem;
     background: #fffbeb; border-left: 3px solid #f59e0b; color: #78350f;
@@ -1113,13 +1119,13 @@ tr.e6-partial-row { background: #fffcf5; }
     border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap;
 }
 .subtab-btn:hover { color: #0f172a; }
-.subtab-btn.active { color: #1D4ED8; border-bottom-color: #1D4ED8; }
+.subtab-btn.active { color: #C2410C; border-bottom-color: #F97316; }
 .subtab-btn .tab-count {
     display: inline-block; font-size: 0.66rem; font-weight: 700;
-    background: #DBEAFE; color: #1D4ED8; border-radius: 10px;
+    background: #FFEDD5; color: #C2410C; border-radius: 10px;
     padding: 0 6px; margin-left: 4px; vertical-align: middle;
 }
-.subtab-btn.active .tab-count { background: #1D4ED8; color: #fff; }
+.subtab-btn.active .tab-count { background: #F97316; color: #fff; }
 .summary-subtab { display: none; }
 .summary-subtab.active { display: block; }
 
@@ -3660,9 +3666,10 @@ three shapes.
             </div>
             <div>
                 <label for="e6PayDate">Date paid</label>
-                <input type="date" id="e6PayDate">
+                <input type="date" id="e6PayDate" oninput="wpsDueNote('e6PayDate', 'e6DueNote')">
             </div>
         </div>
+        <div class="wps-due-note" id="e6DueNote" role="status" aria-live="polite"></div>
 
         <div style="font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:6px;">
             Amount disbursed <span class="muted" style="font-weight:400;">— leave at the full figure for a normal payment</span>
@@ -3685,7 +3692,8 @@ three shapes.
         </div>
         <div class="e6-wps-warn" id="e6PartialWarn" style="display:none;">
             <strong>Partial payment.</strong> The unpaid remainder stays outstanding as a balance
-            against each affected employee. Nothing is deducted from next month.
+            against each affected employee. Nothing is deducted from next month. Paying the rest
+            after the due date above counts as a late payment under WPS.
         </div>
 
         <div style="margin-top:16px;padding-top:14px;border-top:1px solid #e8edf3;font-size:0.75rem;color:#64748b;">
@@ -3710,7 +3718,8 @@ three shapes.
             Balance due: <strong id="apBalanceDue"></strong>
         </div>
         <label for="apPayDate" style="display:block;font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:4px;">Date paid</label>
-        <input type="date" id="apPayDate" style="width:100%;padding:7px 10px;font-size:0.82rem;border:1px solid #dbe3ec;border-radius:7px;margin-bottom:14px;">
+        <input type="date" id="apPayDate" oninput="wpsDueNote('apPayDate', 'apDueNote')" style="width:100%;padding:7px 10px;font-size:0.82rem;border:1px solid #dbe3ec;border-radius:7px;margin-bottom:8px;">
+        <div class="wps-due-note" id="apDueNote" role="status" aria-live="polite"></div>
         <div style="font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:6px;">Payment</div>
         <div class="e6-split-list" id="apSplitList"></div>
         <div class="e6-split-actions" style="margin-top:6px;">
@@ -3870,6 +3879,7 @@ PAID_SNAPSHOTS['{{ row.employee_type }}_{{ row.employee.id }}'] = {
     payment_method_label: '{{ row.payment_method_label|default:""|escapejs }}',
     payment_date: '{{ row.payment_date|date:"d M Y"|default:""|escapejs }}',
     payment_splits: {{ row.payment_splits_json|default:"null"|safe }},
+    history: {{ row.payment_history_json|default:"null"|safe }},
     amount_paid: {{ row.amount_paid|default:"0" }},
     balance_due: {{ row.balance_due|default:"0" }},
     is_partial: {{ row.is_partial|yesno:"true,false" }},
@@ -4373,7 +4383,7 @@ function confirmDialog(title, message, { okLabel = 'Confirm', danger = true } = 
     okBtn.textContent = okLabel;
     okBtn.className = 'btn ' + (danger ? 'btn-danger' : 'btn-primary');
     document.getElementById('confirmModalIcon').style.background = danger ? '#fee2e2' : '#dbeafe';
-    document.getElementById('confirmModalIcon').style.color = danger ? '#dc2626' : '#1D4ED8';
+    document.getElementById('confirmModalIcon').style.color = danger ? '#dc2626' : '#C2410C';
     openModal('confirmModal');
     return new Promise(resolve => { _confirmModalResolver = resolve; });
 }
@@ -5191,6 +5201,32 @@ function markRowPaid(btn) {
     openPayModalFor([btn.closest('tr')]);
 }
 
+/* WPS due date (Ministerial Resolution 340/2026, in force 1 Jun 2026): a
+   month's wages are due on the 1st of the next month, and at least 85% must
+   be paid by then. Shown beside the payment date so a late payment is seen
+   before it is recorded, not after. Advisory only: nothing is blocked. */
+function wpsDueNote(inputId, noteId) {
+    const el = document.getElementById(noteId);
+    const val = document.getElementById(inputId).value;
+    if (!el) return;
+    const y = SELECTED_MONTH === 12 ? SELECTED_YEAR + 1 : SELECTED_YEAR;
+    const m = SELECTED_MONTH === 12 ? 1 : SELECTED_MONTH + 1;
+    const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const dueTxt = `1 ${MON[m - 1]} ${y}`;
+    const label = `${MON[SELECTED_MONTH - 1]} ${SELECTED_YEAR}`;
+    if (!val) { el.className = 'wps-due-note'; el.textContent = `Wages for ${label} are due by ${dueTxt} (WPS).`; return; }
+    const [py, pm, pd] = val.split('-').map(Number);
+    const days = Math.round((Date.UTC(py, pm - 1, pd) - Date.UTC(y, m - 1, 1)) / 864e5);
+    if (days > 0) {
+        el.className = 'wps-due-note late';
+        el.textContent = `${days} day${days > 1 ? 's' : ''} late. Wages for ${label} were due by ${dueTxt} (WPS). ` +
+            'MOHRE can act from day 2 and suspend new work permits from day 5 if less than 85% was paid on time.';
+    } else {
+        el.className = 'wps-due-note ok';
+        el.textContent = `On time. Wages for ${label} are due by ${dueTxt} (WPS).`;
+    }
+}
+
 function openPayModalFor(trs) {
     _e6PaySelection = [];
     trs.forEach(tr => {
@@ -5208,6 +5244,7 @@ function openPayModalFor(trs) {
               + '-' + String(today.getDate()).padStart(2, '0');
     document.getElementById('e6PayDate').value = iso;
     document.getElementById('e6PayMethod').value = 'wps';
+    wpsDueNote('e6PayDate', 'e6DueNote');
 
     document.getElementById('e6PayCount').textContent =
         _e6PaySelection.length > 1 ? `${_e6PaySelection.length} employees` : _e6PaySelection[0].name;
@@ -5493,7 +5530,7 @@ function openPaidDetail(empId, empType) {
     const row = (label, val, cls='') =>
         `<tr><td style="padding:5px 8px;color:#64748b;white-space:nowrap;">${label}</td><td class="num ${cls}" style="padding:5px 8px;text-align:right;font-family:monospace;">${val}</td></tr>`;
     const sep = label =>
-        `<tr><td colspan="2" style="padding:8px 8px 4px;font-weight:700;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.5px;color:#1D4ED8;border-top:1px solid #f1f5f9;">${label}</td></tr>`;
+        `<tr><td colspan="2" style="padding:8px 8px 4px;font-weight:700;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.5px;color:#C2410C;border-top:1px solid #f1f5f9;">${label}</td></tr>`;
 
     let bankRows = '';
     if (s.bank_submissions) {
@@ -5523,7 +5560,28 @@ function openPaidDetail(empId, empType) {
     }
 
     let paymentRows = '';
-    if (rec.payment_splits && rec.payment_splits.length) {
+    const h = rec.history;
+    const dmy = iso => { if (!iso) return 'No date'; const [y, m, d] = iso.split('-');
+        return `${Number(d)} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(m) - 1]} ${y}`; };
+    if (h && h.payments && h.payments.length) {
+        // Payments this month: every payment in date order, with the balance
+        // left after it and how late it was against the WPS due date.
+        h.payments.forEach((p, i) => {
+            const late = p.days_late > 0 ? ` <span class="val-negative" style="font-weight:600;">· ${p.days_late} day${p.days_late > 1 ? 's' : ''} late</span>` : '';
+            paymentRows += row(`${i + 1}. ${dmy(p.date)} · ${p.method_label}${late}`,
+                `${curr} ${fmt(p.amount)}<div class="muted" style="font-size:0.72rem;">balance after ${curr} ${fmt(p.balance_after)}</div>`);
+        });
+        if (h.by_method.length > 1) {
+            h.by_method.forEach(m => { paymentRows += row(`Total by ${m.method_label}`, `${curr} ${fmt(m.amount)}`); });
+        }
+        paymentRows += row('Paid so far', `${curr} ${fmt(h.paid)}`);
+        paymentRows += h.paid_in_full
+            ? row('Balance due', 'Paid in full', 'val-positive')
+            : row('Balance due', `${curr} ${fmt(h.balance_due)}`, 'val-negative');
+        paymentRows += row('Wages due (WPS)', `${dmy(h.due_date)}<div class="muted" style="font-size:0.72rem;">1st of the next month</div>`);
+        paymentRows += row('Paid by the due date', `${h.on_time_pct}%${h.below_on_time_threshold ? ' · below the 85% WPS minimum' : ''}`,
+            h.below_on_time_threshold ? 'val-negative' : 'val-positive');
+    } else if (rec.payment_splits && rec.payment_splits.length) {
         const methodLabels = { wps: 'WPS', bank_transfer: 'Bank Transfer', cash: 'Cash' };
         rec.payment_splits.forEach(sp => {
             paymentRows += row(methodLabels[sp.method] || sp.method, `${curr} ${fmt(sp.amount)}`);
@@ -5531,8 +5589,8 @@ function openPaidDetail(empId, empType) {
     } else if (rec.payment_method_label) {
         paymentRows += row('Method', rec.payment_method_label);
     }
-    if (rec.payment_date) paymentRows += row('Date Paid', rec.payment_date);
-    if (rec.is_partial) {
+    if (!h && rec.payment_date) paymentRows += row('Date Paid', rec.payment_date);
+    if (!h && rec.is_partial) {
         paymentRows += row('Paid So Far', `${curr} ${fmt(rec.amount_paid)}`);
         paymentRows += row('Balance Due', `${curr} ${fmt(rec.balance_due)}`, 'val-negative');
     }
@@ -5545,7 +5603,7 @@ function openPaidDetail(empId, empType) {
             ${rec.is_partial ? `<button type="button" class="btn btn-success btn-sm" style="margin-left:auto;" onclick="openAddPaymentModal('${empType}', ${empId})">+ Add Payment</button>` : ''}
         </div>
         <table style="width:100%;border-collapse:collapse;">
-            ${paymentRows ? sep('Payment') + paymentRows : ''}
+            ${paymentRows ? sep(h ? 'Payments this month' : 'Payment') + paymentRows : ''}
             ${sep('Employee')}
             ${row('Name', s.employee_name)}
             ${row('Department', s.department || '—')}
@@ -5600,6 +5658,7 @@ function openAddPaymentModal(empType, empId) {
     document.getElementById('apPayDate').value = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0')
         + '-' + String(today.getDate()).padStart(2, '0');
 
+    wpsDueNote('apPayDate', 'apDueNote');
     document.getElementById('apSplitList').innerHTML = e6SplitRowHtml('cash', _apContext.balance.toFixed(2));
     apRecalc();
 

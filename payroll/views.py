@@ -4345,6 +4345,8 @@ def payroll_dashboard(request):
         row['payment_method'] = rec.payment_method
         row['payment_splits'] = rec.payment_splits
         row['payment_splits_json'] = json.dumps(rec.payment_splits) if rec.payment_splits else 'null'
+        from .services_payment_history import payment_history
+        row['payment_history_json'] = json.dumps(payment_history(rec))
         if rec.payment_method == 'mixed' and rec.payment_splits:
             row['payment_method_label'] = ' + '.join(
                 _payment_method_label(s['method'], row['employee']) for s in rec.payment_splits

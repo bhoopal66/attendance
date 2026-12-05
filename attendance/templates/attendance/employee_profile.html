@@ -380,6 +380,7 @@ instead of nine screens down.
       {% include "attendance/includes/profile_section_warnings.html" %}
       {% include "attendance/includes/profile_section_assets.html" %}
       {% include "attendance/includes/profile_section_onboarding.html" %}
+      {% include "attendance/includes/profile_section_first_week.html" %}
       {% include "attendance/includes/profile_section_history.html" %}
       {% include "attendance/includes/profile_section_audit.html" %}
     </div>
@@ -420,8 +421,11 @@ function editSection(sectionId) {
     document.getElementById('form-' + sectionId).classList.add('active');
 }
 function cancelSection(sectionId) {
-    document.getElementById('form-' + sectionId).classList.remove('active');
-    document.getElementById('view-' + sectionId).classList.remove('hidden');
+    // Checklist cards (onboarding, first week) have no separate view panel.
+    const form = document.getElementById('form-' + sectionId);
+    const view = document.getElementById('view-' + sectionId);
+    if (form) form.classList.remove('active');
+    if (view) view.classList.remove('hidden');
 }
 
 /* ── Save a section via AJAX ───────────────────────────── */

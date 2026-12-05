@@ -13,6 +13,7 @@ from . import views_loans
 from . import views_rules
 from . import views_paid_holidays
 from . import views_headcount
+from . import views_payroll_by_department
 from . import views_salary_cycle
 from . import views_pms, views_pms_portal
 
@@ -128,6 +129,7 @@ urlpatterns = [
 
     # Workforce headcount by month
     path('headcount/', views_headcount.headcount, name='headcount'),
+    path('by-department/', views_payroll_by_department.payroll_by_department_view, name='payroll_by_department'),
 
     # Phase D — Range / Annual Report
     path('range-report/', views_range_report.range_report, name='payroll_range_report'),
