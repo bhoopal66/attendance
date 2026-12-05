@@ -2689,3 +2689,101 @@ class PmsOneOnOne(models.Model):
 
     def __str__(self):
         return f'{self.tl.display_name} x {self.staff.display_name} {self.held_at}'
+
+
+class TargetPlan(models.Model):
+    """The new-joiner target numbers, effective from one payroll month on.
+
+    bhoopal (6 Dec 2026): targets must be resettable monthly or whenever
+    needed. A month uses the latest plan whose effective month is on or
+    before it; with no plan at all, the defaults in services_target_ramp
+    apply. Plans are versions, never edited after a month using them is
+    paid: change the target by adding a plan from the next month on.
+    """
+    effective_year = models.IntegerField()
+    effective_month = models.IntegerField(help_text='1-12')
+    m1_approvals = models.PositiveIntegerField(default=1)
+    m1_submissions = models.PositiveIntegerField(default=3)
+    m2_approvals = models.PositiveIntegerField(default=2)
+    m2_submissions = models.PositiveIntegerField(default=5)
+    steady_nbf = models.PositiveIntegerField(default=1)
+    steady_wio_mashreq = models.PositiveIntegerField(default=3)
+    steady_rak = models.PositiveIntegerField(default=1)
+    no_nbf_penalty = models.PositiveIntegerField(default=3)
+    extra_account_rate = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Paid per approval above the target. Blank = the currency's "
+                  "commission overflow rate (INR 3,000).")
+    note = models.CharField(max_length=255, blank=True)
+    created_by = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-effective_year', '-effective_month']
+        constraints = [models.UniqueConstraint(
+            fields=['effective_year', 'effective_month'], name='unique_target_plan_month')]
+
+    def __str__(self):
+        return f'Target plan from {self.effective_month:02d}/{self.effective_year}'
+
+
+class Contest(models.Model):
+    """An extra incentive, award or contest for a date range (bhoopal, 6 Dec 2026).
+
+    Awards are entered per employee. Posting writes each award as an
+    'other_addition' DeductionEntry in the next payroll month after the
+    contest ends that the employee hasn't been paid for yet.
+    """
+    STATUS_DRAFT = 'draft'
+    STATUS_POSTED = 'posted'
+    STATUS_CHOICES = [(STATUS_DRAFT, 'Draft'), (STATUS_POSTED, 'Posted to payroll')]
+    KIND_CHOICES = [('incentive', 'Incentive'), ('award', 'Award'), ('contest', 'Contest')]
+
+    name = models.CharField(max_length=150)
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, default='contest')
+    description = models.TextField(blank=True)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_DRAFT)
+    created_by = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    posted_by = models.CharField(max_length=150, blank=True)
+    posted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-end_date', '-id']
+
+    def clean(self):
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValidationError({'end_date': 'End date is before the start date.'})
+
+    def __str__(self):
+        return f'{self.name} ({self.start_date} to {self.end_date})'
+
+
+class ContestAward(models.Model):
+    contest = models.ForeignKey(Contest, on_delete=models.CASCADE, related_name='awards')
+    employee = models.ForeignKey('attendance.Employee', on_delete=models.CASCADE,
+                                 null=True, blank=True, related_name='contest_awards')
+    remote_employee = models.ForeignKey('attendance.RemoteEmployee', on_delete=models.CASCADE,
+                                        null=True, blank=True, related_name='contest_awards')
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=3, default='AED')
+    reason = models.CharField(max_length=255, blank=True)
+    deduction_entry = models.ForeignKey(DeductionEntry, on_delete=models.SET_NULL,
+                                        null=True, blank=True, related_name='contest_awards')
+    payroll_year = models.IntegerField(null=True, blank=True)
+    payroll_month = models.IntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['id']
+
+    def clean(self):
+        if bool(self.employee_id) == bool(self.remote_employee_id):
+            raise ValidationError('Set exactly one of employee / remote_employee.')
+        if self.amount is not None and self.amount <= 0:
+            raise ValidationError({'amount': 'Amount must be more than zero.'})
+
+    @property
+    def person(self):
+        return self.employee or self.remote_employee

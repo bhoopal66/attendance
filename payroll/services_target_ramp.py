@@ -26,19 +26,19 @@ Pure functions only. The one database-aware helper is
 `service_month_for`, which resolves pay periods.
 """
 import math
+from types import SimpleNamespace
 from dataclasses import dataclass, field
 
 TARGET_RAMP_START = (2027, 1)
 
-MONTH1_APPROVALS = 1
-MONTH1_SUBMISSIONS = 3
-MONTH2_APPROVALS = 2
-MONTH2_SUBMISSIONS = 5
-STEADY_NBF = 1
-STEADY_WIO_MASHREQ = 3
-STEADY_RAK = 1
-STEADY_TOTAL = STEADY_NBF + STEADY_WIO_MASHREQ + STEADY_RAK
-NO_NBF_PENALTY = 3
+# Defaults when no TargetPlan exists. A TargetPlan row (Payroll > Targets)
+# overrides them from its effective month on.
+DEFAULTS = SimpleNamespace(
+    m1_approvals=1, m1_submissions=3,
+    m2_approvals=2, m2_submissions=5,
+    steady_nbf=1, steady_wio_mashreq=3, steady_rak=1,
+    no_nbf_penalty=3, extra_account_rate=None,
+)
 
 NBF = 'nbf'
 WIO = 'wio'
@@ -47,7 +47,8 @@ RAK = 'rak'
 
 
 def applies(year, month):
-    return (year, month) >= TARGET_RAMP_START
+    """From TARGET_RAMP_START, or earlier if a TargetPlan starts earlier."""
+    return (year, month) >= TARGET_RAMP_START or plan_for(year, month) is not DEFAULTS
 
 
 def working_days(start, end, holiday_dates):
@@ -107,20 +108,22 @@ def _norm(counts):
     return out
 
 
-def evaluate(service_month, counts, proration=1.0):
+def evaluate(service_month, counts, proration=1.0, plan=None):
     """Check the target for one employee-month.
 
     counts: {bank name: (submissions, approvals)}.
     proration: working days from joining to period end ÷ working days in the
     period; used in month 1 only.
     """
+    p = plan or DEFAULTS
+    steady_total = p.steady_nbf + p.steady_wio_mashreq + p.steady_rak
     c = _norm(counts)
     total_subs = sum(s for s, _ in c.values())
     total_appr = sum(a for _, a in c.values())
 
     if service_month <= 1:
-        ra = prorate(MONTH1_APPROVALS, proration)
-        rs = prorate(MONTH1_SUBMISSIONS, proration)
+        ra = prorate(p.m1_approvals, proration)
+        rs = prorate(p.m1_submissions, proration)
         ok = total_appr >= ra and total_subs >= rs
         return TargetResult(
             service_month=1, achieved=ok,
@@ -133,37 +136,37 @@ def evaluate(service_month, counts, proration=1.0):
         )
 
     if service_month == 2:
-        ok = total_appr >= MONTH2_APPROVALS and total_subs >= MONTH2_SUBMISSIONS
+        ok = total_appr >= p.m2_approvals and total_subs >= p.m2_submissions
         return TargetResult(
             service_month=2, achieved=ok,
-            required_approvals=MONTH2_APPROVALS,
-            required_submissions=MONTH2_SUBMISSIONS,
+            required_approvals=p.m2_approvals,
+            required_submissions=p.m2_submissions,
             approvals=total_appr, counted_approvals=total_appr,
             submissions=total_subs,
-            extra_accounts=max(0, total_appr - MONTH2_APPROVALS) if ok else 0,
-            rule=f'Month 2: {MONTH2_APPROVALS} approvals and {MONTH2_SUBMISSIONS} submissions',
+            extra_accounts=max(0, total_appr - p.m2_approvals) if ok else 0,
+            rule=f'Month 2: {p.m2_approvals} approvals and {p.m2_submissions} submissions',
         )
 
     nbf_subs, nbf_appr = c.get(NBF, (0, 0))
     wm = c.get(WIO, (0, 0))[1] + c.get(MASHREQ, (0, 0))[1]
     rak = c.get(RAK, (0, 0))[1]
     notes = []
-    mix_ok = wm >= STEADY_WIO_MASHREQ and rak >= STEADY_RAK
+    mix_ok = wm >= p.steady_wio_mashreq and rak >= p.steady_rak
     if nbf_subs == 0 and nbf_appr == 0:
-        counted = max(0, total_appr - NO_NBF_PENALTY)
-        ok = mix_ok and counted >= STEADY_TOTAL
-        notes.append(f'No NBF submitted: {NO_NBF_PENALTY} taken off approvals')
+        counted = max(0, total_appr - p.no_nbf_penalty)
+        ok = mix_ok and counted >= steady_total
+        notes.append(f'No NBF submitted: {p.no_nbf_penalty} taken off approvals')
     else:
         counted = total_appr
-        ok = mix_ok and nbf_appr >= STEADY_NBF
+        ok = mix_ok and nbf_appr >= p.steady_nbf
     return TargetResult(
         service_month=service_month, achieved=ok,
-        required_approvals=STEADY_TOTAL,
+        required_approvals=steady_total,
         approvals=total_appr, counted_approvals=counted,
         submissions=total_subs,
-        extra_accounts=max(0, counted - STEADY_TOTAL) if ok else 0,
-        rule=(f'Month 3+: {STEADY_NBF} NBF approval, {STEADY_WIO_MASHREQ} WIO/MASHREQ '
-              f'approvals and {STEADY_RAK} RAK approval'),
+        extra_accounts=max(0, counted - steady_total) if ok else 0,
+        rule=(f'Month 3+: {p.steady_nbf} NBF approval, {p.steady_wio_mashreq} WIO/MASHREQ '
+              f'approvals and {p.steady_rak} RAK approval'),
         notes=notes,
     )
 
@@ -207,3 +210,13 @@ def service_month_for(employee, year, month):
         left = working_days(max(jd, start), end, holidays)
         proration = (left / total) if total else 1.0
     return idx, proration
+
+
+def plan_for(year, month):
+    """The TargetPlan in force for (year, month), or DEFAULTS."""
+    from django.db.models import Q
+    from payroll.models import TargetPlan
+    plan = TargetPlan.objects.filter(
+        Q(effective_year__lt=year) | Q(effective_year=year, effective_month__lte=month)
+    ).order_by('-effective_year', '-effective_month').first()
+    return plan or DEFAULTS

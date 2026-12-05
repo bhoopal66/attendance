@@ -1,0 +1,44 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Contests & Awards · Taamul People{% endblock %}
+{% block page_title %}Contests & Awards{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Contests, awards and extra incentives</h1>
+    <p class="tp-sub">Create one for a date range and add an award for each employee. "Post to payroll" adds every award as an Other Addition in each employee's next unpaid payroll month after the end date.</p>
+    {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
+
+    <div class="tp-card">
+        <div class="tp-head">New contest or award</div>
+        <form class="tp-body" method="post">
+            {% csrf_token %}
+            <div class="tp-grid">
+                <div class="tp-field" style="grid-column:span 2;"><label for="name">Name</label><input type="text" id="name" name="name" maxlength="150" required placeholder="e.g. December NBF sprint"></div>
+                <div class="tp-field"><label for="kind">Type</label><select id="kind" name="kind">{% for v, l in kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+                <div class="tp-field"><label for="start">From</label><input type="date" id="start" name="start_date" required></div>
+                <div class="tp-field"><label for="end">To</label><input type="date" id="end" name="end_date" required></div>
+            </div>
+            <div class="tp-field" style="margin-top:12px;"><label for="desc">Rules or description</label><textarea id="desc" name="description" rows="2" placeholder="What employees must do to win"></textarea></div>
+            <div style="margin-top:16px;"><button class="tp-btn" type="submit">Create</button></div>
+        </form>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">All contests</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Name</th><th>Type</th><th>Period</th><th class="num">Awards</th><th>Status</th></tr>
+                {% for c in contests %}
+                <tr><td><a href="/payroll/contests/{{ c.pk }}/">{{ c.name }}</a></td>
+                    <td>{{ c.get_kind_display }}</td>
+                    <td>{{ c.start_date|date:"d M Y" }} to {{ c.end_date|date:"d M Y" }}</td>
+                    <td class="num">{{ c.awards.all|length }}</td>
+                    <td><span class="tp-pill {{ c.status }}">{{ c.get_status_display }}</span></td></tr>
+                {% empty %}
+                <tr><td colspan="5" class="tp-muted">No contests yet.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

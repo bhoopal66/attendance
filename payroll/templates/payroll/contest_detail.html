@@ -1,0 +1,62 @@
+{% extends 'attendance/base.html' %}
+{% load humanize %}
+{% block title %}{{ contest.name }} · Taamul People{% endblock %}
+{% block page_title %}Contests & Awards{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <p><a href="/payroll/contests/">← All contests</a></p>
+    <h1 class="tp-title">{{ contest.name }} <span class="tp-pill {{ contest.status }}">{{ contest.get_status_display }}</span></h1>
+    <p class="tp-sub">{{ contest.get_kind_display }} · {{ contest.start_date|date:"d M Y" }} to {{ contest.end_date|date:"d M Y" }}{% if contest.description %}<br>{{ contest.description|linebreaksbr }}{% endif %}</p>
+    {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
+    {% if contest.status == 'posted' %}<div class="tp-msg ok">Posted to payroll by {{ contest.posted_by }} on {{ contest.posted_at|date:"d M Y H:i" }}. Each award is an Other Addition in the payroll month shown below.</div>{% endif %}
+
+    {% if contest.status == 'draft' %}
+    <div class="tp-card">
+        <div class="tp-head">Add an award</div>
+        <form class="tp-body" method="post">
+            {% csrf_token %}<input type="hidden" name="action" value="add">
+            <div class="tp-grid">
+                <div class="tp-field" style="grid-column:span 2;"><label for="person">Employee</label>
+                    <select id="person" name="person" required><option value="">Choose…</option>
+                    {% for token, name, cur in people %}<option value="{{ token }}">{{ name }} ({{ cur }})</option>{% endfor %}</select></div>
+                <div class="tp-field"><label for="amount">Amount (employee's currency)</label><input type="number" min="0.01" step="0.01" id="amount" name="amount" required></div>
+                <div class="tp-field" style="grid-column:span 2;"><label for="reason">Reason</label><input type="text" id="reason" name="reason" maxlength="255" placeholder="e.g. 1st place, 12 approvals"></div>
+            </div>
+            <div style="margin-top:16px;"><button class="tp-btn" type="submit">Add award</button></div>
+        </form>
+    </div>
+    {% endif %}
+
+    <div class="tp-card">
+        <div class="tp-head">Awards</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Employee</th><th>Reason</th><th class="num">Amount</th><th>Payroll month</th><th></th></tr>
+                {% for a in awards %}
+                <tr><td>{{ a.person.name }}<div class="tp-muted">{% if a.employee_id %}In-house{% else %}Remote{% endif %}</div></td>
+                    <td>{{ a.reason }}</td>
+                    <td class="num">{{ a.currency }} {{ a.amount|floatformat:2|intcomma }}</td>
+                    <td>{% if a.payroll_month %}{{ a.payroll_month|stringformat:"02d" }}/{{ a.payroll_year }}{% else %}<span class="tp-muted">On posting</span>{% endif %}</td>
+                    <td>{% if contest.status == 'draft' %}
+                        <form method="post" style="margin:0;">{% csrf_token %}<input type="hidden" name="action" value="remove"><input type="hidden" name="award_id" value="{{ a.pk }}">
+                        <button class="tp-btn danger" type="submit">Remove</button></form>{% endif %}</td></tr>
+                {% empty %}
+                <tr><td colspan="5" class="tp-muted">No awards yet.</td></tr>
+                {% endfor %}
+                {% for cur, total in totals %}
+                <tr><td colspan="2"><strong>Total {{ cur }}</strong></td><td class="num"><strong>{{ cur }} {{ total|floatformat:2|intcomma }}</strong></td><td colspan="2"></td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+
+    {% if contest.status == 'draft' and awards %}
+    <form method="post" onsubmit="return confirm('Post {{ awards|length }} award(s) to payroll? They cannot be edited here afterwards.');">
+        {% csrf_token %}<input type="hidden" name="action" value="post">
+        <button class="tp-btn" type="submit">Post to payroll</button>
+        <span class="tp-muted" style="margin-left:8px;">Each award goes into that employee's next unpaid payroll month after {{ contest.end_date|date:"d M Y" }}.</span>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

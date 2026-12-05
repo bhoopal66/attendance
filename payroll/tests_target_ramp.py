@@ -160,3 +160,86 @@ class SaveApprovalsTests(TestCase):
         self._save({'count': 3, 'approved': 1})
         r = self.client.get(f'/payroll/api/submissions/remote/{self.e.id}/?year=2027&month=3').json()
         self.assertEqual([b['approved_count'] for b in r['banks']], [1])
+
+
+class TargetPlanTests(TestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser('boss2', 'b2@x.com', 'pw'))
+
+    def _post(self, effective, **over):
+        data = dict(effective=effective, m1_approvals=1, m1_submissions=3, m2_approvals=2,
+                    m2_submissions=5, steady_nbf=1, steady_wio_mashreq=3, steady_rak=1,
+                    no_nbf_penalty=3, extra_account_rate='', note='')
+        data.update(over)
+        return self.client.post('/payroll/targets/', data)
+
+    def test_plan_applies_from_its_month_only(self):
+        self.assertEqual(self._post('2027-03', m2_approvals=4).status_code, 302)
+        self.assertIs(ramp.plan_for(2027, 2), ramp.DEFAULTS)
+        self.assertEqual(ramp.plan_for(2027, 3).m2_approvals, 4)
+        self.assertEqual(ramp.plan_for(2028, 1).m2_approvals, 4)
+        self.assertFalse(ramp.evaluate(2, {'WIO': (5, 3)}, plan=ramp.plan_for(2027, 3)).achieved)
+
+    def test_plan_can_start_rule_early(self):
+        self.assertFalse(ramp.applies(2026, 12))
+        self._post('2026-12')
+        self.assertTrue(ramp.applies(2026, 12))
+
+    def test_page_renders_and_rejects_bad_input(self):
+        self.assertContains(self.client.get('/payroll/targets/'), 'Set a new target')
+        r = self._post('nope')
+        self.assertContains(r, 'Check the fields')
+
+
+class ContestTests(TestCase):
+    def setUp(self):
+        from attendance.models import Employee
+        from payroll.models import Contest, DeductionEntry, PaidSalaryRecord
+        self.Contest, self.DeductionEntry, self.Paid = Contest, DeductionEntry, PaidSalaryRecord
+        self.client.force_login(User.objects.create_superuser('boss3', 'b3@x.com', 'pw'))
+        self.rem = _emp('30', datetime.date(2026, 1, 1))  # INR, calendar cycle
+        self.inh = Employee.objects.create(person_id='77', name='Inhouse A', salary=Decimal('5000'),
+                                           salary_cycle_start_day=1, joining_date=datetime.date(2026, 1, 1))
+
+    def _create(self):
+        r = self.client.post('/payroll/contests/', {'name': 'Jan sprint', 'kind': 'contest',
+                             'start_date': '2027-01-01', 'end_date': '2027-01-31'})
+        self.assertEqual(r.status_code, 302)
+        return self.Contest.objects.get()
+
+    def test_end_before_start_refused(self):
+        r = self.client.post('/payroll/contests/', {'name': 'x', 'kind': 'award',
+                             'start_date': '2027-02-01', 'end_date': '2027-01-01'})
+        self.assertContains(r, 'End date is before')
+
+    def test_post_adds_other_addition_in_next_unpaid_month(self):
+        c = self._create()
+        url = f'/payroll/contests/{c.pk}/'
+        self.client.post(url, {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '5000', 'reason': '1st'})
+        self.client.post(url, {'action': 'add', 'person': f'inhouse:{self.inh.pk}', 'amount': '250'})
+        # In-house employee already paid for February: their award goes to March.
+        self.Paid.objects.create(employee=self.inh, year=2027, month=2, final_salary=Decimal('1'), snapshot={}, paid_at=datetime.datetime(2027, 3, 1, tzinfo=datetime.timezone.utc))
+        self.client.post(url, {'action': 'post'})
+        c.refresh_from_db()
+        self.assertEqual(c.status, 'posted')
+        rem_e = self.DeductionEntry.objects.get(remote_employee=self.rem)
+        self.assertEqual((rem_e.category, rem_e.total_amount, rem_e.currency), ('other_addition', Decimal('5000'), 'INR'))
+        self.assertEqual((rem_e.start_year, rem_e.start_month), (2027, 2))
+        self.assertIn('Jan sprint', rem_e.note)
+        inh_e = self.DeductionEntry.objects.get(employee=self.inh)
+        self.assertEqual((inh_e.start_year, inh_e.start_month), (2027, 3))
+
+    def test_posted_contest_is_locked_and_posting_twice_adds_nothing(self):
+        c = self._create()
+        url = f'/payroll/contests/{c.pk}/'
+        self.client.post(url, {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '100'})
+        self.client.post(url, {'action': 'post'})
+        r = self.client.post(url, {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '100'})
+        self.assertContains(r, 'already posted')
+        self.client.post(url, {'action': 'post'})
+        self.assertEqual(self.DeductionEntry.objects.count(), 1)
+
+    def test_zero_amount_refused(self):
+        c = self._create()
+        r = self.client.post(f'/payroll/contests/{c.pk}/', {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '0'})
+        self.assertContains(r, 'more than zero')

@@ -1511,13 +1511,16 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
                 remote_employee=emp, year=year, month=month,
         ).values_list('bank__name', 'submission_count', 'approved_count'):
             _counts[_bank_name] = (_subs, _appr)
+        _plan = services_target_ramp.plan_for(year, month)
+        if _plan.extra_account_rate is not None:
+            _overflow_rate = _plan.extra_account_rate
         _svc, _ratio = services_target_ramp.service_month_for(emp, year, month)
         if _svc == 0:
             _res = services_target_ramp.TargetResult(
                 service_month=0, achieved=False, required_approvals=0,
                 rule='Joined after this pay period')
         else:
-            _res = services_target_ramp.evaluate(_svc or 3, _counts, _ratio)
+            _res = services_target_ramp.evaluate(_svc or 3, _counts, _ratio, _plan)
             if _svc is None:
                 _res.notes.append('No joining date: month 3+ rule used')
         target_detail = _res.as_dict()

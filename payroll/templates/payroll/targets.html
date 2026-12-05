@@ -1,0 +1,82 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Sales Targets · Taamul People{% endblock %}
+{% block page_title %}Sales Targets{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Sales targets for remote, target-based staff</h1>
+    <p class="tp-sub">Reaching the target pays full salary for the month. Every approval above it is paid the extra-account rate. If the target is missed, pay follows attendance.
+        A new setting applies from the month you pick onward. Earlier months keep the targets they had. With no setting, the defaults apply from {{ ramp_start }}.</p>
+    {% if ok %}<div class="tp-msg ok">Target saved.</div>{% endif %}
+    {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
+
+    <div class="tp-card">
+        <div class="tp-head">In force this month</div>
+        <div class="tp-body">
+            <table class="tp-table">
+                <tr><th>Month of service</th><th>Target</th></tr>
+                <tr><td>Month 1 (cut in proportion to working days left after joining, rounded up)</td>
+                    <td>{{ current.m1_approvals }} approval(s) and {{ current.m1_submissions }} submission(s)</td></tr>
+                <tr><td>Month 2</td><td>{{ current.m2_approvals }} approval(s) and {{ current.m2_submissions }} submission(s)</td></tr>
+                <tr><td>Month 3 onward</td><td>{{ current.steady_nbf }} NBF, {{ current.steady_wio_mashreq }} WIO or MASHREQ and {{ current.steady_rak }} RAK approval(s).
+                    With no NBF submitted, {{ current.no_nbf_penalty }} is taken off approvals first.</td></tr>
+                <tr><td>Each approval above the target</td><td>{% if current.extra_account_rate is not None %}{{ current.extra_account_rate }} per account{% else %}the currency's overflow rate (INR 3,000){% endif %}</td></tr>
+            </table>
+        </div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Set a new target</div>
+        <form class="tp-body" method="post">
+            {% csrf_token %}
+            <div class="tp-grid">
+                <div class="tp-field"><label for="effective">From payroll month</label><input type="month" id="effective" name="effective" required></div>
+            </div>
+            <div class="tp-group">Month 1</div>
+            <div class="tp-grid">
+                <div class="tp-field"><label for="m1a">Approvals</label><input type="number" min="0" id="m1a" name="m1_approvals" value="{{ current.m1_approvals }}" required></div>
+                <div class="tp-field"><label for="m1s">Submissions</label><input type="number" min="0" id="m1s" name="m1_submissions" value="{{ current.m1_submissions }}" required></div>
+            </div>
+            <div class="tp-group">Month 2</div>
+            <div class="tp-grid">
+                <div class="tp-field"><label for="m2a">Approvals</label><input type="number" min="0" id="m2a" name="m2_approvals" value="{{ current.m2_approvals }}" required></div>
+                <div class="tp-field"><label for="m2s">Submissions</label><input type="number" min="0" id="m2s" name="m2_submissions" value="{{ current.m2_submissions }}" required></div>
+            </div>
+            <div class="tp-group">Month 3 onward (approvals)</div>
+            <div class="tp-grid">
+                <div class="tp-field"><label for="nbf">NBF</label><input type="number" min="0" id="nbf" name="steady_nbf" value="{{ current.steady_nbf }}" required></div>
+                <div class="tp-field"><label for="wm">WIO or MASHREQ</label><input type="number" min="0" id="wm" name="steady_wio_mashreq" value="{{ current.steady_wio_mashreq }}" required></div>
+                <div class="tp-field"><label for="rak">RAK</label><input type="number" min="0" id="rak" name="steady_rak" value="{{ current.steady_rak }}" required></div>
+                <div class="tp-field"><label for="pen">Taken off with no NBF</label><input type="number" min="0" id="pen" name="no_nbf_penalty" value="{{ current.no_nbf_penalty }}" required></div>
+            </div>
+            <div class="tp-group">Pay and notes</div>
+            <div class="tp-grid">
+                <div class="tp-field"><label for="rate">Per extra approval (blank = currency rate)</label><input type="number" min="0" step="0.01" id="rate" name="extra_account_rate" value="{{ current.extra_account_rate|default_if_none:'' }}"></div>
+                <div class="tp-field" style="grid-column:span 2;"><label for="note">Note</label><input type="text" id="note" name="note" maxlength="255" placeholder="Why the target changed"></div>
+            </div>
+            <div style="margin-top:16px;"><button class="tp-btn" type="submit">Save target</button></div>
+        </form>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">History</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>From</th><th>Month 1</th><th>Month 2</th><th>Month 3+</th><th>No NBF</th><th>Extra rate</th><th>Set by</th><th>Note</th></tr>
+                {% for p in plans %}
+                <tr><td>{{ p.effective_month|stringformat:"02d" }}/{{ p.effective_year }}</td>
+                    <td>{{ p.m1_approvals }} appr · {{ p.m1_submissions }} sub</td>
+                    <td>{{ p.m2_approvals }} appr · {{ p.m2_submissions }} sub</td>
+                    <td>{{ p.steady_nbf }} NBF · {{ p.steady_wio_mashreq }} WIO/MASHREQ · {{ p.steady_rak }} RAK</td>
+                    <td>−{{ p.no_nbf_penalty }}</td>
+                    <td>{{ p.extra_account_rate|default_if_none:"currency rate" }}</td>
+                    <td>{{ p.created_by }}<div class="tp-muted">{{ p.created_at|date:"d M Y" }}</div></td>
+                    <td>{{ p.note }}</td></tr>
+                {% empty %}
+                <tr><td colspan="8" class="tp-muted">No targets set yet. The defaults shown above apply.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
