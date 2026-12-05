@@ -79,11 +79,30 @@ def request_mark(person, is_inhouse, date, previous, requested, actor):
     return req
 
 
+def remote_day_unmarkable(person, date):
+    """True on a Sunday, holiday or leave day: the same refusal as
+    update_remote_attendance, re-checked at approval because leave or a
+    holiday can be added while a request waits. A half mark on a paid
+    leave day would pay the day and a half."""
+    from .models import AnnualLeave, Holiday
+    from .views.utils import get_approved_leave_days
+    return bool(
+        date.weekday() == 6
+        or Holiday.objects.filter(date=date).exists()
+        or get_approved_leave_days(person, date, date)
+        or AnnualLeave.objects.filter(
+            remote_employee=person, start_date__lte=date, end_date__gte=date).exists())
+
+
 @transaction.atomic
 def approve(req, actor):
     req = Req.objects.select_for_update().get(pk=req.pk)
     if req.status != Req.STATUS_PENDING:
         raise ValueError('This request has already been decided.')
+    if (not req.is_inhouse and req.requested_mark != Req.MARK_NONE
+            and remote_day_unmarkable(req.remote_employee, req.date)):
+        raise ValueError('This day is now a Sunday, holiday or leave day, so it cannot be marked. '
+                         'Reject the request instead.')
     if req.is_inhouse:
         half, training = inhouse_flags(req.requested_mark)
         record, _ = AttendanceRecord.objects.get_or_create(employee=req.employee, date=req.date)

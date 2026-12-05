@@ -16,7 +16,7 @@ from attendance.audit import log_audit
 from attendance.models import AuditLog
 
 from .models import (Contest, ContestAward, DeductionEntry, FrozenPayrollMonth,
-                     PaidSalaryRecord)
+                     PaidSalaryRecord, PayrollRun)
 
 logger = logging.getLogger('payroll')
 
@@ -27,18 +27,36 @@ def _next(y, m):
     return (y + 1, 1) if m == 12 else (y, m + 1)
 
 
+CLOSED_RUN_STATUSES = (PayrollRun.STATUS_APPROVED, PayrollRun.STATUS_LOCKED,
+                       PayrollRun.STATUS_PAID, PayrollRun.STATUS_POSTED)
+
+
+def month_closed(year, month):
+    """True once a month's figures are signed off: frozen, or its payroll
+    run approved or later. Adding money to such a month would change
+    figures someone already approved."""
+    return (FrozenPayrollMonth.objects.filter(year=year, month=month).exists()
+            or PayrollRun.objects.filter(year=year, month=month,
+                                         status__in=CLOSED_RUN_STATUSES).exists())
+
+
 def next_payroll_month(person, is_inhouse, after_date):
     """First payroll (year, month) for this person whose period ends after
-    `after_date` and that is neither paid for them nor frozen."""
+    `after_date` and that is neither paid for them, frozen, nor approved."""
     from attendance.services_salary_cycle import get_employee_pay_period
 
     fk = {'employee': person} if is_inhouse else {'remote_employee': person}
     y, m = after_date.year, after_date.month
     for _ in range(36):
-        _start, end, _d, _h = get_employee_pay_period(person, y, m)
+        start, end, _d, _h = get_employee_pay_period(person, y, m)
+        leaving = getattr(person, 'leaving_date', None)
+        if leaving and leaving < start:
+            raise ValueError(
+                f'{person.name} left on {leaving:%d %b %Y} and has no open payroll month '
+                'after the contest. Pay this award through the final settlement.')
         if end > after_date and not (
                 PaidSalaryRecord.objects.filter(year=y, month=m, **fk).exists()
-                or FrozenPayrollMonth.objects.filter(year=y, month=m).exists()):
+                or month_closed(y, m)):
             return y, m
         y, m = _next(y, m)
     raise ValueError('No open payroll month found in the next 3 years')

@@ -85,6 +85,17 @@ class MarkApprovalTests(TestCase):
         rec.refresh_from_db()
         self.assertEqual(rec.manual_status, 'absent')
 
+    def test_remote_approval_refused_once_day_became_leave(self):
+        from attendance.models import AnnualLeave
+        self._remote(self.hr, 'half_day')
+        AnnualLeave.objects.create(remote_employee=self.rem, start_date=DAY, end_date=DAY)
+        req = AttendanceMarkRequest.objects.get()
+        r = self._decide(req, 'approve')
+        self.assertContains(r, 'leave day')
+        req.refresh_from_db()
+        self.assertEqual(req.status, 'pending')
+        self.assertIsNone(RemoteCallRecord.objects.get(employee=self.rem, date=DAY).manual_status)
+
     def test_remote_super_admin_mark_direct(self):
         self._remote(self.boss, 'half_day')
         self.assertEqual(RemoteCallRecord.objects.get(employee=self.rem, date=DAY).manual_status, 'half_day')

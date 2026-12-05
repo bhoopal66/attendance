@@ -98,11 +98,25 @@ class TargetResult:
         }
 
 
+def bank_key(name):
+    """The rule's key for a bank name: 'RAKBANK' and 'RAK Bank' are both
+    'rak', 'WIO Bank' is 'wio', 'National Bank of Fujairah' is 'nbf'.
+    Any other bank keeps its lower-case name and counts only to totals."""
+    flat = ''.join(ch for ch in (name or '').lower() if ch.isalnum())
+    if flat.startswith('nbf') or flat.startswith('nationalbankoffujairah'):
+        return NBF
+    for key in (WIO, MASHREQ, RAK):
+        if flat.startswith(key):
+            return key
+    return (name or '').strip().lower()
+
+
 def _norm(counts):
-    """{bank name: (submissions, approvals)} with lower-case, trimmed names."""
+    """{rule bank key: (submissions, approvals)}, summed over names that map
+    to the same key."""
     out = {}
     for name, (subs, appr) in counts.items():
-        key = (name or '').strip().lower()
+        key = bank_key(name)
         s0, a0 = out.get(key, (0, 0))
         out[key] = (s0 + int(subs or 0), a0 + int(appr or 0))
     return out

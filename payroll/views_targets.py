@@ -48,6 +48,12 @@ def target_plans(request):
             values = {f: int(request.POST.get(f, '')) for f in PLAN_FIELDS}
             if any(v < 0 for v in values.values()):
                 raise ValueError
+            from .models import PaidSalaryRecord
+            if (services_contests.month_closed(y, m)
+                    or PaidSalaryRecord.objects.filter(year=y, month=m).exists()):
+                raise ValidationError(
+                    f'{m:02d}/{y} payroll is already paid, frozen or approved. '
+                    'Start the new target from the next open month.')
             rate = (request.POST.get('extra_account_rate') or '').strip()
             rate = Decimal(rate) if rate else None
             if rate is not None and rate < 0:
@@ -63,6 +69,8 @@ def target_plans(request):
             return redirect('/payroll/targets/?ok=1')
         except (ValueError, TypeError, InvalidOperation):
             error = 'Check the fields: pick a month and enter whole numbers of 0 or more.'
+        except ValidationError as e:
+            error = '; '.join(e.messages)
     plans = list(TargetPlan.objects.all())
     today = datetime.date.today()
     current = services_target_ramp.plan_for(today.year, today.month)
@@ -144,7 +152,11 @@ def contest_detail(request, contest_id):
             elif action == 'post':
                 if not contest.awards.exists():
                     raise ValidationError('Add at least one award before posting.')
-                services_contests.post_to_payroll(contest, _actor(request))
+                try:
+                    services_contests.post_to_payroll(contest, _actor(request))
+                except ValueError as e:
+                    # Nothing was posted (one transaction); say why.
+                    raise ValidationError(str(e))
             else:
                 raise ValueError
             return redirect(f'/payroll/contests/{contest.pk}/')

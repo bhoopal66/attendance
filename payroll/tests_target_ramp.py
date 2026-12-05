@@ -60,6 +60,14 @@ class EvaluateTests(SimpleTestCase):
     def test_bank_names_case_insensitive(self):
         self.assertTrue(ramp.evaluate(3, {'nbf ': (1, 1), 'Wio': (3, 3), 'Rak': (1, 1)}).achieved)
 
+    def test_real_bank_names_map_to_rule_banks(self):
+        # Partner banks are named e.g. RAKBANK, WIO Bank, Mashreq Neo.
+        counts = {'NBF': (1, 1), 'WIO Bank': (2, 2), 'Mashreq Neo': (1, 1), 'RAKBANK': (1, 1)}
+        self.assertTrue(ramp.evaluate(3, counts).achieved)
+        self.assertEqual(ramp.bank_key('National Bank of Fujairah'), 'nbf')
+        self.assertEqual(ramp.bank_key('RAK Bank'), 'rak')
+        self.assertEqual(ramp.bank_key('RUYA'), 'ruya')
+
 
 def _emp(ext, joining, cycle=1, salary='30000'):
     return RemoteEmployee.objects.create(
@@ -185,6 +193,13 @@ class TargetPlanTests(TestCase):
         self._post('2026-12')
         self.assertTrue(ramp.applies(2026, 12))
 
+    def test_plan_refused_for_paid_or_approved_month(self):
+        from payroll.models import PayrollRun
+        PayrollRun.objects.create(year=2027, month=2, status='approved')
+        r = self._post('2027-02', m2_approvals=4)
+        self.assertContains(r, 'already paid, frozen or approved')
+        self.assertIs(ramp.plan_for(2027, 2), ramp.DEFAULTS)
+
     def test_page_renders_and_rejects_bad_input(self):
         self.assertContains(self.client.get('/payroll/targets/'), 'Set a new target')
         r = self._post('nope')
@@ -238,6 +253,27 @@ class ContestTests(TestCase):
         self.assertContains(r, 'already posted')
         self.client.post(url, {'action': 'post'})
         self.assertEqual(self.DeductionEntry.objects.count(), 1)
+
+    def test_skips_approved_run_and_explains_leaver(self):
+        from payroll.models import PayrollRun
+        PayrollRun.objects.create(year=2027, month=2, status='locked')
+        c = self._create()
+        url = f'/payroll/contests/{c.pk}/'
+        self.client.post(url, {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '100'})
+        self.client.post(url, {'action': 'post'})
+        e = self.DeductionEntry.objects.get(remote_employee=self.rem)
+        self.assertEqual((e.start_year, e.start_month), (2027, 3))
+
+        c2 = self.Contest.objects.create(name='Feb', kind='award', start_date=datetime.date(2027, 2, 1),
+                                         end_date=datetime.date(2027, 2, 28))
+        self.inh.leaving_date = datetime.date(2027, 1, 15)
+        self.inh.save()
+        url2 = f'/payroll/contests/{c2.pk}/'
+        self.client.post(url2, {'action': 'add', 'person': f'inhouse:{self.inh.pk}', 'amount': '50'})
+        r = self.client.post(url2, {'action': 'post'})
+        self.assertContains(r, 'final settlement')
+        c2.refresh_from_db()
+        self.assertEqual(c2.status, 'draft')
 
     def test_zero_amount_refused(self):
         c = self._create()
