@@ -3802,9 +3802,14 @@ three shapes.
                 <div id="confirmModalMessage" style="font-size:0.85rem;color:#475569;line-height:1.55;white-space:pre-line;"></div>
             </div>
         </div>
+        <div id="confirmModalReasonWrap" style="display:none;margin-bottom:14px;">
+            <label for="confirmModalReason" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:4px;">Reason (required, kept in the audit log)</label>
+            <textarea id="confirmModalReason" rows="2" style="width:100%;box-sizing:border-box;"></textarea>
+            <div id="confirmModalReasonErr" style="display:none;color:#dc2626;font-size:0.78rem;margin-top:4px;">Enter a reason.</div>
+        </div>
         <div class="form-actions">
             <button type="button" class="btn btn-secondary" onclick="_confirmModalResolve(false)">Cancel</button>
-            <button type="button" class="btn btn-danger" id="confirmModalOkBtn" onclick="_confirmModalResolve(true)">Confirm</button>
+            <button type="button" class="btn btn-danger" id="confirmModalOkBtn" onclick="_confirmModalOk()">Confirm</button>
         </div>
     </div>
 </div>
@@ -4376,7 +4381,20 @@ function _confirmModalResolve(result) {
     closeModal('confirmModal');
     if (_confirmModalResolver) { _confirmModalResolver(result); _confirmModalResolver = null; }
 }
-function confirmDialog(title, message, { okLabel = 'Confirm', danger = true } = {}) {
+var _confirmModalNeedsReason = false;
+/* With askReason, the dialog resolves to the trimmed reason text (or false on
+   Cancel) and refuses an empty reason. */
+function _confirmModalOk() {
+    if (!_confirmModalNeedsReason) { _confirmModalResolve(true); return; }
+    const reason = document.getElementById('confirmModalReason').value.trim();
+    if (!reason) { document.getElementById('confirmModalReasonErr').style.display = 'block'; return; }
+    _confirmModalResolve(reason);
+}
+function confirmDialog(title, message, { okLabel = 'Confirm', danger = true, askReason = false } = {}) {
+    _confirmModalNeedsReason = askReason;
+    document.getElementById('confirmModalReasonWrap').style.display = askReason ? 'block' : 'none';
+    document.getElementById('confirmModalReason').value = '';
+    document.getElementById('confirmModalReasonErr').style.display = 'none';
     document.getElementById('confirmModalTitle').textContent = title;
     document.getElementById('confirmModalMessage').textContent = message;
     const okBtn = document.getElementById('confirmModalOkBtn');
@@ -5477,13 +5495,14 @@ async function unmarkFromDetail() {
     if (!_paidDetailContext) return;
     const { empId, empType } = _paidDetailContext;
     const title = document.getElementById('paidDetailTitle')?.textContent || 'this employee';
-    if (!await confirmDialog('Remove Paid Lock',
-        `Remove paid lock for ${title}?\n\nAll values will revert to live recalculation.`,
-        { okLabel: 'Remove Lock' })) return;
+    const reason = await confirmDialog('Remove Paid Lock',
+        `Remove paid lock for ${title}?\n\nAll values will revert to live recalculation. The payment record is kept in the audit log.`,
+        { okLabel: 'Remove Lock', askReason: true });
+    if (!reason) return;
     const r = await fetch('/payroll/api/unmark-paid/', {
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCsrf()},
-        body: JSON.stringify({ year: SELECTED_YEAR, month: SELECTED_MONTH,
+        body: JSON.stringify({ year: SELECTED_YEAR, month: SELECTED_MONTH, reason,
                                employees: [{id: parseInt(empId), type: empType}] }),
     });
     let data;
@@ -5498,11 +5517,12 @@ async function unmarkPaid(btn) {
     const empId = parseInt(tr.dataset.empId);
     const empType = tr.dataset.empType;
     const name = tr.querySelector('td:nth-child(2)')?.textContent?.trim() || empId;
-    if (!await confirmDialog('Remove Paid Lock', `Remove paid lock for ${name}?\n\nAll values will revert to live recalculation.`, { okLabel: 'Remove Lock' })) return;
+    const reason = await confirmDialog('Remove Paid Lock', `Remove paid lock for ${name}?\n\nAll values will revert to live recalculation. The payment record is kept in the audit log.`, { okLabel: 'Remove Lock', askReason: true });
+    if (!reason) return;
     const r = await fetch('/payroll/api/unmark-paid/', {
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCsrf()},
-        body: JSON.stringify({ year: SELECTED_YEAR, month: SELECTED_MONTH, employees: [{id: empId, type: empType}] }),
+        body: JSON.stringify({ year: SELECTED_YEAR, month: SELECTED_MONTH, reason, employees: [{id: empId, type: empType}] }),
     });
     let data;
     try { data = await r.json(); }

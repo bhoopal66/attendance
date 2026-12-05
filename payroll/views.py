@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Q, Sum
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render, get_object_or_404, redirect
@@ -6543,15 +6544,52 @@ def unmark_paid_salary(request):
     except (KeyError, ValueError, json.JSONDecodeError) as e:
         return JsonResponse({'error': str(e)}, status=400)
 
+    # Removing a paid record destroys the only copy of what was paid, so it
+    # needs a reason, leaves a full copy in the audit log, and is refused once
+    # the month's payroll run is locked or later - reopening a locked month is
+    # services_payroll_rerun.reopen_run's job (Payroll Run page), which has
+    # its own reason and audit trail.
+    reason = (data.get('reason') or '').strip()
+    if not reason:
+        return JsonResponse({'error': 'Give a reason for removing the paid lock.'}, status=400)
+    from payroll.models import PayrollRun
+    run = PayrollRun.objects.filter(year=year, month=month).first()
+    if run and run.status in (PayrollRun.STATUS_LOCKED, PayrollRun.STATUS_PAID, PayrollRun.STATUS_POSTED):
+        return JsonResponse({'error': (
+            f'The {month:02d}/{year} payroll run is {run.get_status_display()}. '
+            'Reopen it from the Payroll Run page instead.')}, status=409)
+
+    from attendance.audit import log_audit
+    from attendance.models import AuditLog
+    actor = request.user.username
     removed = 0
-    for emp in employees:
-        emp_id = int(emp['id'])
-        emp_type = emp['type']
-        if emp_type == 'inhouse':
-            deleted, _ = PaidSalaryRecord.objects.filter(employee_id=emp_id, year=year, month=month).delete()
-        else:
-            deleted, _ = PaidSalaryRecord.objects.filter(remote_employee_id=emp_id, year=year, month=month).delete()
-        removed += deleted
+    try:
+        with transaction.atomic():
+            for emp in employees:
+                emp_id = int(emp['id'])
+                emp_type = emp['type']
+                if emp_type == 'inhouse':
+                    recs = PaidSalaryRecord.objects.filter(employee_id=emp_id, year=year, month=month)
+                else:
+                    recs = PaidSalaryRecord.objects.filter(remote_employee_id=emp_id, year=year, month=month)
+                for rec in recs:
+                    entry = log_audit(actor, AuditLog.ACTION_DELETE, rec, changes={
+                        'final_salary': [str(rec.final_salary), None],
+                        'amount_paid': [str(rec.amount_paid) if rec.amount_paid is not None else None, None],
+                        'payment_method': [rec.payment_method or '', None],
+                        'payment_date': [str(rec.payment_date) if rec.payment_date else None, None],
+                        'payment_splits': [rec.payment_splits, None],
+                        'paid_by': [getattr(rec, 'paid_by', '') or '', None],
+                        'snapshot': [rec.snapshot, None],
+                        'reason': [None, reason],
+                    }, note=f'Paid lock removed for {month:02d}/{year}: {reason}')
+                    if entry is None:
+                        # No audit row means no record of what was paid: keep it.
+                        raise RuntimeError('audit write failed')
+                    rec.delete()
+                    removed += 1
+    except RuntimeError:
+        return JsonResponse({'error': 'Could not write the audit record, so the paid lock was kept. Try again.'}, status=500)
 
     # A no-op unmark used to report success, leaving the UI to reload onto an
     # unchanged row with nothing to explain it.
