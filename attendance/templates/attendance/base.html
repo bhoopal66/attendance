@@ -12,9 +12,9 @@
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
-    <title>{% block title %}Taamul HRMS{% endblock %}</title>
+    <title>{% block title %}Taamul People{% endblock %}</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'attendance/css/base.css' %}?v=28">
+    <link rel="stylesheet" href="{% static 'attendance/css/base.css' %}?v=29">
     <link rel="icon" type="image/png" href="{% static 'attendance/img/favicon.png' %}">
     {% block extra_css %}{% endblock %}
 </head>
@@ -29,11 +29,11 @@
             <div class="sidebar-logo-area">
                 <a href="{% url 'report' %}" class="sidebar-logo">
                     <span class="logo-icon">
-                        <img src="{% static 'attendance/img/tcr-logo.png' %}" alt="TCR" width="28" height="28" style="display:block;">
+                        <img src="{% static 'attendance/img/tcr-logo.png' %}" alt="Taamul People" width="28" height="28" style="display:block;">
                     </span>
                     <div>
-                        <span class="logo-text">Taamul</span>
-                        <span class="logo-tagline">Workforce & Payroll</span>
+                        <span class="logo-text">Taamul People</span>
+                        <span class="logo-tagline">Administrator Console</span>
                     </div>
                 </a>
                 <button class="sidebar-collapse-btn" onclick="toggleSidebar()" title="Collapse sidebar">
@@ -340,12 +340,13 @@
                         </svg>
                     </button>
                     <div class="top-bar-breadcrumb">
-                        <span>Taamul</span>
+                        <span>Taamul People</span>
                         <span class="separator">/</span>
                         <span class="current">{% block page_title %}Dashboard{% endblock %}</span>
                     </div>
                 </div>
                 <div class="top-bar-right">
+                    <span class="topbar-portal-chip"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Administrator Console</span>
                     <span class="topbar-date" id="topbarDate"></span>
                     <button class="theme-switch" onclick="togglePortalTheme()" title="Toggle dark mode" aria-label="Toggle dark mode" role="switch" aria-checked="false" id="themeSwitch">
                         <span class="theme-switch-thumb">

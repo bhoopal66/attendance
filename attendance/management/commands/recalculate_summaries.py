@@ -89,7 +89,7 @@ class Command(BaseCommand):
         updated = 0
 
         for emp in employees:
-            records = RemoteCallRecord.objects.filter(
+            records = RemoteCallRecord.objects.from_joining().filter(
                 employee=emp, date__year=year, date__month=month
             )
 

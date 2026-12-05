@@ -90,24 +90,23 @@ class Command(BaseCommand):
         holidays = set(Holiday.objects.filter(
             date__gte=period.start, date__lte=period.end).values_list('date', flat=True))
 
-        reqs = []
-        if kind == 'inhouse':
-            reqs = list(LeaveRequest.objects.filter(
-                employee=emp, start_date__lte=period.end, end_date__gte=period.start))
+        _lr_field = 'employee' if kind == 'inhouse' else 'remote_employee'
+        reqs = list(LeaveRequest.objects.filter(
+            **{_lr_field: emp},
+            start_date__lte=period.end, end_date__gte=period.start))
         if reqs:
             for lr in reqs:
                 days = 0
                 d, last = max(lr.start_date, period.start), min(lr.end_date, period.end)
                 while d <= last:
                     if d.weekday() != 6 and d not in holidays:
-                        days += 1
+                        days += 0.5 if lr.is_half_day else 1
                     d += datetime.timedelta(days=1)
-                w(f'    LeaveRequest  {lr.get_leave_type_display():<16}'
+                w(f'    LeaveRequest  {lr.get_leave_type_display() + (" (half)" if lr.is_half_day else ""):<16}'
                   f'{lr.start_date} .. {lr.end_date}  '
                   f'{lr.status.upper():<9}{days} working day(s) in period')
         else:
-            w('    LeaveRequest  none' + ('' if kind == 'inhouse' else
-              '   (remote employees cannot hold one — no remote FK on the model)'))
+            w('    LeaveRequest  none')
 
         field = 'employee' if kind == 'inhouse' else 'remote_employee'
         als = list(AnnualLeave.objects.filter(
@@ -134,7 +133,8 @@ class Command(BaseCommand):
             d, last = max(lr.start_date, period.start), min(lr.end_date, period.end)
             while d <= last:
                 if d.weekday() != 6 and d not in holidays:
-                    approved_days += 1
+                    # A half-day leave credits at most half a day.
+                    approved_days += 0.5 if lr.is_half_day else 1
                 d += datetime.timedelta(days=1)
 
         daily = float(g('daily_rate'))

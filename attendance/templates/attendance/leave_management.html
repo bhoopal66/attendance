@@ -6,7 +6,7 @@
 {% block page_title %}Leave Requests{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'attendance/css/leave_management.css' %}?v=9">
+<link rel="stylesheet" href="{% static 'attendance/css/leave_management.css' %}?v=10">
 {% endblock %}
 
 {% block content %}
@@ -142,20 +142,29 @@
                     <tr class="request-row{% if req.status == 'pending' %} row-pending{% endif %}" data-id="{{ req.id }}">
                         <td class="td-employee">
                             <div class="emp-cell">
-                                <div class="req-initials">{{ req.employee.name|slice:":1"|upper }}</div>
+                                <div class="req-initials">{{ req.get_employee_name|slice:":1"|upper }}</div>
                                 <div class="emp-cell-info">
-                                    <span class="emp-cell-name">{{ req.employee.name }}</span>
+                                    <span class="emp-cell-name">{{ req.get_employee_name }}{% if req.is_remote %} <span class="leave-type-badge">Remote</span>{% endif %}</span>
                                     {% if req.reason %}<span class="emp-cell-reason">{{ req.reason }}</span>{% endif %}
                                 </div>
                             </div>
                         </td>
                         <td><span class="leave-type-badge {{ req.leave_type }}">{{ req.get_leave_type_display }}</span></td>
                         <td class="td-period">
+                            {% if req.is_half_day %}
+                            <span class="date-range">{{ req.start_date|date:"M d, Y" }}</span>
+                            <span class="half-day-badge">{{ req.get_half_day_session_display }}</span>
+                            {% else %}
                             <span class="date-range">{{ req.start_date|date:"M d" }} – {{ req.end_date|date:"M d, Y" }}</span>
+                            {% endif %}
                         </td>
                         <td class="td-days">
+                            {% if req.is_half_day %}
+                            <span class="days-val">½<span class="days-unit">d</span></span>
+                            {% else %}
                             <span class="days-val">{{ req.requested_days }}<span class="days-unit">d</span></span>
-                            {% if req.approved_days and req.approved_days != req.requested_days %}
+                            {% endif %}
+                            {% if not req.is_half_day and req.approved_days and req.approved_days != req.requested_days %}
                             <span class="approved-days-badge">{{ req.approved_days }}d appr.</span>
                             {% endif %}
                         </td>
@@ -175,7 +184,7 @@
                                 </span>
                                 {% endif %}
                                 {% if req.status == 'pending' %}
-                                <button class="action-btn action-approve btn-approve" data-leave-id="{{ req.id }}" data-days="{{ req.requested_days }}" data-start="{{ req.start_date|date:'Y-m-d' }}" data-end="{{ req.end_date|date:'Y-m-d' }}">Approve</button>
+                                <button class="action-btn action-approve btn-approve" data-leave-id="{{ req.id }}" data-days="{{ req.requested_days }}" data-start="{{ req.start_date|date:'Y-m-d' }}" data-end="{{ req.end_date|date:'Y-m-d' }}" data-half="{% if req.is_half_day %}{{ req.get_half_day_session_display }}{% endif %}">Approve</button>
                                 <button class="action-btn action-reject btn-reject" data-leave-id="{{ req.id }}">Reject</button>
                                 {% endif %}
                             </div>
@@ -215,17 +224,18 @@
         <form id="approveForm" onsubmit="submitApproval(event)">
             <input type="hidden" name="leave_id" id="approveLeaveId">
             <div class="modal-body">
+                <p class="half-day-note" id="approveHalfNote" style="display:none"></p>
                 <div class="form-row-2">
                     <div class="form-group">
-                        <label>Start Date</label>
+                        <label id="approveStartLabel">Start Date</label>
                         <input type="date" name="start_date" id="approveStartDate" required class="form-input">
                     </div>
-                    <div class="form-group">
+                    <div class="form-group" id="approveEndGroup">
                         <label>End Date</label>
                         <input type="date" name="end_date" id="approveEndDate" required class="form-input">
                     </div>
                 </div>
-                <div class="form-group">
+                <div class="form-group" id="approveDaysGroup">
                     <label>Approved Days</label>
                     <input type="number" name="approved_days" id="approvedDays" min="1" required class="form-input">
                 </div>
@@ -295,7 +305,7 @@
     document.addEventListener('DOMContentLoaded', function () {
         document.querySelectorAll('.btn-approve').forEach(btn => {
             btn.addEventListener('click', function () {
-                openApproveModal(this.dataset.leaveId, this.dataset.days, this.dataset.start, this.dataset.end);
+                openApproveModal(this.dataset.leaveId, this.dataset.days, this.dataset.start, this.dataset.end, this.dataset.half);
             });
         });
         document.querySelectorAll('.btn-reject').forEach(btn => {
@@ -305,11 +315,28 @@
         });
     });
 
-    function openApproveModal(leaveId, days, start, end) {
+    function openApproveModal(leaveId, days, start, end, halfSession) {
+        // A half-day leave is one day worth 0.5: only its date can be moved,
+        // so the end date and day count are hidden (the server keeps
+        // end = start for it regardless).
+        const isHalf = !!halfSession;
         document.getElementById('approveLeaveId').value = leaveId;
         document.getElementById('approvedDays').value = days;
         document.getElementById('approveStartDate').value = start;
         document.getElementById('approveEndDate').value = end;
+        document.getElementById('approveEndGroup').style.display = isHalf ? 'none' : '';
+        document.getElementById('approveDaysGroup').style.display = isHalf ? 'none' : '';
+        document.getElementById('approveStartLabel').textContent = isHalf ? 'Date' : 'Start Date';
+        const note = document.getElementById('approveHalfNote');
+        note.style.display = isHalf ? '' : 'none';
+        note.textContent = isHalf ? 'Half-day leave (' + halfSession + ') — counts as 0.5 day. The employee must still work the other half; if they don\'t, half a day is deducted.' : '';
+        if (isHalf) {
+            document.getElementById('approveStartDate').onchange = function () {
+                document.getElementById('approveEndDate').value = this.value;
+            };
+        } else {
+            document.getElementById('approveStartDate').onchange = null;
+        }
         document.getElementById('approveModal').classList.add('show');
     }
 

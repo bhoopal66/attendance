@@ -175,7 +175,8 @@ def run(TCR, YEAR, MONTH):
 
     approved_dates = set()
     for lr in approved:
-        if lr.status != 'approved':
+        # Half-day leaves excuse only half a day — not listed as full dates.
+        if lr.status != 'approved' or lr.is_half_day:
             continue
         c, e = max(lr.start_date, p_start), min(lr.end_date, p_end)
         while c <= e:
@@ -209,6 +210,10 @@ def run(TCR, YEAR, MONTH):
                 flags.append('WFH')
             if getattr(r, 'is_paid_leave', False):
                 flags.append('PAID-LEAVE')
+            if getattr(r, 'is_training_day', False):
+                flags.append('TRAINING')
+            elif getattr(r, 'is_half_day', False):
+                flags.append('HALF-DAY')
         if c in approved_dates:
             flags.append('approved-leave')
         if c in annual_dates:
@@ -221,6 +226,13 @@ def run(TCR, YEAR, MONTH):
                      if c.day in bridge_days else 'Sunday')
         elif is_hol:
             reads = 'holiday'
+        elif r and getattr(r, 'is_manual_half_day', False):
+            # Marked by hand — ahead of the punch test, the same precedence
+            # _get_inhouse_payroll_row applies, or this would explain the day
+            # as a full day present when payroll charged it as half.
+            reads = ('TRAINING - half day' if r.is_training_day
+                     else 'HALF DAY (marked) - half day')
+            punched.append(c)
         elif r and (r.first_in or getattr(r, 'is_work_from_home', False)):
             reads = 'PRESENT'
             punched.append(c)
@@ -263,7 +275,7 @@ def run(TCR, YEAR, MONTH):
     if not approved:
         print('  NO LeaveRequest of any status touches this period.')
     for lr in approved:
-        print(f'  LeaveRequest #{lr.id}  {lr.leave_type:<10} {lr.start_date} .. {lr.end_date}  '
+        print(f'  LeaveRequest #{lr.id}  {lr.leave_type + (' (half)' if lr.is_half_day else ''):<10} {lr.start_date} .. {lr.end_date}  '
               f'status={lr.status}  requested={getattr(lr, "requested_days", None)}  '
               f'approved={getattr(lr, "approved_days", None)}')
     if not annual:

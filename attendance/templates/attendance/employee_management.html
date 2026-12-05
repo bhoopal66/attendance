@@ -1738,6 +1738,19 @@ let editCurrency  = 'AED';
 let editSalaryType = 'attendance';
 let editIsActive  = true;
 let editWarningCount = 0;
+// The pay cycle this popup was OPENED with. Save Changes sends the cycle only
+// when it differs from this — see the comment in saveEmployee().
+let editCycleLoadedDay = null;
+// Salary/currency as the popup loaded them. Sent only when changed, with the
+// loaded value alongside so the server can refuse a save from a stale page
+// (one opened before a profile salary revision would otherwise undo it).
+let editSalaryLoaded = null;
+let editCurrencyLoaded = 'AED';
+// Whether the user has touched the cycle dropdown since the popup opened, so
+// the async history fetch can correct a stale value without overwriting a
+// choice someone has already made.
+let editCycleUserTouched = false;
+let applyingCycleDay = false;
 const TAB_ORDER   = ['profile', 'org', 'payroll', 'security'];
 
 function switchTab(tab) {
@@ -1767,6 +1780,7 @@ function selectCurrency(c) {
 }
 
 function onCycleChange() {
+    if (!applyingCycleDay) editCycleUserTouched = true;
     const val = document.getElementById('editCycleDay').value;
     document.getElementById('customCycleWrap').style.display = val === 'custom' ? 'block' : 'none';
 }
@@ -1977,14 +1991,11 @@ function openEditModal(id, type, linkedRemoteId) {
     else                              selectSalaryType('attendance');
     selectCurrency(emp.currency || 'AED');
     document.getElementById('editSalary').value       = emp.salary || '';
+    editSalaryLoaded   = emp.salary || null;
+    editCurrencyLoaded = emp.currency || 'AED';
     document.getElementById('editVisaProvider').value = emp.visa_provider || '';
-    const cycleDay    = emp.salary_cycle_start_day || 21;
-    const cycleSelect = document.getElementById('editCycleDay');
-    if (cycleDay === 21)     cycleSelect.value = '21';
-    else if (cycleDay === 1) cycleSelect.value = '1';
-    else { cycleSelect.value = 'custom'; document.getElementById('editCycleCustomDay').value = cycleDay; }
-    onCycleChange();
-    document.getElementById('editCycleCurrentLabel').textContent = cycleLabel(cycleDay);
+    editCycleUserTouched = false;
+    applyCurrentCycleDay(emp.salary_cycle_start_day || 21);
     document.getElementById('editCycleDate').value = new Date().toISOString().slice(0, 10);
     document.getElementById('editCycleNote').value = '';
     document.getElementById('editCycleFeedback').className = 'em-feedback';
@@ -2022,6 +2033,16 @@ async function saveEmployee() {
     const cycleDay = cycleSelectVal === 'custom'
         ? parseInt(document.getElementById('editCycleCustomDay').value)
         : parseInt(cycleSelectVal);
+    // Only send the pay cycle if this popup was actually used to change it.
+    // Sending it unconditionally made every save — of a salary, a department,
+    // a phone number — post a cycle "change" for the value the popup happened
+    // to display, which the server recorded as a dated override effective
+    // today, credited to whoever pressed Save. A dated entry is a deliberate
+    // statement about someone's pay period; it needs a deliberate act.
+    const cycleChanged = !isNaN(cycleDay) && cycleDay !== editCycleLoadedDay;
+
+    const salaryNew = salaryVal === '' ? null : salaryVal;
+    const salaryChanged = (salaryNew === null ? null : Number(salaryNew)) !== editSalaryLoaded;
 
     const tcrVal = document.getElementById('editTcrId').value.trim().toUpperCase();
     const data = {
@@ -2035,7 +2056,6 @@ async function saveEmployee() {
         location:         document.getElementById('editLocation').value,
         team:             document.getElementById('editTeam').value,
         is_active:        editIsActive,
-        salary:           salaryVal === '' ? null : salaryVal,
         designation:      document.getElementById('editDesignation').value || null,
         joining_date:     document.getElementById('editJoiningDate').value || null,
         leaving_date:     document.getElementById('editLeavingDate').value || null,
@@ -2043,9 +2063,19 @@ async function saveEmployee() {
         // payroll fields
         is_fixed_salary:          editSalaryType === 'fixed',
         payroll_type:             editSalaryType === 'performance' ? 'performance' : 'attendance',
-        currency:                 editCurrency,
+        // Salary and currency travel only when changed here — see editSalaryLoaded.
+        ...(salaryChanged ? { salary: salaryNew, salary_loaded: editSalaryLoaded } : {}),
+        ...(editCurrency !== editCurrencyLoaded
+            ? { currency: editCurrency, currency_loaded: editCurrencyLoaded } : {}),
         visa_provider:            document.getElementById('editVisaProvider').value,
-        salary_cycle_start_day:   isNaN(cycleDay) ? 21 : cycleDay,
+        // Absent unless the cycle was actually changed here; when it was, the
+        // effective date and note the user filled in travel with it instead of
+        // being dropped in favour of "today".
+        ...(cycleChanged ? {
+            salary_cycle_start_day:      cycleDay,
+            salary_cycle_effective_date: document.getElementById('editCycleDate').value || null,
+            salary_cycle_note:           document.getElementById('editCycleNote').value,
+        } : {}),
         // attendance source (in-house only; ignored server-side for remote)
         ...(type === 'remote' ? {} : { attendance_source: document.getElementById('editAttendanceSource').value }),
         // remote sales onboarding
@@ -2110,6 +2140,28 @@ function cycleLabel(day) {
     return `Day ${day} → Day ${day - 1} (next month)`;
 }
 
+// Show `day` as this employee's current cycle and make it the baseline the
+// dirty check in saveEmployee() compares against. Called with the value the
+// SERVER resolves wherever we have it, so the popup can never display and
+// resubmit a day the server disagrees with (the grid's JSON is rendered once
+// at page load and can be stale by the time a popup is opened).
+function applyCurrentCycleDay(day, { ifUntouched = false } = {}) {
+    if (day === undefined || day === null || isNaN(day)) return;
+    if (ifUntouched && editCycleUserTouched) return;
+    const sel = document.getElementById('editCycleDay');
+    applyingCycleDay = true;
+    try {
+        if (day === 21)     sel.value = '21';
+        else if (day === 1) sel.value = '1';
+        else { sel.value = 'custom'; document.getElementById('editCycleCustomDay').value = day; }
+        onCycleChange();
+    } finally {
+        applyingCycleDay = false;
+    }
+    editCycleLoadedDay = day;
+    document.getElementById('editCycleCurrentLabel').textContent = cycleLabel(day);
+}
+
 async function loadCycleHistory(empType, empId) {
     const body = document.getElementById('editCycleHistoryBody');
     body.innerHTML = '<tr><td colspan="5" class="em-cycle-muted">Loading…</td></tr>';
@@ -2117,6 +2169,7 @@ async function loadCycleHistory(empType, empId) {
         const res = await fetch(`/employees/${empType}/${empId}/salary-cycle/`);
         const data = await res.json();
         if (!data.success) throw new Error(data.error || 'Failed to load');
+        applyCurrentCycleDay(data.current_cycle_start_day, { ifUntouched: true });
         renderCycleHistoryRows(body, data.history, data.group_history, data.group, data.defaults);
     } catch {
         body.innerHTML = '<tr><td colspan="5" class="em-cycle-muted">Could not load history.</td></tr>';
@@ -2160,7 +2213,8 @@ async function deleteCycleOverride(historyId) {
         if (data.success) {
             fb.className = 'em-feedback success';
             fb.textContent = 'Entry removed.';
-            document.getElementById('editCycleCurrentLabel').textContent = cycleLabel(data.current_cycle_start_day);
+            editCycleUserTouched = false;
+            applyCurrentCycleDay(data.current_cycle_start_day);
             loadCycleHistory(empType, empId);
             const emp = employeesData.find(e => e.id == empId && e.type === empType);
             if (emp) emp.salary_cycle_start_day = data.current_cycle_start_day;
@@ -2206,7 +2260,8 @@ async function saveCycleOverride() {
         if (data.success) {
             fb.className = data.warning ? 'em-feedback error' : 'em-feedback success';
             fb.textContent = data.warning ? ('Saved. ' + data.warning) : 'Pay cycle updated.';
-            document.getElementById('editCycleCurrentLabel').textContent = cycleLabel(data.current_cycle_start_day);
+            editCycleUserTouched = false;
+            applyCurrentCycleDay(data.current_cycle_start_day);
             loadCycleHistory(empType, empId);
             const emp = employeesData.find(e => e.id == empId && e.type === empType);
             if (emp) emp.salary_cycle_start_day = data.current_cycle_start_day;

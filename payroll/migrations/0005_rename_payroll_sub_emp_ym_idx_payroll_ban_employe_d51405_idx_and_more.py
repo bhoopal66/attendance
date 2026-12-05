@@ -20,14 +20,10 @@ class Migration(migrations.Migration):
             new_name='payroll_ban_remote__7764ba_idx',
             old_name='payroll_sub_remote_ym_idx',
         ),
-        migrations.RenameIndex(
-            model_name='payrolladjustment',
-            new_name='payroll_pay_employe_265fbb_idx',
-            old_name='payroll_adj_emp_ym_idx',
-        ),
-        migrations.RenameIndex(
-            model_name='payrolladjustment',
-            new_name='payroll_pay_remote__7b1470_idx',
-            old_name='payroll_adj_remote_ym_idx',
-        ),
+        # The two PayrollAdjustment renames that used to follow are already
+        # performed by 0003_rename_payroll_adj_emp_ym_idx_..., which every
+        # path through the graph applies (0004_merge joins them). Repeating
+        # them here made a from-scratch migrate fail with "No index named
+        # payroll_adj_emp_ym_idx". Databases that already recorded this
+        # migration as applied are unaffected.
     ]

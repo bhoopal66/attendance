@@ -45,7 +45,7 @@ class Command(BaseCommand):
                 skipped.append(p)
                 continue
             accrued = earnings.accrued_days(p.joining_date, as_of)
-            taken = len(earnings.annual_leave_dates(p, until=as_of))
+            taken = earnings.annual_leave_days_taken(p, until=as_of)
             if accrued is None:
                 skipped.append(p)
                 continue

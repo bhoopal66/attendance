@@ -15,13 +15,15 @@ organized into logical modules:
 
 # Import all views for backward compatibility with urls.py
 from .utils import superuser_required, parse_duration
-from .upload import upload_file, upload_file_multiday, upload_remote_call_stats, upload_remote_monthly
+from .upload import (upload_file, upload_file_multiday, upload_remote_call_stats, upload_remote_monthly,
+                     upload_remote_monthly_single)
 from .reports import attendance_report, remote_attendance_report
 from .downloads import (
     download_report,
     download_employee_report,
     download_remote_report,
-    download_remote_employee_report
+    download_remote_employee_report,
+    download_remote_talktime_report,
 )
 from .employee_portal import (
     employee_login,
@@ -96,6 +98,7 @@ __all__ = [
     'upload_file_multiday',
     'upload_remote_call_stats',
     'upload_remote_monthly',
+    'upload_remote_monthly_single',
     # Reports
     'attendance_report',
     'remote_attendance_report',
@@ -104,6 +107,7 @@ __all__ = [
     'download_employee_report',
     'download_remote_report',
     'download_remote_employee_report',
+    'download_remote_talktime_report',
     # Employee Portal
     'employee_login',
     'employee_logout',

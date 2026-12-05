@@ -141,22 +141,39 @@ def annual_leave_dates(employee, until=None, since=None):
                 dates.add(day)
             day += datetime.timedelta(days=1)
 
-    # LeaveRequest is in-house only — the model has no remote FK. A remote
-    # employee's annual leave can therefore only ever arrive as an AnnualLeave
-    # row. That asymmetry belongs to the models, not to this report, and it is
-    # surfaced by `leave_summary` rather than hidden.
-    if kind == 'employee':
-        lr = LeaveRequest.objects.filter(employee=employee, status='approved',
-                                         leave_type='annual', start_date__lte=until)
-        if since:
-            lr = lr.filter(end_date__gte=since)
-        for req in lr:
-            day, last = req.start_date, min(req.end_date, until)
-            while day <= last:
-                if not since or day >= since:
-                    dates.add(day)
-                day += datetime.timedelta(days=1)
+    # LeaveRequest carries both FKs, so a portal-raised annual leave counts
+    # for a remote employee exactly as it does in-house.
+    # Half-day requests are counted separately, at 0.5, by
+    # `annual_leave_days_taken` — a set of dates cannot hold half a day.
+    lr = LeaveRequest.objects.filter(status='approved', leave_type='annual',
+                                     is_half_day=False,
+                                     start_date__lte=until, **{kind: employee})
+    if since:
+        lr = lr.filter(end_date__gte=since)
+    for req in lr:
+        day, last = req.start_date, min(req.end_date, until)
+        while day <= last:
+            if not since or day >= since:
+                dates.add(day)
+            day += datetime.timedelta(days=1)
     return dates
+
+
+def annual_leave_days_taken(employee, until=None, since=None):
+    """Annual leave days taken: every full-day date once, plus 0.5 for each
+    approved half-day annual leave on a date not already a full leave day."""
+    from attendance.models import LeaveRequest
+
+    until = until or datetime.date.today()
+    full = annual_leave_dates(employee, until=until, since=since)
+    kind = 'employee' if employee.__class__.__name__ == 'Employee' else 'remote_employee'
+    halves = LeaveRequest.objects.filter(
+        status='approved', leave_type='annual', is_half_day=True,
+        start_date__lte=until, **{kind: employee})
+    if since:
+        halves = halves.filter(start_date__gte=since)
+    half_dates = set(halves.values_list('start_date', flat=True)) - full
+    return float(len(full)) + 0.5 * len(half_dates)
 
 
 def wage_components(employee, as_of=None):
@@ -171,10 +188,21 @@ def wage_components(employee, as_of=None):
     # basic component stops being unknown.
     structure = get_effective_salary_structure(employee, as_of)
     if structure is not None:
-        basic = _d(structure.basic)
-        full = (basic + _d(structure.housing) + _d(structure.transport)
+        full = (_d(structure.basic) + _d(structure.housing) + _d(structure.transport)
                 + _d(structure.phone) + _d(structure.other_allowance))
-        return full.quantize(CENT), basic.quantize(CENT), 'salary structure'
+        basic = structure.known_basic
+        if basic is None:
+            # The row books the whole gross as basic because no breakdown was
+            # ever captured (SalaryStructure.components_estimated — a grid
+            # salary edit or the original backfill). The gross is still sound;
+            # it is what the employee is paid. Answering "basic" with it is
+            # not: it would put the Art. 29 encashment floor on the full
+            # gross, roughly 2.5x the real figure, in a number that can become
+            # a termination payout. Unknown is the truth, and `None` is how
+            # this module has always said it.
+            return (full.quantize(CENT), None,
+                    'salary structure (gross only — no component breakdown on file)')
+        return full.quantize(CENT), _d(basic).quantize(CENT), 'salary structure'
     # No structure on file.
     #
     # And if there is no salary either, the full wage is UNKNOWN — not zero.
@@ -261,7 +289,7 @@ def leave_summary(employee, as_of=None, divisor=DEFAULT_DIVISOR,
     joining = getattr(employee, 'joining_date', None)
 
     accrued = accrued_days(joining, as_of, days_per_year)
-    taken = float(len(annual_leave_dates(employee, until=as_of)))
+    taken = annual_leave_days_taken(employee, until=as_of)
     balance = None if accrued is None else round(accrued - taken, 1)
 
     full, basic, source = wage_components(employee, as_of)
@@ -277,9 +305,6 @@ def leave_summary(employee, as_of=None, divisor=DEFAULT_DIVISOR,
     if balance is not None and balance < 0:
         notes.append('%.1f days taken beyond entitlement — leave in advance, '
                      'recoverable only if agreed in writing' % abs(balance))
-    if employee.__class__.__name__ != 'Employee':
-        notes.append('remote employee — LeaveRequest cannot reach them, so only '
-                     'AnnualLeave rows were counted')
 
     # Both figures, then the gap. Computed here rather than inline in the dict
     # so the shortfall can be turned into a note instead of being a column

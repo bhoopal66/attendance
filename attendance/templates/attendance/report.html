@@ -83,6 +83,7 @@
 .er-dot.erc-yellow,.er-dot.erc-late,.er-dot.erc-early,.er-dot.erc-half_day{background:#FCD34D}
 .er-dot.erc-absent{background:#FCA5A5}
 .er-dot.erc-paid_leave{background:#93C5FD}
+.er-dot.erc-half_leave{background:linear-gradient(135deg,#93C5FD 50%,#34D399 50%)}
 .er-dot.erc-incomplete{background:#FDBA74}
 .er-dot.erc-holiday{background:#C4B5FD}
 .er-dot.erc-on_duty{background:#5EEAD4}
@@ -147,6 +148,7 @@
 .qm-btn:hover{border-color:transparent;color:#fff}
 .qm-present:hover,.qm-present.active{background:#16A34A;border-color:#16A34A;color:#fff}
 .qm-half:hover,.qm-half.active{background:#D97706;border-color:#D97706;color:#fff}
+.qm-training:hover,.qm-training.active{background:#7C3AED;border-color:#7C3AED;color:#fff}
 .qm-absent:hover,.qm-absent.active{background:#DC2626;border-color:#DC2626;color:#fff}
 /* Brief confirmation flash after an inline edit (no page reload happens now) */
 @keyframes justSavedPulse{0%{box-shadow:inset 0 0 0 2px var(--primary-color)}100%{box-shadow:inset 0 0 0 2px transparent}}
@@ -165,10 +167,13 @@
 .att-d.status-half_day{background:#FEFCE8}.att-d.status-half_day::after{background:#CA8A04}
 .att-d.status-absent{background:#FEF2F2}.att-d.status-absent::after{background:#DC2626}
 .att-d.status-paid_leave{background:#EFF6FF}.att-d.status-paid_leave::after{background:#2563EB}
+.att-d.status-half_leave{background:linear-gradient(135deg,#EFF6FF 50%,#F0FDF4 50%)}.att-d.status-half_leave::after{background:linear-gradient(90deg,#2563EB 50%,#16A34A 50%)}
+.att-d.status-half_leave.hl-unworked{background:linear-gradient(135deg,#EFF6FF 50%,#FEFCE8 50%)}.att-d.status-half_leave.hl-unworked::after{background:linear-gradient(90deg,#2563EB 50%,#CA8A04 50%)}
 .att-d.status-incomplete{background:#FFF7ED}.att-d.status-incomplete::after{background:#EA580C}
 .att-d.status-holiday{background:#F8FAFC}.att-d.status-holiday::after{background:#6366F1}
 .att-d.status-on_duty{background:#F0FDFA}.att-d.status-on_duty::after{background:#0D9488}
 .att-d.status-partial{background:#FDF2F8}.att-d.status-partial::after{background:#DB2777}
+.att-d.status-training{background:#F5F3FF}.att-d.status-training::after{background:#7C3AED}
 
 .att-d .ct{display:flex;flex-direction:column;gap:0;margin-top:auto}
 .att-d .ct span{font-size:.62rem;color:#475569;line-height:1.4;font-weight:500;font-variant-numeric:tabular-nums}
@@ -182,6 +187,7 @@
 .cl.cl-present{background:#BBF7D0;color:#14532D}
 .cl.cl-half{background:#FEF08A;color:#713F12}
 .cl.cl-partial{background:#FBCFE8;color:#9D174D}
+.cl.cl-training{background:#C4B5FD;color:#4C1D95}
 .cl.cl-absent{background:#FECACA;color:#991B1B}
 .wfh-toggle{display:flex;align-items:center;gap:.45rem;font-size:.82rem;font-weight:600;color:var(--text-secondary);cursor:pointer;user-select:none}
 .wfh-toggle input[type="checkbox"]{accent-color:var(--primary-color);cursor:pointer;width:15px;height:15px;flex-shrink:0}
@@ -304,10 +310,13 @@
 [data-theme="dark"] .att-d.status-half_day { background: #3b3711; }
 [data-theme="dark"] .att-d.status-absent { background: #3b1111; }
 [data-theme="dark"] .att-d.status-paid_leave { background: #11243b; }
+[data-theme="dark"] .att-d.status-half_leave { background: linear-gradient(135deg,#11243b 50%,#0f2a1c 50%); }
+[data-theme="dark"] .att-d.status-half_leave.hl-unworked { background: linear-gradient(135deg,#11243b 50%,#2a2510 50%); }
 [data-theme="dark"] .att-d.status-incomplete { background: #3b2911; }
 [data-theme="dark"] .att-d.status-holiday { background: #121A2E; }
 [data-theme="dark"] .att-d.status-on_duty { background: #113b32; }
 [data-theme="dark"] .att-d.status-partial { background: #3b1128; }
+[data-theme="dark"] .att-d.status-training { background: #241141; }
 [data-theme="dark"] .att-d .ct span { color: #b0baca; }
 [data-theme="dark"] .cl.cl-absent { background: #3b1111; color: #eb8e8e; }
 [data-theme="dark"] .cl.cl-paid { background: #11243b; color: #8ea4eb; }
@@ -318,6 +327,7 @@
 [data-theme="dark"] .cl.cl-present { background: #113b20; color: #94e5b4; }
 [data-theme="dark"] .cl.cl-half { background: #3b3611; color: #ebba8e; }
 [data-theme="dark"] .cl.cl-partial { background: #3b1129; color: #eb8eb4; }
+[data-theme="dark"] .cl.cl-training { background: #2a1148; color: #c4b1f5; }
 [data-theme="dark"] .grace-tick { color: #eb8e8e; }
 [data-theme="dark"] .cal-sum { background: #121A2E; }
 [data-theme="dark"] .cal-sum-item.si-green strong { color: #8eebb1; }
@@ -529,8 +539,10 @@
                 <div class="cal-legend">
                     <span class="legend-item"><span class="legend-dot green"></span> On time</span>
                     <span class="legend-item"><span class="legend-dot yellow"></span> Late / Early</span>
+                    <span class="legend-item"><span class="legend-dot" style="background:#7C3AED"></span> Training (half day)</span>
                     <span class="legend-item"><span class="legend-dot red"></span> Absent</span>
                     <span class="legend-item"><span class="legend-dot blue"></span> Paid Leave</span>
+                    <span class="legend-item"><span class="legend-dot" style="background:linear-gradient(135deg,#2563EB 50%,#16A34A 50%)"></span> Half-Day Leave</span>
                     <span class="legend-item"><span class="legend-dot orange"></span> Incomplete</span>
                     <span class="legend-item"><span class="legend-dot purple"></span> Holiday</span>
                     <span class="legend-item"><span class="legend-dot" style="background:#0D9488"></span> On Duty</span>
@@ -547,8 +559,8 @@
                         {% if day %}
                             {% with day_info=employee.calendar_data|get_item:day %}
                             {% if day_info %}
-                            <div class="att-d status-{{ day_info.status }} {% if day_info.is_sunday %}sun{% endif %} {% if day > current_day %}future{% endif %} {% if user.is_superuser %}editable{% endif %}"
-                                {% if user.is_superuser %}onclick="openEditModal({{ employee.id }}, '{{ employee.name }}', {{ day }}, '{{ day_info.record.first_in|time:'H:i'|default:'' }}', '{{ day_info.record.last_out|time:'H:i'|default:'' }}', {{ day_info.is_wfh|yesno:'true,false' }}, {{ day_info.is_paid_leave|yesno:'true,false' }}, '{{ day_info.shift_start }}', '{{ day_info.shift_end }}')"{% endif %}>
+                            <div class="att-d status-{{ day_info.status }} {% if day_info.half_leave_unworked %}hl-unworked{% endif %} {% if day_info.is_sunday %}sun{% endif %} {% if day > current_day %}future{% endif %} {% if user.is_superuser %}editable{% endif %}"
+                                {% if user.is_superuser %}onclick="openEditModal({{ employee.id }}, '{{ employee.name }}', {{ day }}, '{{ day_info.record.first_in|time:'H:i'|default:'' }}', '{{ day_info.record.last_out|time:'H:i'|default:'' }}', {{ day_info.is_wfh|yesno:'true,false' }}, {{ day_info.is_paid_leave|yesno:'true,false' }}, '{{ day_info.shift_start }}', '{{ day_info.shift_end }}', {{ day_info.record.is_half_day|yesno:'true,false' }}, {{ day_info.record.is_training_day|yesno:'true,false' }})"{% endif %}>
                                 <span class="dn">{{ day }}</span>
                                 {% if day_info.is_grace %}<span class="grace-tick">✕</span>{% endif %}
                                 {% if day_info.is_wfh %}
@@ -570,8 +582,28 @@
                                     <span class="cl cl-absent">Absent</span>
                                 {% elif day_info.status == 'paid_leave' %}
                                     <span class="cl cl-paid">Paid Leave</span>
+                                {% elif day_info.status == 'half_leave' %}
+                                    {% if day_info.record.first_in or day_info.record.last_out %}
+                                    <div class="ct">
+                                        <span>In {% if day_info.record.first_in %}{{ day_info.record.first_in|time:"H:i" }}{% else %}--:--{% endif %}</span>
+                                        <span>Out {% if day_info.record.last_out %}{{ day_info.record.last_out|time:"H:i" }}{% else %}--:--{% endif %}</span>
+                                    </div>
+                                    {% endif %}
+                                    <span class="cl cl-paid" title="{% if day_info.half_leave_unworked %}Approved half-day leave, other half not worked — half a day deducted{% else %}Approved half-day leave — counted as a full day{% endif %}">½ Leave{% if day_info.half_leave_unworked %} · ½ Abs{% endif %}</span>
                                 {% elif day_info.status == 'holiday' %}
                                     <span class="cl cl-holiday">Holiday</span>
+                                {% elif day_info.is_half_day %}
+                                    {% if day_info.record.first_in or day_info.record.last_out %}
+                                    <div class="ct">
+                                        <span>In {% if day_info.record.first_in %}{{ day_info.record.first_in|time:"H:i" }}{% else %}--:--{% endif %}</span>
+                                        <span>Out {% if day_info.record.last_out %}{{ day_info.record.last_out|time:"H:i" }}{% else %}--:--{% endif %}</span>
+                                    </div>
+                                    {% endif %}
+                                    {% if day_info.is_training %}
+                                    <span class="cl cl-training">Training</span>
+                                    {% else %}
+                                    <span class="cl cl-half">Half Day</span>
+                                    {% endif %}
                                 {% elif day_info.status == 'incomplete' %}
                                     <div class="ct">
                                         <span>In {% if day_info.record.first_in %}{{ day_info.record.first_in|time:"H:i" }}{% else %}--:--{% endif %}</span>
@@ -616,10 +648,16 @@
                             <span class="cal-panel-id">Ext: {{ employee.extension_id }} &middot; {{ month_name }} {{ selected_year }}</span>
                         </div>
                     </div>
+                    <div style="display:flex;gap:.4rem">
+                    <button onclick="downloadRemoteTalktimeReport({{ employee.id }})" class="btn-dl-sm" title="Daily talk time vs target (PDF)">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        Talk Time Report
+                    </button>
                     <button onclick="downloadRemoteEmployeeReport({{ employee.id }}, '{{ employee.name }}')" class="btn-dl-sm">
                         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                         Download
                     </button>
+                    </div>
                 </div>
                 <!-- Legend -->
                 <div class="cal-legend">
@@ -627,6 +665,8 @@
                     <span class="legend-item"><span class="legend-dot" style="background:#DB2777"></span> Partial (Grace)</span>
                     <span class="legend-item"><span class="legend-dot yellow"></span> Half Day</span>
                     <span class="legend-item"><span class="legend-dot red"></span> Absent</span>
+                    <span class="legend-item"><span class="legend-dot" style="background:#2563EB"></span> Paid Leave</span>
+                    <span class="legend-item"><span class="legend-dot" style="background:linear-gradient(135deg,#2563EB 50%,#16A34A 50%)"></span> Half-Day Leave</span>
                     <span class="legend-item"><span class="legend-dot purple"></span> Holiday</span>
                 </div>
                 <!-- Full Calendar -->
@@ -641,10 +681,18 @@
                         {% if day %}
                             {% with day_info=employee.calendar_data|get_item:day %}
                             {% if day_info %}
-                            <div class="att-d status-{{ day_info.status }} {% if day_info.is_sunday %}sun{% endif %} {% if day > current_day %}future{% endif %} {% if user.is_superuser and not day_info.is_sunday and not day_info.is_holiday and day <= current_day %}editable{% endif %}"
-                                {% if user.is_superuser and not day_info.is_sunday and not day_info.is_holiday and day <= current_day %}onclick="openRemoteEditModal({{ employee.id }}, '{{ employee.name }}', {{ day }}, {{ day_info.talk_minutes }}, {{ day_info.answered_calls }})"{% endif %}>
+                            <div class="att-d status-{{ day_info.status }} {% if day_info.half_leave_unworked %}hl-unworked{% endif %} {% if day_info.is_sunday %}sun{% endif %} {% if day > current_day %}future{% endif %} {% if user.is_superuser and not day_info.is_sunday and not day_info.is_holiday and not day_info.before_joining and day <= current_day %}editable{% endif %}"
+                                {% if user.is_superuser and not day_info.is_sunday and not day_info.is_holiday and not day_info.before_joining and day <= current_day %}onclick="openRemoteEditModal({{ employee.id }}, '{{ employee.name }}', {{ day }}, {{ day_info.talk_minutes }}, {{ day_info.answered_calls }}, {{ day_info.quick_mark.present_minutes|default_if_none:'null' }}, {{ day_info.quick_mark.present_calls }}, '{{ day_info.manual_status|default_if_none:'' }}')"{% endif %}>
                                 <span class="dn">{{ day }}</span>
-                                {% if day_info.is_sunday or day_info.is_holiday %}
+                                {% if day_info.before_joining %}
+                                {% elif day_info.status == 'paid_leave' %}
+                                    <span class="cl cl-paid">Paid Leave</span>
+                                {% elif day_info.status == 'half_leave' %}
+                                    {% if day_info.record %}
+                                    <div class="ct"><span>{{ day_info.talk_minutes }} min</span></div>
+                                    {% endif %}
+                                    <span class="cl cl-paid" title="{% if day_info.half_leave_unworked %}Approved half-day leave, other half not worked — half a day deducted{% else %}Approved half-day leave — counted as a full day{% endif %}">½ Leave{% if day_info.half_leave_unworked %} · ½ Abs{% endif %}</span>
+                                {% elif day_info.is_sunday or day_info.is_holiday %}
                                     <span class="cl cl-holiday">Holiday</span>
                                 {% elif not day_info.status %}
                                 {% elif day_info.status == 'present' %}
@@ -673,12 +721,12 @@
                                             {{ day_info.answered_calls }}
                                         </span>
                                     </div>
-                                    <span class="cl cl-half"{% if day_info.grace_denial_reason %} title="Grace-band day capped out ({{ day_info.grace_denial_reason }}) — paid as half day"{% endif %}>Half</span>
+                                    <span class="cl cl-half"{% if day_info.manual_status %} title="Marked half day by HR"{% elif day_info.grace_denial_reason %} title="Grace-band day capped out ({{ day_info.grace_denial_reason }}) — paid as half day"{% endif %}>Half{% if day_info.manual_status %} · HR{% endif %}</span>
                                 {% elif day_info.status == 'absent' %}
                                     {% if day_info.talk_minutes %}
                                     <div class="ct"><span>{{ day_info.talk_minutes }} min</span></div>
                                     {% endif %}
-                                    <span class="cl cl-absent">Absent</span>
+                                    <span class="cl cl-absent"{% if day_info.manual_status %} title="Marked absent by HR"{% endif %}>Absent{% if day_info.manual_status %} · HR{% endif %}</span>
                                 {% endif %}
                                 {% if user.is_superuser and not day_info.is_sunday and not day_info.is_holiday and day <= current_day %}
                                 <span class="edit-icon"><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></span>
@@ -701,6 +749,7 @@
                         {% endif %}
                         <span class="cal-sum-item si-amber">Half Days <strong>{{ employee.summary.half_days }}</strong></span>
                         <span class="cal-sum-item si-red">Absent <strong>{{ employee.summary.absent_days }}</strong></span>
+                        <span class="cal-sum-item si-blue">Paid Leave <strong>{{ employee.summary.paid_leave_days }}</strong></span>
                         <span class="cal-sum-item si-blue">Total Hours <strong>{{ employee.summary.total_talk_hours }}h</strong></span>
                     </div>
                 </div>
@@ -732,11 +781,27 @@
                         <button type="button" class="qm-btn qm-present" onclick="quickMark('present')"
                                 title="Fills this day's shift times — counts as a full day present">Present</button>
                         <button type="button" class="qm-btn qm-half" onclick="quickMark('half')"
-                                title="Arrival after 12:00 — counts as a half day">Half Day</button>
+                                title="Marks the day as a half day whatever the punch times say">Half Day</button>
+                        <button type="button" class="qm-btn qm-training" onclick="quickMark('training')"
+                                title="Marks the day as a training day — scored as half a day, shown in its own colour">Training</button>
                         <button type="button" class="qm-btn qm-absent" onclick="quickMark('absent')"
                                 title="Clears the day — counts as absent">Absent</button>
                     </div>
                     <div class="wfh-hint" id="quickMarkHint" style="margin-left:0">Sets the fields below; review them, then save.</div>
+                </div>
+                <div class="modal-form-group">
+                    <label class="wfh-toggle">
+                        <input type="checkbox" id="editHalfDay" name="is_half_day">
+                        <span>Half Day</span>
+                    </label>
+                    <div class="wfh-hint">Counts as half a day regardless of punch times, and is never also counted late</div>
+                </div>
+                <div class="modal-form-group">
+                    <label class="wfh-toggle">
+                        <input type="checkbox" id="editTrainingDay" name="is_training_day">
+                        <span>Training Day</span>
+                    </label>
+                    <div class="wfh-hint">Counts as half a day worked, exactly like Half Day, and shows on the calendar in its own colour</div>
                 </div>
                 <div class="modal-form-group">
                     <label class="wfh-toggle">
@@ -785,9 +850,21 @@
                 <input type="hidden" id="remoteEditEmployeeId" name="employee_id">
                 <input type="hidden" id="remoteEditDate" name="date">
                 <div class="modal-form-group">
+                    <label>Mark as</label>
+                    <div class="quick-mark">
+                        <button type="button" class="qm-btn qm-present" onclick="quickMarkRemote('present')"
+                                title="Fills the talk time this day needs to count as present">Present</button>
+                        <button type="button" class="qm-btn qm-half" onclick="quickMarkRemote('half')"
+                                title="Marks the day as a half day, whatever the call figures say. Click again to remove the mark">Half Day</button>
+                        <button type="button" class="qm-btn qm-absent" onclick="quickMarkRemote('absent')"
+                                title="Marks the day as absent, whatever the call figures say. Click again to remove the mark">Absent</button>
+                    </div>
+                    <div class="wfh-hint" id="remoteQuickMarkHint" style="margin-left:0">Sets the fields below; review them, then save.</div>
+                </div>
+                <div class="modal-form-group">
                     <label for="remoteEditTalkMinutes">Talk Duration (minutes)</label>
                     <input type="number" id="remoteEditTalkMinutes" name="talk_minutes" min="0" max="999" placeholder="0">
-                    <div class="modal-hint">Status is auto-calculated from talk duration</div>
+                    <div class="modal-hint">Status is auto-calculated from talk duration, unless marked Half Day or Absent above</div>
                 </div>
                 <div class="modal-form-group">
                     <label for="remoteEditAnsweredCalls">Answered Calls</label>
@@ -816,6 +893,7 @@ window.reportConfig = {
     downloadEmployeeReportUrl:       "{% url 'download_employee_report' employee_id=0 %}",
     downloadRemoteReportUrl:         "{% url 'download_remote_report' %}",
     downloadRemoteEmployeeReportUrl: "{% url 'download_remote_employee_report' employee_id=0 %}",
+    downloadRemoteTalktimeReportUrl: "{% url 'download_remote_talktime_report' employee_id=0 %}",
     updateAttendanceUrl:             "{% url 'update_attendance' %}",
     updateRemoteAttendanceUrl:       "{% url 'update_remote_attendance' %}"
 };
@@ -873,5 +951,5 @@ document.addEventListener('keydown', function(e) {
     else if (e.key === 'ArrowRight') { navModal(1);  e.preventDefault(); }
 });
 </script>
-<script src="{% static 'attendance/js/report.js' %}?v=8"></script>
+<script src="{% static 'attendance/js/report.js' %}?v=13"></script>
 {% endblock %}

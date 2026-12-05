@@ -6,6 +6,7 @@ Custom interface for managing all employees without Django admin.
 import datetime
 import json
 import logging
+from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
@@ -36,6 +37,38 @@ ALLOWED_UPDATE_FIELDS = {
     'warning_count', 'last_warning_date',
 }
 ALLOWED_BULK_FIELDS = {'department', 'location', 'team', 'is_active'}
+
+
+def _stale_pay_fields(emp, data):
+    """Reject a salary/currency write made from an out-of-date page.
+
+    The edit popup posts the salary and currency it *loaded* alongside the
+    new values (`salary_loaded` / `currency_loaded`). If the record changed
+    since the page was opened -- e.g. a revision saved on the profile's Salary
+    card -- writing the popup's figure would silently undo it. That is what
+    reverted a 35,000 revision back to 30,000 on 3 Nov 2026, with no audit
+    trail. A post carrying salary/currency without the loaded value comes from
+    a page served before this guard existed, so it is refused the same way.
+    Returns an error message, or None when the write is safe.
+    """
+    stale = ('This employee\'s pay was changed elsewhere since this page was '
+             'opened. Reload the page and make your change again.')
+    if 'salary' in data:
+        if 'salary_loaded' not in data:
+            return stale
+        def _d(v):
+            return Decimal(str(v)) if v not in (None, '') else None
+        try:
+            if _d(data['salary_loaded']) != _d(emp.salary):
+                return stale
+        except InvalidOperation:
+            return 'Invalid salary value.'
+    if 'currency' in data:
+        if 'currency_loaded' not in data:
+            return stale
+        if (data['currency_loaded'] or 'AED') != (emp.currency or 'AED'):
+            return stale
+    return None
 
 
 def _serialize_employee(emp, emp_type, remote_by_tcr=None, inhouse_by_tcr=None):
@@ -320,6 +353,11 @@ def update_employee(request):
         except (Employee.DoesNotExist, RemoteEmployee.DoesNotExist):
             return JsonResponse({'success': False, 'error': 'Employee not found'}, status=404)
 
+        # The popup shows the in-house record's figures for a linked pair.
+        stale = _stale_pay_fields(inhouse, data)
+        if stale:
+            return JsonResponse({'success': False, 'error': stale}, status=409)
+
         old_currencies = {'inhouse': inhouse.currency, 'remote': remote.currency}
         for emp_key, emp in (('inhouse', inhouse), ('remote', remote)):
             for field in ALLOWED_UPDATE_FIELDS:
@@ -389,6 +427,10 @@ def update_employee(request):
     emp = _get_employee_by_type(employee_id, employee_type)
     if not emp:
         return JsonResponse({'success': False, 'error': 'Employee not found'}, status=404)
+
+    stale = _stale_pay_fields(emp, data)
+    if stale:
+        return JsonResponse({'success': False, 'error': stale}, status=409)
 
     old_currency = emp.currency
 

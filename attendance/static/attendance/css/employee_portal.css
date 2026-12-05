@@ -2,6 +2,48 @@
 /* Base layout, sidebar, typography handled by base.css */
 
 /* ============================================
+   Employee Portal identity: blue.
+   The Administrator Console keeps base.css's orange, so the two are never
+   mistaken for each other. Matches employee_login.css.
+   ============================================ */
+
+body.portal-employee {
+    --primary-color: #1D4ED8;
+    --primary-rgb: 29, 78, 216;
+    --primary-hover: #1E40AF;
+    --primary-light: #DBEAFE;
+    --primary-gradient: linear-gradient(135deg, #1D4ED8 0%, #3B82F6 100%);
+    --shadow-primary: 0 4px 14px rgba(29, 78, 216, 0.25);
+    --chip-text: #1E40AF;
+    --sidebar-bg: #1E3A8A;
+    --sidebar-border: rgba(255, 255, 255, 0.12);
+    --sidebar-item-active-bg: rgba(255, 255, 255, 0.16);
+    --sidebar-accent: #BFDBFE;
+    --sidebar-active-text: #FFFFFF;
+}
+
+/* On the blue sidebar a blue tint would vanish, so the active item is white-tinted. */
+body.portal-employee .sidebar-item.active { background: var(--sidebar-item-active-bg); }
+body.portal-employee .sidebar-item.active::before { background: #93C5FD; }
+body.portal-employee .sidebar .nav-section-label,
+body.portal-employee .sidebar .user-role { color: rgba(255, 255, 255, 0.7); }
+body.portal-employee .sidebar-item:not(.active) { color: rgba(255, 255, 255, 0.82); }
+body.portal-employee .sidebar .user-avatar { background: #FFFFFF; color: #1E3A8A; }
+
+/* Primary action sits on the blue banner, so it needs a darker navy to stand out. */
+body.portal-employee .p-hdr .p-action-primary { background: #172554; box-shadow: none; }
+body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
+
+[data-theme="dark"] body.portal-employee {
+    --primary-color: #3B82F6;
+    --primary-rgb: 59, 130, 246;
+    --primary-hover: #2563EB;
+    --primary-light: rgba(59, 130, 246, 0.18);
+    --chip-text: #93C5FD;
+    --sidebar-bg: #172554;
+}
+
+/* ============================================
    Portal Header (gradient banner, metadata pills)
    ============================================ */
 
@@ -197,7 +239,9 @@
 .p-chip-absent      { background: var(--danger-light);  color: #991b1b; }
 .p-chip-holiday     { background: var(--accent-purple-light); color: var(--accent-purple); }
 .p-chip-paid_leave  { background: var(--info-light);    color: #1e3a8a; }
+.p-chip-half_leave  { background: var(--info-light);    color: #1e3a8a; border: 1px dashed #93c5fd; }
 .p-chip-partial     { background: #fdf2f8;              color: #9d174d; }
+.p-chip-training    { background: #ede9fe;              color: #5b21b6; }
 
 .p-cal-legend {
     display: flex;
@@ -795,7 +839,7 @@ textarea.form-input {
     background: var(--card-bg);
 }
 
-/* .p-action-secondary is reused both in the (always-orange) header, where it
+/* .p-action-secondary is reused both in the (always-blue) header, where it
    should stay a white pill, and as the "New Request" buttons inside section
    cards -- only the latter needs a dark treatment. */
 [data-theme="dark"] .p-sec .p-action-secondary {
@@ -803,7 +847,7 @@ textarea.form-input {
 }
 
 [data-theme="dark"] .p-sec .p-action-secondary:hover {
-    background: rgba(249, 115, 22, 0.16);
+    background: rgba(var(--primary-rgb), 0.16);
 }
 
 [data-theme="dark"] .modal-footer {
@@ -858,7 +902,9 @@ textarea.form-input {
 [data-theme="dark"] .p-chip-absent,
 [data-theme="dark"] .status-badge-display.rejected { color: #fca5a5; }
 [data-theme="dark"] .p-chip-paid_leave { color: #93c5fd; }
+[data-theme="dark"] .p-chip-half_leave { color: #93c5fd; border-color: rgba(147, 197, 253, 0.4); }
 [data-theme="dark"] .p-chip-partial { background: rgba(219, 39, 119, 0.2); color: #f9a8d4; }
+[data-theme="dark"] .p-chip-training { background: rgba(124, 58, 237, 0.22); color: #c4b5fd; }
 
 [data-theme="dark"] .form-message.success { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.4); }
 [data-theme="dark"] .form-message.error   { color: #fca5a5; border-color: rgba(239, 68, 68, 0.4); }
@@ -874,3 +920,25 @@ textarea.form-input {
     border-color: rgba(16, 185, 129, 0.35);
     color: #6ee7b7;
 }
+
+/* Leave form: full / half day toggle */
+.duration-toggle {
+    display: inline-flex;
+    border: 1px solid var(--border-color, #E2E8F0);
+    border-radius: 8px;
+    overflow: hidden;
+}
+.duration-opt { margin: 0; cursor: pointer; }
+.duration-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.duration-opt span {
+    display: inline-block;
+    padding: 0.45rem 1rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-secondary, #475569);
+    transition: background 0.15s, color 0.15s;
+}
+.duration-opt + .duration-opt span { border-left: 1px solid var(--border-color, #E2E8F0); }
+.duration-opt input:checked + span { background: var(--primary-color, #4F46E5); color: #fff; }
+.duration-opt input:focus-visible + span { outline: 2px solid var(--primary-color, #4F46E5); outline-offset: -2px; }
+#halfDayHint { display: block; margin: -0.25rem 0 0.75rem; }

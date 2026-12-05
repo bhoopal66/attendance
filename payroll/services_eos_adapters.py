@@ -49,9 +49,23 @@ def _dual_filter(person):
 
 # --- basic wage ----------------------------------------------------------------
 def basic_wage(person, on_date):
-    """payroll.services.get_effective_salary_structure(employee, date) -> object with .basic
-    Filters status='approved' and effective_from <= date (13.6 / Phase 4 notes).
-    Remote employees have no SalaryStructure — returns None, which the engine reports."""
+    """The contract basic wage: SalaryStructure.contract_salary effective on `on_date`.
+
+    THE CONTRACT FIGURE, NOT THE PAYROLL COMPONENT. Gratuity and leave
+    encashment are owed on the basic wage *as the employment contract states
+    it* (Art. 51, Art. 29), and that is the number a labour claim is settled
+    against. `SalaryStructure.basic` is the payroll component — for most
+    employees here it is a 40% split of gross applied for want of a real
+    breakdown, which is a serviceable approximation for a monthly deduction and
+    the wrong basis for a terminal payment that is checked against the contract.
+
+    Returns None when no contract figure is recorded, which renders gratuity
+    and encashment *unevaluated* and blocks approval. That is deliberate: it is
+    the mechanism that makes the contract basic mandatory before a settlement
+    can be completed. It deliberately does NOT fall back to `.basic` — a silent
+    fallback would let a settlement be approved on the approximation while
+    appearing to have used the contract, which is the failure this replaces.
+    """
     try:
         from .services import get_effective_salary_structure
     except ImportError:
@@ -64,8 +78,8 @@ def basic_wage(person, on_date):
         return None
     if s is None:
         return None
-    basic = getattr(s, "basic", None)
-    return Decimal(basic) if basic is not None else None
+    contract = getattr(s, "contract_salary", None)
+    return Decimal(contract) if contract is not None else None
 
 
 # --- leave balance (D15: encashed at basic; D16: none for offshore) -------------

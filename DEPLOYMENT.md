@@ -1,6 +1,8 @@
 # Attendance System - Ubuntu 24.04 Deployment Guide
 
-This is the **ONLY** deployment guide you need. Follow these steps exactly on your Ubuntu 24.04 server.
+> **⚠️ This describes how the ORIGINAL server was built, not where the app runs today.** Since 30 Sep 2026 the live deployment is `/home/ubuntu/attendance`, `attendance.service`, port **8001**, DB `attendance_db` — see the "Production Server" section of `CLAUDE.md`. The `/var/www/attendance`, port-8000 layout below is retired: follow this guide when **building a new server from scratch**, and translate the paths. Do not follow it to deploy a change to the running app; the update procedure for that is in `CLAUDE.md`.
+
+This is the setup guide for a fresh Ubuntu 24.04 server. Follow these steps exactly.
 
 ---
 

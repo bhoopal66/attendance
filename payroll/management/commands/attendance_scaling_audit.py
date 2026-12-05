@@ -9,10 +9,11 @@ Read only. Answers two questions that the payroll screen cannot:
   1. Whose salary does NOT move with attendance, and why.
   2. Who could hold an approved leave request at all.
 
-The second matters because `LeaveRequest.employee` is a FK to `Employee` only.
-A remote employee cannot have one, so "no approved leave" for a remote person
-means "the model cannot record it", not "they took none". Reporting those two
-states as the same thing is how a gap stays invisible.
+The second used to matter because `LeaveRequest` was a FK to `Employee` only,
+so "no approved leave" for a remote person meant "the model cannot record it",
+not "they took none". The model now carries a `remote_employee` FK and both
+kinds can hold one; the column is kept so the audit still answers the question
+rather than going silent on it.
 """
 
 import csv
@@ -52,7 +53,7 @@ class Command(BaseCommand):
                     'name': emp.name, 'tcr': emp.tcr_id or '', 'kind': kind,
                     'dept': emp.department or '', 'ptype': ptype,
                     'salary': salary, 'scaled': scaled, 'why': why,
-                    'can_hold_leave': kind == 'inhouse',
+                    'can_hold_leave': True,
                 })
 
         hdr = (f'{"Employee":<24}{"Type":<9}{"Dept":<10}{"Payroll":<13}'
@@ -86,11 +87,6 @@ class Command(BaseCommand):
                 f'  {no_salary} have NO salary recorded and fall through the scaling gate '
                 f'silently. This is the one entry above that is probably a data error '
                 f'rather than a policy.'))
-        if cannot_hold:
-            self.stdout.write(self.style.WARNING(
-                f'  {cannot_hold} are remote and CANNOT hold an approved leave request at '
-                f'all — LeaveRequest has no remote FK. Their paid leave can only be '
-                f'recorded as an AnnualLeave span.'))
         if not rows:
             self.stdout.write(self.style.WARNING('  Nothing matched — nothing was checked.'))
 

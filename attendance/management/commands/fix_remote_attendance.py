@@ -1,7 +1,7 @@
 """
 One-time command to re-save all RemoteCallRecords so that
 calculate_attendance_status() runs with the updated fixed-salary logic
-(at least one call = present, zero calls = absent).
+(an answered call or any talk time = present; unanswered/busy/failed dials alone = absent).
 
 Usage:
     python manage.py fix_remote_attendance          # dry-run (show what would change)

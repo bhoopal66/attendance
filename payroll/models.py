@@ -35,7 +35,7 @@ DEDUCTION_CATEGORY_CHOICES = [
     ('late_deduction', 'Late Deduction'),
     ('other_deduction', 'Other Deduction'),
     # Additions
-    ('last_month_balance', 'Last Month Balance'),
+    ('last_month_balance', 'Previous Month Balance'),
     ('paid_leave', 'Paid Leave'),
     ('other_addition', 'Others'),
 ]
@@ -52,6 +52,21 @@ _DEDUCTION_CATS = {
     'advance', 'visa_status_change', 'clawback', 'leave_deduction',
     'late_deduction', 'other_deduction',
 }
+
+#: Categories that are NOT offered on the Add Deduction form. Two different
+#: reasons sit in here, and the distinction matters when reading an entry:
+#:
+#:   leave_deduction / late_deduction - payroll computes these from attendance,
+#:       so a hand-typed one deducts the same absence a second time.
+#:   visa_status_change - nothing computes it; it is simply not recorded this
+#:       way any more. A visa cost is raised on the Loans page (purpose "Visa
+#:       Cost"), which gives it a schedule and a Recoverable rather than a
+#:       lump entry.
+#:
+#: This is the fallback mirror of DeductionType.allow_manual_entry=False; the
+#: master table is authoritative once seeded, and an operator can re-enable any
+#: of them on the Deduction Types page.
+NON_MANUAL_CATEGORIES = {'leave_deduction', 'late_deduction', 'visa_status_change'}
 
 
 # ---------------------------------------------------------------------------
@@ -120,7 +135,7 @@ def _fallback_rows():
         (code, label,
          'deduction' if code in _DEDUCTION_CATS else 'addition',
          True,
-         True,   # allow_manual_entry - today's form offers every category
+         code not in NON_MANUAL_CATEGORIES,  # allow_manual_entry
          code in OTHER_DEDUCTION_CATEGORIES,
          '')
         for code, label in DEDUCTION_CATEGORY_CHOICES
@@ -1355,6 +1370,22 @@ class DeductionType(models.Model):
 # Phase 3 - Loans & Salary Advances
 # ===========================================================================
 
+#: Module level so `Loan.CREATABLE_PURPOSES` can be derived inside the class
+#: body: a comprehension there runs in its own scope and cannot see names
+#: defined on the class, only module globals.
+_LOAN_PURPOSE_CHOICES = [
+    ('advance', 'Salary Advance'),
+    ('wps', 'WPS'),
+    ('visa_cost', 'Visa Cost'),
+    ('asset', 'Asset / Equipment'),
+    ('training', 'Training Cost'),
+    ('air_ticket', 'Air Ticket'),
+    ('relocation', 'Relocation Cost'),
+    ('other', 'Other'),
+]
+_LOAN_NON_CREATABLE_PURPOSES = {'advance'}
+
+
 class Loan(models.Model):
     """An amount advanced to an employee and recovered from later payroll.
 
@@ -1402,16 +1433,29 @@ class Loan(models.Model):
 
     #: Mirrors Recoverable.RECOVERABLE_TYPES so the wrapped ledger row can be
     #: created with a matching type without a translation table.
-    PURPOSE_CHOICES = [
-        ('advance', 'Salary Advance'),
-        ('wps', 'WPS'),
-        ('visa_cost', 'Visa Cost'),
-        ('asset', 'Asset / Equipment'),
-        ('training', 'Training Cost'),
-        ('air_ticket', 'Air Ticket'),
-        ('relocation', 'Relocation Cost'),
-        ('other', 'Other'),
-    ]
+    #:
+    #: This is the list of purposes that are VALID, not the list that is
+    #: OFFERED - see CREATABLE_PURPOSES below. Nothing is ever removed from
+    #: here: `get_purpose_display()` reads it, so dropping a value would leave
+    #: existing loans labelled with a raw code.
+    PURPOSE_CHOICES = _LOAN_PURPOSE_CHOICES
+
+    #: Purposes offered when raising a NEW loan.
+    #:
+    #: 'advance' is deliberately absent. A salary advance is recorded as an
+    #: 'advance' DeductionEntry on the Deductions tab, which is where it has
+    #: its own summary column; routing one through here instead posts it as
+    #: `loan_repayment` and buries it in the "Other" column, so the same thing
+    #: was recordable two ways and landed in two different places.
+    #:
+    #: Loans already carrying 'advance' are untouched and keep their label -
+    #: this list governs the form, not the data.
+    #: Derived, never typed out a second time: the two lists partition
+    #: PURPOSE_CHOICES by construction, so a purpose added later cannot be
+    #: silently missing from the form.
+    NON_CREATABLE_PURPOSES = _LOAN_NON_CREATABLE_PURPOSES
+    CREATABLE_PURPOSES = [c for c in _LOAN_PURPOSE_CHOICES
+                          if c[0] not in _LOAN_NON_CREATABLE_PURPOSES]
 
     #: Deduction Master code every loan instalment is posted under. Seeded by
     #: migration 0030. Kept distinct from 'advance' so a loan instalment is

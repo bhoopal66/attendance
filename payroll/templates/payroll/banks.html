@@ -593,7 +593,7 @@
                 <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;margin-bottom:10px;">Commission Rates</div>
                 <div class="form-group">
                     <label>Per Account Charge — AED <span style="font-size:0.72rem;color:#94a3b8;font-weight:400;">(UAE employees)</span></label>
-                    <input type="number" id="bankCharge" step="0.01" min="0.01" placeholder="e.g., 150.00">
+                    <input type="number" id="bankCharge" step="0.01" min="0" placeholder="e.g., 150.00 — enter 0 for no AED commission">
                 </div>
                 <div class="form-group">
                     <label>Per Account Charge — INR <span style="font-size:0.72rem;color:#94a3b8;font-weight:400;">(Indian employees, optional)</span></label>
@@ -664,14 +664,16 @@
 
     async function saveBank() {
         const name = document.getElementById('bankName').value.trim();
-        const charge = parseFloat(document.getElementById('bankCharge').value);
+        const chargeRaw = document.getElementById('bankCharge').value.trim();
+        const charge = chargeRaw === '' ? NaN : parseFloat(chargeRaw);
         const inrChargeRaw = document.getElementById('bankChargeINR').value.trim();
         const inrCharge = inrChargeRaw ? parseFloat(inrChargeRaw) : null;
         const nprChargeRaw = document.getElementById('bankChargeNPR').value.trim();
         const nprCharge = nprChargeRaw ? parseFloat(nprChargeRaw) : null;
 
         if (!name) { showToast('Please enter a bank name.', 'error'); return; }
-        if (!charge || charge <= 0) { showToast('Enter a valid AED charge greater than 0.', 'error'); return; }
+        // 0 is allowed: it means this bank pays no AED commission.
+        if (isNaN(charge) || charge < 0) { showToast('Enter an AED charge of 0 or more (0 = no commission).', 'error'); return; }
         if (inrCharge !== null && (isNaN(inrCharge) || inrCharge <= 0)) {
             showToast('INR charge must be greater than 0, or leave blank.', 'error'); return;
         }

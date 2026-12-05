@@ -16,6 +16,7 @@ from attendance.models import Employee, RemoteEmployee
 from attendance.views.utils import section_required
 
 from . import services_eos as S
+from . import services_eos_absence as ABS
 from .models_eos import FinalSettlement, SettlementPayment, EXIT_TYPES, SETTLEMENT_PAYMENT_METHODS
 
 _gate = user_passes_test(section_required("payroll"), login_url="/report/")
@@ -93,21 +94,57 @@ def settlement_register(request):
 
 # ---------------------------------------------------------------- create
 
+def ABS_BASIC(person, on_date):
+    """Contract basic effective on `on_date`, or None. Same source the
+    settlement itself uses, so the form cannot promise what the calculation
+    will not deliver."""
+    from . import services_eos_adapters as _A
+    return _A.basic_wage(person, on_date)
+
+
+def _profile_url(person, kind):
+    """Where to go and fill the contract basic in."""
+    from django.urls import reverse, NoReverseMatch
+    try:
+        if kind == "remote":
+            return reverse("remote_employee_profile", args=[person.extension_id])
+        return reverse("employee_profile", args=[person.person_id])
+    except (NoReverseMatch, AttributeError):
+        return None
+
+
 @login_required
 @_gate
 def settlement_new(request, kind, pk):
     person = _person(kind, pk)
+    default_date = person.leaving_date or date.today()
     ctx = {"person": person, "kind": kind, "exit_types": EXIT_TYPES,
-           "default_date": person.leaving_date or date.today()}
+           "default_date": default_date}
+    # Art. 51(4) days are derived from attendance rather than typed from memory
+    # (services_eos_absence). Computed on GET too, so the form opens showing the
+    # figure and the window it could not reach, instead of an empty box.
+    ctx["absence"] = ABS.unpaid_absence(person, kind, default_date)
+    # The contract basic drives gratuity and encashment and is required before
+    # approval. Surfaced here, on the page where the settlement is started,
+    # rather than left to be discovered as an "unevaluated" line further in.
+    ctx["contract_basic"] = ABS_BASIC(person, default_date)
+    ctx["profile_url"] = _profile_url(person, kind)
     if request.method == "POST":
         rdate = _parse_date(request.POST.get("resignation_date"))
         if rdate is None:
             messages.error(request, "Resignation date is required.")
             return render(request, "payroll/settlement_form.html", ctx)
+        # `unpaid_days_before` covers only the stretch that predates the
+        # attendance data; everything inside it is counted. Adding the two is
+        # what reaches the total, so a preparer can never be asked to re-key
+        # days the system already knows about.
         try:
-            unpaid = int(request.POST.get("unpaid_days") or 0)
+            manual = max(0, int(request.POST.get("unpaid_days_before") or 0))
         except ValueError:
-            unpaid = 0
+            manual = 0
+        absence = ABS.unpaid_absence(person, kind, rdate, manual_days=manual)
+        ctx["absence"] = absence
+        unpaid = absence.total_days
         inc = request.POST.get("include_unpaid_salary")
         inc = None if inc in (None, "", "auto") else inc == "yes"
         action = request.POST.get("action", "preview")

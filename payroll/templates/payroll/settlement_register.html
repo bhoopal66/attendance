@@ -19,9 +19,9 @@
       <thead><tr><th>#</th><th>Employee</th><th>Type</th><th>Resignation / settlement date</th><th>Approved</th><th>Status</th><th class="eos-num">Net</th><th class="eos-num">Paid</th><th class="eos-num">Outstanding</th><th>Payments</th><th>Timing</th></tr></thead>
       <tbody>
       {% for r in rows %}
-        <tr>
+        <tr class="eos-clickable" data-href="{% url 'settlement_detail' r.settlement.pk %}">
           <td><a href="{% url 'settlement_detail' r.settlement.pk %}">{{ r.settlement.pk }}</a></td>
-          <td>{{ r.person }}<div class="eos-sub">{{ r.person.tcr_id }}</div></td>
+          <td><a href="{% url 'settlement_detail' r.settlement.pk %}">{{ r.person }}</a><div class="eos-sub">{{ r.person.tcr_id }}</div></td>
           <td>{% if r.is_remote %}Remote{% else %}In-house{% endif %}</td>
           <td>{{ r.resignation_date|date:"d M Y" }}</td>
           <td class="eos-stamp">{% if r.approved_at %}{{ r.approved_at|date:"d M Y H:i" }}<br>{{ r.settlement.approved_by }}{% else %}—{% endif %}</td>
@@ -39,4 +39,14 @@
     </table>
   </div>
 </div>
+<script>
+document.querySelectorAll('tr.eos-clickable').forEach(function (row) {
+  row.addEventListener('click', function (e) {
+    // Let real links (pk, employee name, voucher) and text selection behave normally.
+    if (e.target.closest('a')) return;
+    if (window.getSelection().toString()) return;
+    window.location = row.dataset.href;
+  });
+});
+</script>
 {% endblock %}

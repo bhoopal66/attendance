@@ -12,10 +12,17 @@
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
-    <title>Sign In — Taamul Attendance</title>
+    <title>Administrator Sign In — Taamul People</title>
     <link rel="icon" type="image/png" href="{% static 'attendance/img/favicon.png' %}">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{% static 'attendance/css/login_identity.css' %}?v=1">
     <style>
+        /* Administrator login: dark + orange (employee login is blue) */
+        :root {
+            --login-accent: #C2410C;
+            --login-accent-dark: #FDBA74;
+        }
+
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
         body {
@@ -47,14 +54,14 @@
         .brand-icon {
             width: 34px;
             height: 34px;
-            background: linear-gradient(135deg, #1D4ED8, #2563EB);
+            background: linear-gradient(135deg, #C2410C, #EA580C);
             border-radius: 9px;
             display: flex;
             align-items: center;
             justify-content: center;
             color: white;
             flex-shrink: 0;
-            box-shadow: 0 4px 12px rgba(29, 78, 216, 0.4);
+            box-shadow: 0 4px 12px rgba(194, 65, 12, 0.4);
         }
 
         .brand-name {
@@ -76,9 +83,9 @@
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            background: rgba(99, 102, 241, 0.12);
-            border: 1px solid rgba(99, 102, 241, 0.28);
-            color: #A5B4FC;
+            background: rgba(249, 115, 22, 0.12);
+            border: 1px solid rgba(249, 115, 22, 0.28);
+            color: #FDBA74;
             font-size: 0.6875rem;
             font-weight: 600;
             text-transform: uppercase;
@@ -92,7 +99,7 @@
         .brand-badge-dot {
             width: 6px;
             height: 6px;
-            background: #2563EB;
+            background: #EA580C;
             border-radius: 50%;
             flex-shrink: 0;
         }
@@ -107,14 +114,14 @@
         }
 
         .brand-headline-accent {
-            background: linear-gradient(135deg, #93C5FD, #2563EB);
+            background: linear-gradient(135deg, #FDBA74, #EA580C);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             background-clip: text;
         }
 
         .brand-description {
-            color: rgba(255, 255, 255, 0.4);
+            color: rgba(255, 255, 255, 0.68);
             font-size: 0.875rem;
             line-height: 1.7;
             margin-bottom: 2rem;
@@ -139,7 +146,7 @@
             width: 5px;
             height: 5px;
             border-radius: 50%;
-            background: #1D4ED8;
+            background: #C2410C;
             flex-shrink: 0;
         }
 
@@ -174,7 +181,7 @@
             font-weight: 600;
             text-transform: uppercase;
             letter-spacing: 0.09em;
-            color: #1D4ED8;
+            color: #C2410C;
             margin-bottom: 0.5rem;
         }
 
@@ -245,8 +252,8 @@
 
         .form-field input:focus {
             outline: none;
-            border-color: #1D4ED8;
-            box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.08);
+            border-color: #C2410C;
+            box-shadow: 0 0 0 3px rgba(194, 65, 12, 0.08);
         }
 
         .form-field input::placeholder {
@@ -256,7 +263,7 @@
         .submit-btn {
             width: 100%;
             padding: 0.875rem;
-            background: linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%);
+            background: linear-gradient(135deg, #C2410C 0%, #EA580C 100%);
             color: white;
             border: none;
             border-radius: 10px;
@@ -269,13 +276,13 @@
             align-items: center;
             justify-content: center;
             gap: 8px;
-            box-shadow: 0 4px 14px rgba(29, 78, 216, 0.25);
+            box-shadow: 0 4px 14px rgba(194, 65, 12, 0.25);
             margin-top: 0.625rem;
         }
 
         .submit-btn:hover {
-            background: linear-gradient(135deg, #1E40AF 0%, #1D4ED8 100%);
-            box-shadow: 0 6px 20px rgba(29, 78, 216, 0.35);
+            background: linear-gradient(135deg, #9A3412 0%, #C2410C 100%);
+            box-shadow: 0 6px 20px rgba(194, 65, 12, 0.35);
             transform: translateY(-1px);
         }
 
@@ -370,8 +377,8 @@
         [data-theme="dark"] body,
         [data-theme="dark"] .form-panel { background: #0B1220; }
 
-        [data-theme="dark"] .theme-switch { background: #1D4ED8; }
-        [data-theme="dark"] .theme-switch:hover { background: #2563EB; }
+        [data-theme="dark"] .theme-switch { background: #C2410C; }
+        [data-theme="dark"] .theme-switch:hover { background: #EA580C; }
         [data-theme="dark"] .theme-switch-thumb { transform: translateX(18px); color: #1e293b; }
 
         [data-theme="dark"] .form-title,
@@ -418,9 +425,9 @@
     <div class="brand-panel">
         <div class="brand-logo">
             <div class="brand-icon">
-                <img src="{% static 'attendance/img/tcr-logo.png' %}" alt="TCR" width="28" height="28" style="display:block;">
+                <img src="{% static 'attendance/img/tcr-logo.png' %}" alt="Taamul People" width="28" height="28" style="display:block;">
             </div>
-            <span class="brand-name">Taamul</span>
+            <span class="brand-name">Taamul People</span>
         </div>
 
         <div class="brand-center">
@@ -429,12 +436,12 @@
                 Administrator Console
             </div>
             <h1 class="brand-headline">
-                Attendance<br>
-                <span class="brand-headline-accent">Management</span><br>
-                System
+                People<br>
+                <span class="brand-headline-accent">Operations</span><br>
+                Platform
             </h1>
             <p class="brand-description">
-                Centralised attendance tracking for in-house and remote teams at TCR.
+                Attendance, leave and payroll for in-house and remote teams at Taamul.
             </p>
             <ul class="brand-features">
                 <li><span class="feature-dot"></span>Biometric XLS upload &amp; processing</li>
@@ -444,15 +451,15 @@
             </ul>
         </div>
 
-        <p class="brand-footer">&copy; 2026 TCR &middot; Taamul Attendance</p>
+        <p class="brand-footer">&copy; 2026 Taamul Credit Review Services &middot; Taamul People</p>
     </div>
 
     <!-- Form Panel -->
     <div class="form-panel">
         <div class="form-container">
             <div class="form-header">
-                <p class="form-eyebrow">Administrator Access</p>
-                <h2 class="form-title">Sign in to dashboard</h2>
+                <p class="form-eyebrow">Administrator Console</p>
+                <h2 class="form-title">Administrator sign in</h2>
                 <p class="form-subtitle">Enter your credentials to access the admin console.</p>
             </div>
 
@@ -498,7 +505,14 @@
                 </button>
             </form>
 
-            <div class="divider"><span class="divider-text">secure access</span></div>
+            <div class="divider"><span class="divider-text">or</span></div>
+
+            <a href="{% url 'employee_login' %}" class="portal-back-link">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/>
+                </svg>
+                Not an administrator? Back to employee portal
+            </a>
 
             <div class="security-note">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

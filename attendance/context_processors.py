@@ -9,12 +9,19 @@ from .models import EarlyLeaveRequest
 from .views.utils import get_user_nav_sections, has_section_access, MONTH_CHOICES, YEAR_RANGE
 
 
+# A request can reach template rendering WITHOUT `request.user`: when Django
+# rejects it before AuthenticationMiddleware runs (a disallowed Host header is
+# the common case), the 400 page is still rendered with these processors.
+# Reading `request.user` unguarded there turned every such 400 into a 500.
+
+
 def pending_requests_processor(request):
     """
     Add pending on-duty requests count and list to all templates.
     Only for users with access to the On-Duty Requests page.
     """
-    if has_section_access(request.user, 'on_duty_requests'):
+    user = getattr(request, 'user', None)
+    if user is not None and has_section_access(user, 'on_duty_requests'):
         pending_requests = EarlyLeaveRequest.objects.filter(
             status='pending'
         ).order_by('-request_date', '-id')
@@ -30,14 +37,18 @@ def pending_requests_processor(request):
 
 def nav_sections_processor(request):
     """Expose the set of sidebar page keys the current user may access."""
-    return {'nav_sections': get_user_nav_sections(request.user)}
+    user = getattr(request, 'user', None)
+    if user is None:
+        return {'nav_sections': set()}
+    return {'nav_sections': get_user_nav_sections(user)}
 
 
 def global_period_processor(request):
     """Expose the app-wide working month/year (session-backed) for the sidebar
     period selector, so it stays in sync with whatever month/year the report
     or payroll pages currently have selected."""
-    if not request.user.is_authenticated:
+    user = getattr(request, 'user', None)
+    if user is None or not user.is_authenticated:
         return {}
     now = datetime.datetime.now()
     session = request.session

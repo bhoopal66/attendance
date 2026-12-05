@@ -37,6 +37,52 @@ def employed_in_month(queryset, year, month):
     )
 
 
+def leavers_with_open_carryover(queryset, year, month):
+    """The people `employed_in_month` drops who still owe payroll money.
+
+    A `DeductionCarryover` is re-booked by the Summary loop every month the pay
+    cannot absorb it — but only for people in that month's roster. Someone who
+    left with a balance still open fell out of the roster the month after their
+    `leaving_date`, so the loop never ran for them again: the last carryover row
+    sat pointing at a month that never showed it, the figure vanished from the
+    Summary and Deductions tables, and nothing said where the money had gone
+    (Jayakrishnan, Jul 2026: 350 carried Jul→Aug, then no August row at all).
+
+    So a leaver stays on the roster for as long as two things hold: an unskipped
+    carryover lands in this month for them, and no final settlement exists yet.
+    Their net payroll is 0, so the month shows the brought-forward amount, takes
+    nothing, and carries it again — month after month — until the settlement is
+    raised, at which point `services_eos_adapters.carryover_incoming` takes the
+    open tail (overflow − applied) and this roster hands them over. A cancelled
+    settlement does not count: it was withdrawn, so the balance is still
+    payroll's to carry.
+
+    Returns the queryset restricted to those people; callers union it with
+    `employed_in_month` and mark the rows so the table can say why they are
+    there.
+    """
+    from .models_eos import FinalSettlement
+    is_remote = queryset.model.__name__ == 'RemoteEmployee'
+    fk = 'remote_employee_id' if is_remote else 'employee_id'
+    owing_ids = set(
+        DeductionCarryover.objects.filter(
+            to_year=year, to_month=month, is_skipped=False, overflow_amount__gt=0,
+        ).exclude(**{fk: None}).values_list(fk, flat=True)
+    )
+    if not owing_ids:
+        return queryset.none()
+    settled_ids = set(
+        FinalSettlement.objects.filter(**{f'{fk}__in': owing_ids})
+        .exclude(status='cancelled').values_list(fk, flat=True)
+    )
+    month_start = datetime.date(year, month, 1)
+    month_end = datetime.date(year, month, calendar.monthrange(year, month)[1])
+    return (queryset.filter(id__in=owing_ids - settled_ids)
+            # Only those `employed_in_month` would NOT already return.
+            .filter(Q(joining_date__isnull=True) | Q(joining_date__gt=month_end)
+                    | Q(leaving_date__lt=month_start)))
+
+
 def get_effective_salary_structure(employee, as_of_date):
     """Return the SalaryStructure row effective for `employee` as of `as_of_date`,
     or None if the employee has no salary structure covering that date.

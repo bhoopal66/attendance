@@ -12,9 +12,10 @@
             document.documentElement.setAttribute('data-theme', theme);
         })();
     </script>
-    <title>Employee Portal — Taamul Attendance</title>
+    <title>Employee Sign In — Taamul People</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'attendance/css/employee_login.css' %}?v=5">
+    <link rel="stylesheet" href="{% static 'attendance/css/employee_login.css' %}?v=7">
+    <link rel="stylesheet" href="{% static 'attendance/css/login_identity.css' %}?v=1">
     <link rel="icon" type="image/png" href="{% static 'attendance/img/favicon.png' %}">
 </head>
 
@@ -31,9 +32,9 @@
     <div class="brand-panel">
         <div class="brand-logo">
             <div class="brand-icon">
-                <img src="{% static 'attendance/img/tcr-logo.png' %}" alt="TCR" width="28" height="28" style="display:block;">
+                <img src="{% static 'attendance/img/tcr-logo.png' %}" alt="Taamul People" width="28" height="28" style="display:block;">
             </div>
-            <span class="brand-name">Taamul</span>
+            <span class="brand-name">Taamul People</span>
         </div>
 
         <div class="brand-center">
@@ -56,15 +57,15 @@
             </ul>
         </div>
 
-        <p class="brand-footer">&copy; 2026 TCR &middot; Taamul Attendance</p>
+        <p class="brand-footer">&copy; 2026 Taamul Credit Review Services &middot; Taamul People</p>
     </div>
 
     <!-- Form Panel -->
     <div class="form-panel">
         <div class="form-container">
             <div class="form-header">
-                <p class="form-eyebrow">Employee Access</p>
-                <h2 class="form-title">Sign in to portal</h2>
+                <p class="form-eyebrow">Employee Portal</p>
+                <h2 class="form-title">Employee sign in</h2>
                 <p class="form-subtitle">Enter your work email and password to view your attendance.</p>
             </div>
 
@@ -114,14 +115,6 @@
                 </button>
             </form>
 
-            <div class="divider"><span class="divider-text">or</span></div>
-
-            <a href="{% url 'login' %}" class="admin-link">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                </svg>
-                Administrator? Sign in to admin console
-            </a>
         </div>
     </div>
 

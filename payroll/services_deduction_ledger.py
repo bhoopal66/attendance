@@ -49,6 +49,8 @@ outstanding balance is money still to come off their pay.
 
 from collections import defaultdict
 
+from django.utils import timezone
+
 from attendance.models import Employee, RemoteEmployee
 
 from .models import (DeductionCarryover, DeductionEntry, LoanInstallment,
@@ -267,6 +269,7 @@ def _instalments(entries, category_names, loans_by_entry=None):
             by_month[start + i].append({
                 'kind': 'entry',
                 'entry_id': entry.id,
+                'category': entry.category,
                 'loan': loan,
                 'ref': 'DE-%05d' % entry.id,
                 'date': entry.created_at.strftime('%d %b %Y'),
@@ -313,8 +316,20 @@ def _build_months(by_month, applied, currency, selected_idx=None, pending_loans=
     # The walk runs past the last instalment while payroll is still working a
     # balance down: an employee can stop accruing entries in June and have
     # July's and August's pay chip away at what June left behind.
+    #
+    # It also runs to the present month regardless of what is on record. An
+    # outstanding balance is live money, and ending the walk at the last thing
+    # that happened went dark on it — an account whose last entry was June, and
+    # whose one later carryover row was then deleted, ended at June with 1,488
+    # still to come off the employee's pay and no month left to show it in. The
+    # months an open balance survives are part of its history, whether or not
+    # payroll has got round to them. Trailing months that turn out to hold
+    # nothing are dropped again after the walk, so an account that settled long
+    # ago still ends where it settled.
+    now = timezone.localdate()
     end_idx = max(list(by_month) + list(pending_by_month) + list(carryovers)
-                  + [i for i in applied if i >= start_idx])
+                  + [i for i in applied if i >= start_idx]
+                  + [_idx(now.year, now.month)])
 
     for idx in range(start_idx, end_idx + 1):
         rows = by_month.get(idx, [])
@@ -335,14 +350,16 @@ def _build_months(by_month, applied, currency, selected_idx=None, pending_loans=
                                  status_label='Part-charged to %s, not yet paid' % carryover['to_short'])
         run = applied.get(idx)
         is_paid = run is not None
-        has_balance = abs(balance) >= 0.005
-        # A month with no entries is still part of the account when payroll ran
-        # it against an open balance — that is where the balance gets recovered
-        # — or when a loan instalment falls due in it without being posted.
-        # A month where nothing happened at all is not: rendering it would
-        # restate the same balance under a new heading and say nothing.
-        if not rows and not pending and not carryover and not (has_balance and is_paid):
-            continue
+        # Every month in the span is rendered, quiet ones included. An earlier
+        # version skipped a month with no entries of its own unless payroll had
+        # paid it, on the grounds that it only restated the balance under a new
+        # heading. That reasoning ignored what the gap looked like: a June
+        # footer reading "carried to Jul 2026" followed by a September heading,
+        # with the two months the money passed through nowhere on the page and
+        # no way to tell an unrun payroll from a lost record. A continuous run
+        # of months is what makes this a statement rather than a list, and a
+        # month that carries a balance forward untouched is itself the answer
+        # to where the money went.
         year, month = _ym(idx)
         opening = balance
         lines = []
@@ -466,6 +483,18 @@ def _build_months(by_month, applied, currency, selected_idx=None, pending_loans=
         # take and could not, the other is money payroll has not looked at yet.
         prev_note = ('from %s · not recovered from that pay' % label if is_paid
                      else 'from %s · payroll not marked paid' % label)
+
+    # Trailing months holding nothing at all — no instalment, no balance
+    # brought in, no carryover — exist only because the walk runs to the
+    # present. An account settled in March should close in March, not trail
+    # blank headings to today. Interior quiet months are kept: those are what
+    # make the run continuous, and a gap in the middle is the thing this
+    # ledger cannot afford. A month with no rows has no balance either — an
+    # open one would have put a brought-forward line in it — so trimming here
+    # cannot drop money.
+    while months and not (months[-1]['rows'] or months[-1]['pending_loans']
+                          or months[-1]['carryover']):
+        months.pop()
     return months
 
 

@@ -1,5 +1,5 @@
 """
-End-of-service (gratuity) and final-settlement arithmetic — Taamul HRMS Compass.
+End-of-service (gratuity) and final-settlement arithmetic — Taamul People Compass.
 
 Pure module. No Django imports, no database. Every function takes plain values
 and returns plain values, so it is testable in isolation and the Django layer

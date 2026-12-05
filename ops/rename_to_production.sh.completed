@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+#
+# Rename the live instance off its "staging" names:
+#     DB    attendance_db_staging      -> attendance_db
+#     unit  attendance-staging.service -> attendance.service   (port stays 8001)
+#
+# Safe to re-run: each half checks whether it has already been done.
+# Aborts on the first thing that does not look exactly as expected, BEFORE
+# anything destructive. The only destructive step is dropping the old, empty
+# schema shell, and it refuses unless that schema has provably zero tables --
+# the guard that was missing when attendance_db got dropped with its 35 tables
+# still in it earlier today (recovered from dump; see RECOVERY below).
+#
+# Downtime: the app is stopped for the duration, a few seconds.
+#
+# RECOVERY if anything goes wrong:
+#   pre-rename dump of the live DB:
+#     /home/ubuntu/db_backups/2026-09-30/attendance_db_staging.pre-rename.sql.gz
+#   original .env and both unit files:
+#     /home/ubuntu/retired_8000/
+#   roll back by hand:
+#     sudo cp /home/ubuntu/retired_8000/env.before-rename.bak /home/ubuntu/attendance/.env
+#     sudo cp /home/ubuntu/retired_8000/attendance-staging.service.bak \
+#             /etc/systemd/system/attendance-staging.service
+#     sudo systemctl daemon-reload && sudo systemctl enable --now attendance-staging
+#
+set -euo pipefail
+
+OLD_DB=attendance_db_staging
+NEW_DB=attendance_db
+OLD_UNIT=attendance-staging
+NEW_UNIT=attendance
+APP_DIR=/home/ubuntu/attendance
+ENV_FILE=$APP_DIR/.env
+EXPECT_TABLES=100
+PORT=8001
+BACKUP_DIR=/home/ubuntu/retired_8000
+DUMP=/home/ubuntu/db_backups/2026-09-30/attendance_db_staging.pre-rename.sql.gz
+
+say()  { printf '\n=== %s\n' "$*"; }
+fail() { printf '\nABORT: %s\n' "$*" >&2; exit 1; }
+
+q() { sudo mysql -N -e "$1"; }
+count_tables() { q "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$1' AND table_type='BASE TABLE';"; }
+db_exists()    { q "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$1';"; }
+
+# ---------------------------------------------------------------- preflight
+
+say "preflight"
+[ -f "$ENV_FILE" ] || fail "no .env at $ENV_FILE"
+[ -f "$BACKUP_DIR/env.before-rename.bak" ] || fail "no .env backup in $BACKUP_DIR"
+[ -f "$DUMP" ] || fail "no pre-rename dump at $DUMP -- take one before running this"
+
+if [ "$(db_exists "$OLD_DB")" = "0" ]; then
+    echo "  $OLD_DB is gone -- the database half already ran"
+    DB_DONE=yes
+else
+    DB_DONE=no
+    n=$(count_tables "$OLD_DB")
+    echo "  $OLD_DB holds $n tables"
+    [ "$n" -eq "$EXPECT_TABLES" ] || fail "expected $EXPECT_TABLES tables in $OLD_DB, found $n"
+    [ "$(db_exists "$NEW_DB")" = "0" ] || fail "$NEW_DB already exists -- move it aside first"
+fi
+echo "  ok"
+
+# ------------------------------------------------------------- stop the app
+
+say "stopping the app (downtime starts)"
+sudo systemctl stop "$OLD_UNIT" 2>/dev/null || true
+sudo systemctl stop "$NEW_UNIT" 2>/dev/null || true
+sleep 1
+if ss -lnt 2>/dev/null | grep -q ":$PORT "; then fail "something is still listening on :$PORT"; fi
+echo "  stopped, :$PORT free"
+
+# ------------------------------------------------------------- move the data
+
+if [ "$DB_DONE" = "no" ]; then
+    say "moving $EXPECT_TABLES tables: $OLD_DB -> $NEW_DB"
+    sudo mysql -e "CREATE DATABASE \`$NEW_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+
+    # The pair list is built here in the shell on purpose. Building it with
+    # GROUP_CONCAT truncates at group_concat_max_len (1024 chars by default),
+    # yielding a malformed statement that fails while a surrounding script
+    # marches on into the next step. That is precisely what went wrong once
+    # today.
+    tables=$(q "SELECT table_name FROM information_schema.tables WHERE table_schema='$OLD_DB' AND table_type='BASE TABLE' ORDER BY table_name;")
+    pairs=$(printf '%s\n' "$tables" | awk -v o="$OLD_DB" -v n="$NEW_DB" \
+        '{printf "%s`%s`.`%s` TO `%s`.`%s`", (NR>1?", ":""), o, $1, n, $1}')
+    npairs=$(printf '%s' "$pairs" | grep -o "TO \`$NEW_DB\`" | wc -l)
+    echo "  statement carries $npairs pairs (${#pairs} chars)"
+    [ "$npairs" -eq "$EXPECT_TABLES" ] || fail "built $npairs pairs, expected $EXPECT_TABLES"
+
+    sudo mysql -e "SET FOREIGN_KEY_CHECKS=0; RENAME TABLE $pairs; SET FOREIGN_KEY_CHECKS=1;" \
+        || fail "RENAME TABLE failed -- nothing dropped, $OLD_DB still holds the data"
+
+    moved=$(count_tables "$NEW_DB"); left=$(count_tables "$OLD_DB")
+    echo "  after: $NEW_DB=$moved  $OLD_DB=$left"
+    [ "$moved" -eq "$EXPECT_TABLES" ] || fail "only $moved tables landed in $NEW_DB -- NOT dropping anything"
+    [ "$left" -eq 0 ] || fail "$left tables still in $OLD_DB -- NOT dropping anything"
+
+    # Only reachable once the source schema is provably empty.
+    sudo mysql -e "DROP DATABASE \`$OLD_DB\`;"
+    echo "  dropped the empty $OLD_DB shell"
+
+    sudo mysql -e "GRANT ALL PRIVILEGES ON \`$NEW_DB\`.* TO 'attendance_user'@'localhost'; FLUSH PRIVILEGES;"
+    echo "  grants confirmed for attendance_user on $NEW_DB"
+fi
+
+# ------------------------------------------------------------------- rewire
+
+say "pointing .env at $NEW_DB"
+sed -i "s/^DB_NAME=.*/DB_NAME=$NEW_DB/" "$ENV_FILE"
+sed -i "s|^# Attendance System Configuration.*|# Attendance System Configuration (production, port 8001)|" "$ENV_FILE"
+grep '^DB_NAME=' "$ENV_FILE"
+
+say "installing $NEW_UNIT.service"
+sudo tee /etc/systemd/system/$NEW_UNIT.service >/dev/null <<UNIT
+[Unit]
+Description=Taamul People (production, port $PORT) Gunicorn Daemon
+After=network.target mysql.service
+
+[Service]
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=$APP_DIR
+Environment="DJANGO_SETTINGS_MODULE=attendance_project.settings.production"
+ExecStart=$APP_DIR/venv/bin/gunicorn --workers 3 --bind 0.0.0.0:$PORT attendance_project.wsgi:application
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+if [ -f /etc/systemd/system/$OLD_UNIT.service ]; then
+    sudo systemctl disable "$OLD_UNIT" 2>/dev/null || true
+    sudo mv /etc/systemd/system/$OLD_UNIT.service "$BACKUP_DIR/$OLD_UNIT.service.retired"
+    echo "  old unit removed (kept at $BACKUP_DIR/$OLD_UNIT.service.retired)"
+fi
+
+sudo systemctl daemon-reload
+sudo systemctl enable "$NEW_UNIT"
+sudo systemctl start "$NEW_UNIT"
+sleep 3
+
+# -------------------------------------------------------------------- verify
+
+say "verifying"
+sudo systemctl is-active "$NEW_UNIT" | grep -q '^active$' || fail "$NEW_UNIT is not active"
+code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/login/" || true)
+[ "$code" = "200" ] || fail "app returned HTTP $code on :$PORT"
+echo "  service active, HTTP 200 on :$PORT"
+
+cd "$APP_DIR"
+DJANGO_SETTINGS_MODULE=attendance_project.settings.production \
+    "$APP_DIR/venv/bin/python" -c "
+import django; django.setup()
+from django.db import connection
+from attendance.models import Employee, RemoteEmployee, AttendanceRecord, AuditLog
+from payroll.models import PaidSalaryRecord, DeductionEntry
+print('  connected to:', connection.settings_dict['NAME'])
+expected = {'employee': 46, 'remote_employee': 132, 'attendance_record': 5500,
+            'paid_salary_record': 249, 'deduction_entry': 253, 'audit_log': 633}
+actual = {'employee': Employee.objects.count(),
+          'remote_employee': RemoteEmployee.objects.count(),
+          'attendance_record': AttendanceRecord.objects.count(),
+          'paid_salary_record': PaidSalaryRecord.objects.count(),
+          'deduction_entry': DeductionEntry.objects.count(),
+          'audit_log': AuditLog.objects.count()}
+bad = []
+for k, want in expected.items():
+    got = actual[k]
+    flag = 'ok' if got == want else 'MISMATCH (expected %d)' % want
+    if got != want:
+        bad.append(k)
+    print(f'  {k:22} {got:>6}  {flag}')
+raise SystemExit(1 if bad else 0)
+" || fail "row counts do not match the pre-rename baseline -- investigate before letting anyone back in"
+
+say "done"
+echo "restart from now on with:  sudo systemctl restart $NEW_UNIT"

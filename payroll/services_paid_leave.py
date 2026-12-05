@@ -51,18 +51,22 @@ def default_period(year, month):
 def leave_spans(win_start, win_end):
     """Approved leave touching the window, keyed by (employee_type, id).
 
-    Both leave tables are read. `LeaveRequest` is in-house only - the model
-    has no remote FK - so a remote employee's leave can only ever arrive as
-    an `AnnualLeave` row. That asymmetry is the model's, not this report's,
-    and it is surfaced rather than hidden.
+    Both leave tables are read, for both employee kinds. `LeaveRequest` used
+    to be in-house only, so a remote employee's leave could arrive solely as
+    an `AnnualLeave` row; it now carries a `remote_employee` FK and portal
+    requests reach remote staff too.
     """
     out = {}
     for lr in LeaveRequest.objects.filter(
         status='approved', start_date__lte=win_end, end_date__gte=win_start,
-    ).select_related('employee'):
-        out.setdefault(('inhouse', lr.employee_id), []).append({
+    ).select_related('employee', 'remote_employee'):
+        key = (('remote', lr.remote_employee_id) if lr.remote_employee_id
+               else ('inhouse', lr.employee_id))
+        out.setdefault(key, []).append({
             'kind': 'request',
-            'label': lr.get_leave_type_display(),
+            'label': (f'{lr.get_leave_type_display()} (½ day, '
+                      f'{lr.get_half_day_session_display()})'
+                      if lr.is_half_day else lr.get_leave_type_display()),
             'start': lr.start_date, 'end': lr.end_date,
             'paid_pct': 100.0,
             'rejoining': None,
@@ -150,9 +154,7 @@ def month_view(year, month):
                 'net_effect': round(protected + comp - extra, 2),
                 'absent_days': float(row.get('absent_days') or 0.0),
                 'spans': my_spans,
-                'remote_note': ('LeaveRequest has no remote link — only Annual '
-                                'Leave can reach this employee'
-                                if emp_type == 'remote' else ''),
+                'remote_note': '',
             })
 
     rows.sort(key=lambda r: (-r['net_effect'], r['name'].lower()))

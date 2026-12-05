@@ -1,0 +1,43 @@
+/* Shared by the employee and administrator login pages.
+   Each page sets --login-accent / --login-accent-dark for its own identity. */
+
+/* Administrator login only: the way back to the employee portal. The portal
+   deliberately has no link in the other direction. */
+.portal-back-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    margin-bottom: 1rem;
+    padding: 0.75rem 1rem;
+    border: 1.5px solid #E2E8F0;
+    border-radius: 10px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: #64748B;
+    text-decoration: none;
+    background: white;
+    transition: all 0.15s ease;
+}
+
+/* Hover takes the colour of where the link goes: the blue employee portal. */
+.portal-back-link:hover { border-color: #1D4ED8; color: #1D4ED8; background: #DBEAFE; }
+
+.portal-back-link:focus-visible {
+    outline: 2px solid var(--login-accent);
+    outline-offset: 2px;
+}
+
+/* .theme-switch sets position: relative after .login-theme-toggle's fixed, which
+   pushed the toggle off the left edge; the doubled selector restores top right. */
+.theme-switch.login-theme-toggle { position: fixed; }
+
+[data-theme="dark"] .form-eyebrow { color: var(--login-accent-dark); }
+
+/* The brand panel is hidden on phones, so the page edge carries the identity. */
+@media (max-width: 860px) {
+    .form-panel { border-top: 6px solid var(--login-accent); }
+}
+
+[data-theme="dark"] .portal-back-link { background: #121A2E; border-color: #26324A; color: #93A0B8; }
+[data-theme="dark"] .portal-back-link:hover { background: rgba(29, 78, 216, 0.18); border-color: #2563EB; color: #93C5FD; }

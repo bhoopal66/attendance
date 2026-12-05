@@ -41,7 +41,12 @@ def _month_bounds(year, month):
 def compute(employee, year, month, holiday_dates=None):
     """Compute one employee's monthly attendance aggregates. Pure — writes nothing.
 
-    Returns {'working_days', 'leave_days', 'late_days', 'half_days'}.
+    Returns {'working_days', 'leave_days', 'late_days', 'half_days',
+    'manual_half_days'}. `manual_half_days` is the subset of `half_days` that
+    was marked by hand (AttendanceRecord.is_half_day or .is_training_day)
+    rather than inferred from an after-noon arrival — payroll needs the split because it discards
+    the inferred half days for fixed-salary employees but must honour the
+    marked ones.
 
     `holiday_dates` may be passed in (a set of dates covering at least this
     month) by callers looping over many employees, to avoid re-querying
@@ -50,7 +55,8 @@ def compute(employee, year, month, holiday_dates=None):
     from .models import AnnualLeave, AttendanceRecord, Holiday
     from .views.utils import (
         get_active_special_periods_for_month, get_approved_leave_days,
-        get_employee_shift_for_date, get_saturday_shift,
+        get_employee_shift_for_date, get_half_day_leave_dates,
+        get_saturday_shift,
     )
 
     month_start, month_end, days_in_month = _month_bounds(year, month)
@@ -74,10 +80,12 @@ def compute(employee, year, month, holiday_dates=None):
         employee=employee, date__year=year, date__month=month
     ).order_by('date'))
     approved_leave_days = get_approved_leave_days(employee, month_start, month_end)
+    half_leave_dates = get_half_day_leave_dates(employee, month_start, month_end)
 
     working_days = 0
     late_days = 0
     half_days = 0
+    manual_half_days = 0
     paid_leave_count = 0
     grace_uses = 0  # the 10-min grace is allowed at most 3 times per month
 
@@ -94,6 +102,28 @@ def compute(employee, year, month, holiday_dates=None):
             continue
 
         if is_sunday or is_holiday:
+            continue
+
+        # Approved half-day leave: the leave pays for half the day, so any
+        # attendance at all makes it a full day — not late, not an after-noon
+        # half day, not a hand-marked half day. No attendance is handled
+        # after this loop (half a day, not an absence).
+        if record.date in half_leave_dates:
+            if (record.first_in or record.is_work_from_home
+                    or record.is_manual_half_day or record.is_paid_leave):
+                working_days += 1
+            continue
+
+        # Marked by hand as a half day (or a training day, which scores
+        # identically). Checked before every other rule — WFH, the
+        # fixed-salary shortcut and the after-noon punch rule all decide the
+        # day from evidence, and this is someone overriding that evidence on
+        # purpose. Counted as worked (at half value by the half_days column)
+        # and never also as late.
+        if record.is_manual_half_day:
+            working_days += 1
+            half_days += 1
+            manual_half_days += 1
             continue
 
         # WFH: always a full working day, punch times irrelevant.
@@ -170,6 +200,23 @@ def compute(employee, year, month, holiday_dates=None):
                 and date not in record_dates):
             paid_leave_count += 1
 
+    # Approved half-day leave with no attendance: half a day worked by the
+    # leave, half missed. Counted as worked + half day so it costs 0.5, and
+    # into manual_half_days too, because payroll's fixed-salary exemption
+    # must not wipe it (it is not an inference from punch times).
+    worked_dates = {
+        r.date for r in records
+        if r.first_in or r.is_work_from_home or r.is_manual_half_day
+        or r.is_paid_leave
+    }
+    for date in half_leave_dates:
+        if (date.weekday() != 6 and date not in holiday_dates
+                and date.day not in approved_leave_days
+                and date not in worked_dates):
+            working_days += 1
+            half_days += 1
+            manual_half_days += 1
+
     leave_days = max(0, total_workdays - working_days - paid_leave_count)
 
     # Sundays and custom holidays inside an AnnualLeave span are folded in so
@@ -194,6 +241,7 @@ def compute(employee, year, month, holiday_dates=None):
         'leave_days': leave_days,
         'late_days': late_days,
         'half_days': half_days,
+        'manual_half_days': manual_half_days,
     }
 
 
@@ -202,8 +250,11 @@ def store(employee, year, month, holiday_dates=None):
     from .models import MonthlySummary
 
     values = compute(employee, year, month, holiday_dates=holiday_dates)
+    # manual_half_days is a breakdown of half_days for payroll's benefit, not
+    # a column on the cache — pass only the fields the model actually has.
+    stored = {k: v for k, v in values.items() if k != 'manual_half_days'}
     MonthlySummary.objects.update_or_create(
-        employee=employee, year=year, month=month, defaults=values,
+        employee=employee, year=year, month=month, defaults=stored,
     )
     return values
 

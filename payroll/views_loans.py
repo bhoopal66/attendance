@@ -157,7 +157,10 @@ def loans(request):
     return render(request, 'payroll/loans.html', {
         'loans': rows,
         'employees': _selectable_employees(),
-        'purpose_choices': Loan.PURPOSE_CHOICES,
+        # CREATABLE, not PURPOSE_CHOICES: 'Salary Advance' is no longer offered
+        # here - an advance is recorded as an 'advance' DeductionEntry, which
+        # is where it has its own column. Loans already carrying it keep it.
+        'purpose_choices': Loan.CREATABLE_PURPOSES,
         'stat_active': len(active),
         'stat_draft': sum(1 for r in rows if r['status'] == Loan.STATUS_DRAFT),
         'stat_settled': sum(1 for r in rows if r['status'] == Loan.STATUS_SETTLED),
@@ -249,7 +252,16 @@ def loan_save(request):
     except (InvalidOperation, TypeError, ValueError):
         return JsonResponse({'success': False, 'error': 'Amount, instalments and start month must be numbers.'}, status=400)
 
-    loan.purpose = data.get('purpose') or 'advance'
+    # A draft raised before a purpose was retired keeps it; only a purpose
+    # newly chosen has to be one still on offer.
+    _purpose = (data.get('purpose') or '').strip()
+    _allowed = {c[0] for c in Loan.CREATABLE_PURPOSES}
+    if loan.pk and loan.purpose:
+        _allowed.add(loan.purpose)
+    if _purpose not in _allowed:
+        return JsonResponse({'success': False,
+                             'error': 'Choose what this loan is for.'}, status=400)
+    loan.purpose = _purpose
     loan.description = (data.get('description') or '').strip()[:255]
     loan.note = (data.get('note') or '').strip()
     if not loan.description:

@@ -15,12 +15,14 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.decorators import login_required, user_passes_test
 
+from ..audit import log_audit
 from ..models import (
-    AttendanceRecord, EarlyLeaveRequest, Employee,
+    AnnualLeave, AttendanceRecord, AuditLog, EarlyLeaveRequest, Employee, Holiday,
     RemoteCallRecord, RemoteEmployee,
 )
 from .utils import (
-    superuser_required, has_section_access, section_required,
+    get_approved_leave_days, superuser_required, has_section_access,
+    section_required,
 )
 
 logger = logging.getLogger('attendance')
@@ -112,6 +114,8 @@ def update_attendance(request):
         last_out = data.get('last_out')
         is_work_from_home = bool(data.get('is_work_from_home', False))
         is_paid_leave = bool(data.get('is_paid_leave', False))
+        is_half_day = bool(data.get('is_half_day', False))
+        is_training_day = bool(data.get('is_training_day', False))
 
         if not employee_id or not date_str:
             return JsonResponse({'error': 'Missing required fields: employee_id, date'}, status=400)
@@ -141,6 +145,8 @@ def update_attendance(request):
                 'work_duration': work_duration,
                 'is_work_from_home': is_work_from_home,
                 'is_paid_leave': is_paid_leave,
+                'is_half_day': is_half_day,
+                'is_training_day': is_training_day,
             }
         )
 
@@ -162,6 +168,8 @@ def update_attendance(request):
                 'work_duration': str(work_duration) if work_duration else None,
                 'is_work_from_home': is_work_from_home,
                 'is_paid_leave': is_paid_leave,
+                'is_half_day': is_half_day,
+                'is_training_day': is_training_day,
             }
         })
 
@@ -404,9 +412,15 @@ def update_remote_attendance(request):
         date_str = data.get('date')
         talk_minutes = data.get('talk_minutes')
         answered_calls = data.get('answered_calls', 0)
+        # Absent key = leave the mark alone (e.g. a tab on an older report.js),
+        # never "remove it"; only an explicit null removes.
+        mark_sent = 'manual_status' in data
+        manual_status = data.get('manual_status') or None
 
         if not employee_id or not date_str:
             return JsonResponse({'error': 'Missing required fields: employee_id, date'}, status=400)
+        if manual_status not in (None, RemoteCallRecord.MANUAL_HALF_DAY, RemoteCallRecord.MANUAL_ABSENT):
+            return JsonResponse({'error': 'Invalid manual_status'}, status=400)
 
         record_date = datetime.datetime.strptime(date_str, '%Y-%m-%d').date()
 
@@ -414,6 +428,31 @@ def update_remote_attendance(request):
             employee = RemoteEmployee.objects.get(id=employee_id)
         except RemoteEmployee.DoesNotExist:
             return JsonResponse({'error': 'Employee not found'}, status=404)
+
+        # A day before joining is never read (RemoteCallRecordQuerySet
+        # .from_joining), so an edit here would vanish without a word.
+        if employee.predates_joining(record_date):
+            return JsonResponse(
+                {'error': f'{employee.name} joined on {employee.joining_date:%d %b %Y}. '
+                          'Days before that cannot be edited.'},
+                status=400,
+            )
+
+        # Refused on non-working days and on leave, which outranks attendance.
+        # AnnualLeave is checked separately: payroll pays those days whatever
+        # the attendance, so a half mark on one would pay the day and a half.
+        if manual_status and (
+            record_date.weekday() == 6
+            or Holiday.objects.filter(date=record_date).exists()
+            or get_approved_leave_days(employee, record_date, record_date)
+            or AnnualLeave.objects.filter(
+                remote_employee=employee, start_date__lte=record_date, end_date__gte=record_date,
+            ).exists()
+        ):
+            return JsonResponse(
+                {'error': 'This day is a Sunday, holiday or leave day, so it cannot be marked.'},
+                status=400,
+            )
 
         talk_minutes_int = int(talk_minutes) if talk_minutes is not None else 0
         talk_duration = datetime.timedelta(minutes=talk_minutes_int) if talk_minutes_int > 0 else None
@@ -424,16 +463,32 @@ def update_remote_attendance(request):
             defaults={
                 'total_talk_duration': talk_duration,
                 'answered_calls': int(answered_calls),
+                'manual_status': manual_status,
             }
         )
+        previous_mark = None if created else record.manual_status
         if not created:
-            record.total_talk_duration = talk_duration
+            # The form only carries whole minutes, so an unchanged figure must
+            # not be written back: 33m47s would become 33m00s, and sub-minute
+            # talk would vanish.
+            stored = record.total_talk_duration
+            if talk_minutes_int != (int(stored.total_seconds() / 60) if stored else 0):
+                record.total_talk_duration = talk_duration
             record.answered_calls = int(answered_calls)
+            if mark_sent:
+                record.manual_status = manual_status
             record.save()
 
+        if previous_mark != record.manual_status:
+            log_audit(
+                request.user.username, AuditLog.ACTION_UPDATE, record,
+                changes={'manual_status': [previous_mark, record.manual_status]},
+                note=f'Remote day marked by hand: {date_str}',
+            )
+
         logger.info(
-            "Remote attendance updated by %s: employee=%s date=%s talk_min=%s",
-            request.user.username, employee.name, date_str, talk_minutes_int
+            "Remote attendance updated by %s: employee=%s date=%s talk_min=%s mark=%s",
+            request.user.username, employee.name, date_str, talk_minutes_int, record.manual_status
         )
 
         return JsonResponse({
@@ -444,6 +499,7 @@ def update_remote_attendance(request):
                 'date': date_str,
                 'talk_minutes': talk_minutes_int,
                 'answered_calls': int(answered_calls),
+                'manual_status': record.manual_status,
                 'status': record.attendance_status,
             }
         })

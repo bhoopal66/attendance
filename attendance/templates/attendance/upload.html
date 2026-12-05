@@ -6,6 +6,11 @@
 {% block extra_css %}
 <style>
 .upload-page { width: 100%; padding: 0 0 2.5rem; }
+.upload-messages { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; }
+.upload-msg { padding: 0.7rem 1rem; border-radius: 8px; font-size: 0.85rem; border: 1px solid var(--border-color); background: var(--bg-secondary, #f8fafc); color: var(--text-primary); }
+.upload-msg-success { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+.upload-msg-error   { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+.upload-msg-warning { background: #fef3c7; color: #92400e; border-color: #fde68a; }
 
 /* ── Page Header ──────────────────────────────────────────────── */
 .page-header-left { display: flex; align-items: center; gap: 0.9rem; }
@@ -97,6 +102,7 @@
 .field-note { font-size: 0.74rem; color: var(--text-light); margin: 0.4rem 0 0; }
 
 .btn-submit { width: 100%; margin-top: 0.4rem; }
+.btn-submit:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* ── Footer note ──────────────────────────────────────────────── */
 .footer-note { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; color: var(--text-light); margin-top: 1rem; padding: 0 0.25rem; }
@@ -124,6 +130,13 @@
 
 {% block content %}
 <div class="upload-page">
+{% if messages %}
+<div class="upload-messages">
+    {% for message in messages %}
+    <div class="upload-msg upload-msg-{{ message.tags }}">{{ message }}</div>
+    {% endfor %}
+</div>
+{% endif %}
 
     <!-- Page Header -->
     <div class="page-header">
@@ -186,7 +199,16 @@
                     </span>
                     <span class="rail-text">
                         <div class="rail-item-title">Monthly</div>
-                        <div class="rail-item-sub">.csv full month</div>
+                        <div class="rail-item-sub">.csv inbound + outbound</div>
+                    </span>
+                </button>
+                <button type="button" class="rail-item" data-target="pane-remote-monthly-single" onclick="selectPane('pane-remote-monthly-single', this)">
+                    <span class="rail-icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+                    </span>
+                    <span class="rail-text">
+                        <div class="rail-item-title">Monthly — Single Report</div>
+                        <div class="rail-item-sub">.csv one file (All calls)</div>
                     </span>
                 </button>
             </div>
@@ -329,7 +351,7 @@
             <div class="pane-form" id="pane-remote-monthly">
                 <div class="pane-head">
                     <h2>Remote Call Statistics — Monthly</h2>
-                    <p>Import a full month's call stats in one file, with a per-day breakdown.</p>
+                    <p>Import a full month's call stats from two reports — Inbound and Outbound. Their talk times are added together.</p>
                 </div>
                 <form method="post" action="{% url 'upload_remote_monthly' %}" enctype="multipart/form-data" id="remote-monthly-form">
                     {% csrf_token %}
@@ -344,25 +366,91 @@
                     <div class="field">
                         <label>
                             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
-                            Select File
+                            Inbound Calls File
                         </label>
-                        <div class="dropzone" id="remote-monthly-drop">
-                            <input type="file" name="remote_monthly_file" id="remote_monthly_file" accept=".csv" required>
-                            <div class="dropzone-idle" id="remote-monthly-content">
+                        <div class="dropzone" id="remote-monthly-inbound-drop">
+                            <input type="file" name="remote_monthly_inbound_file" id="remote_monthly_inbound_file" accept=".csv" required>
+                            <div class="dropzone-idle" id="remote-monthly-inbound-content">
+                                <div class="dropzone-icon">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                </div>
+                                <p class="dropzone-text">Drop inbound file here or <b>browse</b></p>
+                                <p class="dropzone-hint">.csv — Communication Type: Inbound</p>
+                            </div>
+                            <div class="file-picked" id="remote-monthly-inbound-selected" style="display:none">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+                                <span class="file-picked-name" id="remote-monthly-inbound-fname"></span>
+                                <button type="button" class="file-remove" id="remote-monthly-inbound-remove">&times;</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+                            Outbound Calls File
+                        </label>
+                        <div class="dropzone" id="remote-monthly-outbound-drop">
+                            <input type="file" name="remote_monthly_outbound_file" id="remote_monthly_outbound_file" accept=".csv" required>
+                            <div class="dropzone-idle" id="remote-monthly-outbound-content">
+                                <div class="dropzone-icon">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                </div>
+                                <p class="dropzone-text">Drop outbound file here or <b>browse</b></p>
+                                <p class="dropzone-hint">.csv — Communication Type: Outbound</p>
+                            </div>
+                            <div class="file-picked" id="remote-monthly-outbound-selected" style="display:none">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+                                <span class="file-picked-name" id="remote-monthly-outbound-fname"></span>
+                                <button type="button" class="file-remove" id="remote-monthly-outbound-remove">&times;</button>
+                            </div>
+                        </div>
+                    </div>
+                    <p class="field-note">Both reports are required. Each must include a per-row Date column for the month; their call counts and talk/ring times are added together per employee per day.</p>
+                    <button type="submit" class="btn btn-primary btn-submit" id="remote-monthly-submit" disabled>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        Upload Monthly Statistics
+                    </button>
+                </form>
+            </div>
+
+            <!-- Remote Monthly — single combined report -->
+            <div class="pane-form" id="pane-remote-monthly-single">
+                <div class="pane-head">
+                    <h2>Remote Call Statistics — Monthly (Single Report)</h2>
+                    <p>For employees who have no separate Inbound / Outbound reports. Upload one Extension Call Activity report that covers all calls (Communication Type: All).</p>
+                </div>
+                <form method="post" action="{% url 'upload_remote_monthly_single' %}" enctype="multipart/form-data" id="remote-monthly-single-form">
+                    {% csrf_token %}
+                    <div class="field">
+                        <label>Month</label>
+                        <div class="month-select-row">
+                            <select id="remote_single_month_month" class="month-select"></select>
+                            <select id="remote_single_month_year" class="month-select"></select>
+                        </div>
+                        <input type="hidden" name="remote_single_month" id="remote_single_month">
+                    </div>
+                    <div class="field">
+                        <label>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+                            Call Activity File
+                        </label>
+                        <div class="dropzone" id="remote-monthly-single-drop">
+                            <input type="file" name="remote_monthly_single_file" id="remote_monthly_single_file" accept=".csv" required>
+                            <div class="dropzone-idle" id="remote-monthly-single-content">
                                 <div class="dropzone-icon">
                                     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                                 </div>
                                 <p class="dropzone-text">Drop file here or <b>browse</b></p>
-                                <p class="dropzone-hint">.csv with Date column</p>
+                                <p class="dropzone-hint">.csv — Communication Type: All</p>
                             </div>
-                            <div class="file-picked" id="remote-monthly-selected" style="display:none">
+                            <div class="file-picked" id="remote-monthly-single-selected" style="display:none">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
-                                <span class="file-picked-name" id="remote-monthly-fname"></span>
-                                <button type="button" class="file-remove" id="remote-monthly-remove">&times;</button>
+                                <span class="file-picked-name" id="remote-monthly-single-fname"></span>
+                                <button type="button" class="file-remove" id="remote-monthly-single-remove">&times;</button>
                             </div>
                         </div>
-                        <p class="field-note">The CSV must include a per-row Date column covering the whole month.</p>
                     </div>
+                    <p class="field-note">The report must include a per-row Date column. Its figures are stored as-is for each employee in the file. Inbound-only or Outbound-only reports are refused here — use the Monthly (Inbound + Outbound) upload for those.</p>
                     <button type="submit" class="btn btn-primary btn-submit">
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                         Upload Monthly Statistics
@@ -418,12 +506,32 @@ document.addEventListener('DOMContentLoaded', function () {
     initDropZone('checkin-drop',  'file',             'checkin-content',  'checkin-selected',  'checkin-fname',  'checkin-remove');
     initDropZone('multiday-drop', 'multiday_file',    'multiday-content', 'multiday-selected', 'multiday-fname', 'multiday-remove');
     initDropZone('remote-drop',   'remote_file',      'remote-content',   'remote-selected',   'remote-fname',   'remote-remove');
-    initDropZone('remote-monthly-drop', 'remote_monthly_file', 'remote-monthly-content', 'remote-monthly-selected', 'remote-monthly-fname', 'remote-monthly-remove');
+    initDropZone('remote-monthly-inbound-drop',  'remote_monthly_inbound_file',  'remote-monthly-inbound-content',  'remote-monthly-inbound-selected',  'remote-monthly-inbound-fname',  'remote-monthly-inbound-remove');
+    initDropZone('remote-monthly-outbound-drop', 'remote_monthly_outbound_file', 'remote-monthly-outbound-content', 'remote-monthly-outbound-selected', 'remote-monthly-outbound-fname', 'remote-monthly-outbound-remove');
+    initDropZone('remote-monthly-single-drop',   'remote_monthly_single_file',   'remote-monthly-single-content',   'remote-monthly-single-selected',   'remote-monthly-single-fname',   'remote-monthly-single-remove');
 
-    (function initMonthPicker() {
-        var monthSel = document.getElementById('remote_month_month');
-        var yearSel  = document.getElementById('remote_month_year');
-        var hidden   = document.getElementById('remote_month');
+    // Monthly upload needs BOTH the inbound and outbound report; keep the button
+    // disabled until each field has a file.
+    (function gateMonthlySubmit() {
+        var inb = document.getElementById('remote_monthly_inbound_file');
+        var outb = document.getElementById('remote_monthly_outbound_file');
+        var btn = document.getElementById('remote-monthly-submit');
+        if (!inb || !outb || !btn) return;
+        function refresh() { btn.disabled = !(inb.files.length && outb.files.length); }
+        [inb, outb].forEach(function (el) { el.addEventListener('change', refresh); });
+        ['remote-monthly-inbound-drop', 'remote-monthly-outbound-drop'].forEach(function (id) {
+            document.getElementById(id).addEventListener('drop', function () { setTimeout(refresh, 0); });
+        });
+        ['remote-monthly-inbound-remove', 'remote-monthly-outbound-remove'].forEach(function (id) {
+            document.getElementById(id).addEventListener('click', function () { setTimeout(refresh, 0); });
+        });
+        refresh();
+    })();
+
+    function initMonthPicker(monthId, yearId, hiddenId) {
+        var monthSel = document.getElementById(monthId);
+        var yearSel  = document.getElementById(yearId);
+        var hidden   = document.getElementById(hiddenId);
         if (!monthSel || !yearSel || !hidden) return;
 
         var monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -450,7 +558,9 @@ document.addEventListener('DOMContentLoaded', function () {
         monthSel.addEventListener('change', updateHidden);
         yearSel.addEventListener('change', updateHidden);
         updateHidden();
-    })();
+    }
+    initMonthPicker('remote_month_month', 'remote_month_year', 'remote_month');
+    initMonthPicker('remote_single_month_month', 'remote_single_month_year', 'remote_single_month');
 });
 
 function selectPane(paneId, railBtn) {

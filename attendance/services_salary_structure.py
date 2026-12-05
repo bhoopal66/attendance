@@ -63,6 +63,12 @@ def sync_salary_from_field_edit(emp, actor, reason='Updated via Employee Managem
         employee=emp,
         effective_from=effective_from or date.today(),
         basic=new_gross, housing=0, transport=0, phone=0, other_allowance=0,
+        # The whole point of this flag: say in a field, not just in prose,
+        # that `basic` here is the gross with nowhere else to go. Without it
+        # Art. 29 leave encashment and every percentage-of-basic ceiling read
+        # this row as a stated basic wage and compute on the full gross. See
+        # SalaryStructure.components_estimated.
+        components_estimated=True,
         currency=new_currency,
         revision_reason=(f'{reason} — booked entirely as basic; component '
                           f'breakdown is not captured by this screen.'),

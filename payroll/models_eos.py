@@ -1,5 +1,5 @@
 """
-End-of-service / final settlement — Taamul HRMS Compass (D13–D20, 27 Aug 2026).
+End-of-service / final settlement — Taamul People Compass (D13–D20, 27 Aug 2026).
 
 Imported into payroll/models.py with one line:
     from .models_eos import *  # noqa

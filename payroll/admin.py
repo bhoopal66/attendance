@@ -20,10 +20,28 @@ from .models import (
 
 @admin.register(PayrollAdjustment)
 class PayrollAdjustmentAdmin(admin.ModelAdmin):
+    """Read-only: adjustments are closed to new entries (bhoopal, 2 Sep 2026).
+
+    The payroll page stopped writing these, and this admin is the same table by
+    another door — left editable it would have reopened exactly what the
+    payroll page closed, on the surface with the fewest eyes on it. The history
+    stays fully browsable and searchable; new money goes through Deductions &
+    Additions as an 'Other Addition'.
+    """
+
     list_display = ('get_employee_name', 'get_employee_type', 'year', 'month', 'adjustment_type', 'amount', 'reason', 'created_at')
     list_filter = ('adjustment_type', 'year', 'month')
     search_fields = ('employee__name', 'remote_employee__name', 'reason')
     ordering = ('-year', '-month', '-created_at')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
     def get_employee_name(self, obj):
         return obj.employee.name if obj.employee else obj.remote_employee.name

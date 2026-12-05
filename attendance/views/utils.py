@@ -185,6 +185,36 @@ def remote_employee_uses_performance_v2(employee, year, month):
     )
 
 
+# Method 2 talk-minute thresholds. Module level rather than local to
+# compute_sales_performance_v2_days below because the remote calendar's day
+# editor quotes the same numbers back to the user (see
+# sales_performance_v2_targets) — a second copy would drift the first time one
+# of them moved.
+NEW_JOINER_FULL_DAY_THRESHOLD = 60
+STANDARD_FULL_DAY_THRESHOLD = 90
+GRACE_BAND_MIN = 55
+HALF_DAY_THRESHOLD = 45
+FRI_SAT_THRESHOLD = 30
+MONTHLY_GRACE_CAP = 7
+WEEKLY_GRACE_CAP = 2
+CONSECUTIVE_GRACE_CAP = 2
+
+
+def sales_performance_v2_targets(regime):
+    """Talk minutes that land a Method 2 day on 'full' / 'half'.
+
+    Returns (full_minutes, half_minutes); half_minutes is None for the
+    Friday/Saturday regime, which is all-or-nothing at 30 minutes and has no
+    half-day state at all. Used by the remote day editor's quick-mark buttons
+    so the minutes it fills in produce the status it names.
+    """
+    if regime == 'friday_saturday':
+        return FRI_SAT_THRESHOLD, None
+    if regime == 'new_joiner':
+        return NEW_JOINER_FULL_DAY_THRESHOLD, HALF_DAY_THRESHOLD
+    return STANDARD_FULL_DAY_THRESHOLD, HALF_DAY_THRESHOLD
+
+
 def compute_sales_performance_v2_days(employee, period_start, period_end, holiday_dates):
     """Day-by-day Method 2 classification for a remote Sales:Performance
     employee across [period_start, period_end].
@@ -196,28 +226,27 @@ def compute_sales_performance_v2_days(employee, period_start, period_end, holida
     (regime routing, grace-band gates, new-joiner-month handling).
 
     Returns a dict with:
-      'days': {date: {'regime': 'non_working'|'friday_saturday'|'new_joiner'|'standard',
-                       'classification': 'non_working'|'full'|'half'|'proportional'|'leave',
+      'days': {date: {'regime': 'non_working'|'paid_leave'|'half_leave'
+                                |'friday_saturday'|'new_joiner'|'standard',
+                       'classification': 'non_working'|'paid_leave'|'full'|'half'
+                                         |'proportional'|'leave',
                        'tvm': int (talk minutes),
                        'grace_denial_reason': None or one of the three cap-exhaustion reasons}}
       plus aggregate counts: 'leave_days', 'half_days', 'proportional_days',
-      'full_days', 'non_working_days', 'new_joiner_days', 'grace_denials'.
-    """
-    from attendance.models import RemoteCallRecord, AnnualLeave
+      'full_days', 'paid_leave_days', 'non_working_days', 'new_joiner_days',
+      'grace_denials'.
 
-    NEW_JOINER_FULL_DAY_THRESHOLD = 60
-    STANDARD_FULL_DAY_THRESHOLD = 90
-    GRACE_BAND_MIN = 55
-    HALF_DAY_THRESHOLD = 45
-    FRI_SAT_THRESHOLD = 30
-    MONTHLY_GRACE_CAP = 7
-    WEEKLY_GRACE_CAP = 2
-    CONSECUTIVE_GRACE_CAP = 2
+    An approved `LeaveRequest` day is classified 'paid_leave' and paid in full,
+    ahead of every regime including Friday/Saturday. Without it a granted leave
+    scored as absent here while the same approval was paid in full on the
+    in-house and fixed-salary paths — the same approval, three answers.
+    """
+    from attendance.models import RemoteCallRecord, AnnualLeave, LeaveRequest
 
     call_records = {
-        r.date: r for r in RemoteCallRecord.objects.filter(
+        r.date: r for r in RemoteCallRecord.objects.from_joining().filter(
             employee=employee, date__gte=period_start, date__lte=period_end,
-        ).only('date', 'total_talk_duration')
+        ).only('date', 'total_talk_duration', 'manual_status')
     }
 
     # Sundays/holidays that fall inside an AnnualLeave span are normally paid
@@ -237,8 +266,21 @@ def compute_sales_performance_v2_days(employee, period_start, period_end, holida
             annual_leave_pct_by_date[curr] = salary_pct
             curr += datetime.timedelta(days=1)
 
+    half_leave_dates = get_half_day_leave_dates(employee, period_start, period_end)
+    approved_leave_dates = set()
+    for lr in LeaveRequest.objects.filter(
+        remote_employee=employee, status='approved', is_half_day=False,
+        start_date__lte=period_end, end_date__gte=period_start,
+    ):
+        curr = max(lr.start_date, period_start)
+        end = min(lr.end_date, period_end)
+        while curr <= end:
+            approved_leave_dates.add(curr)
+            curr += datetime.timedelta(days=1)
+
     days = {}
     leave_days = half_days = proportional_days = full_days = 0
+    paid_leave_days = half_leave_days = 0
     non_working_days = new_joiner_days = 0
     grace_denials = defaultdict(int)
     monthly_used = defaultdict(int)
@@ -249,6 +291,47 @@ def compute_sales_performance_v2_days(employee, period_start, period_end, holida
     while d <= period_end:
         rec = call_records.get(d)
         tvm = int(rec.total_talk_duration.total_seconds() // 60) if (rec and rec.total_talk_duration) else 0
+        manual = rec.manual_status if rec else None
+
+        if d in approved_leave_dates and not (d.weekday() == 6 or d in holiday_dates):
+            # Granted leave outranks every regime. Sundays and holidays are
+            # left on the non-working path below — they are already paid, and
+            # re-labelling them would double-count the day.
+            paid_leave_days += 1
+            days[d] = {
+                'regime': 'paid_leave', 'classification': 'paid_leave', 'tvm': tvm,
+                'grace_denial_reason': None,
+            }
+            d += datetime.timedelta(days=1)
+            continue
+
+        if d in half_leave_dates and not (d.weekday() == 6 or d in holiday_dates):
+            # Half-day leave covers half the day; the other half must still be
+            # worked. Reaching the half-day target (half the 30-minute bar on
+            # Friday/Saturday, which has no half state of its own) makes it a
+            # full day; anything less is the half the leave paid for. Grace
+            # caps are neither consulted nor consumed.
+            if d.weekday() in (4, 5):
+                needed = FRI_SAT_THRESHOLD / 2
+            else:
+                needed = HALF_DAY_THRESHOLD
+            # A day HR marked replaces the talk-time test: a marked half day
+            # is the worked half, a marked absence is not.
+            worked = (manual == RemoteCallRecord.MANUAL_HALF_DAY) if manual else tvm >= needed
+            if worked:
+                full_days += 1
+                classification = 'full'
+            else:
+                half_days += 1
+                classification = 'half'
+            half_leave_days += 1
+            days[d] = {
+                'regime': 'half_leave', 'classification': classification, 'tvm': tvm,
+                'grace_denial_reason': None,
+            }
+            consecutive = 0
+            d += datetime.timedelta(days=1)
+            continue
 
         if d.weekday() == 6 or d in holiday_dates:
             non_working_days += 1
@@ -257,6 +340,34 @@ def compute_sales_performance_v2_days(employee, period_start, period_end, holida
                 'grace_denial_reason': None,
                 'annual_leave_salary_pct': annual_leave_pct_by_date.get(d),
             }
+            d += datetime.timedelta(days=1)
+            continue
+
+        # New-joiner window is a rolling 30 days from joining_date (day 0
+        # through day 29 inclusive), not the calendar month of joining_date —
+        # otherwise someone who joins near month-end (e.g. the 29th) would get
+        # only a couple of lenient days before standard thresholds kick in.
+        is_new_joiner_month = bool(employee.joining_date) and 0 <= (d - employee.joining_date).days < 30
+
+        if manual:
+            # HR marked this day by hand, which outranks every threshold below
+            # — including the Friday/Saturday all-or-nothing rule. Grace caps
+            # are neither consulted nor consumed. `regime` stays the day's real
+            # one, because the day editor reads it for the Present target.
+            if d.weekday() in (4, 5):
+                regime = 'friday_saturday'
+            else:
+                regime = 'new_joiner' if is_new_joiner_month else 'standard'
+                consecutive = 0
+                if is_new_joiner_month:
+                    new_joiner_days += 1
+            if manual == RemoteCallRecord.MANUAL_HALF_DAY:
+                half_days += 1
+                classification = 'half'
+            else:
+                leave_days += 1
+                classification = 'leave'
+            days[d] = {'regime': regime, 'classification': classification, 'tvm': tvm, 'grace_denial_reason': None}
             d += datetime.timedelta(days=1)
             continue
 
@@ -271,12 +382,6 @@ def compute_sales_performance_v2_days(employee, period_start, period_end, holida
             continue
 
         # Monday-Thursday
-        # New-joiner window is a rolling 30 days from joining_date (day 0
-        # through day 29 inclusive), not the calendar month of joining_date —
-        # otherwise someone who joins near month-end (e.g. the 29th) would get
-        # only a couple of lenient days before standard thresholds kick in.
-        is_new_joiner_month = bool(employee.joining_date) and 0 <= (d - employee.joining_date).days < 30
-
         if is_new_joiner_month:
             new_joiner_days += 1
             if tvm >= NEW_JOINER_FULL_DAY_THRESHOLD:
@@ -334,6 +439,7 @@ def compute_sales_performance_v2_days(employee, period_start, period_end, holida
         'days': days,
         'leave_days': leave_days, 'half_days': half_days,
         'proportional_days': proportional_days, 'full_days': full_days,
+        'paid_leave_days': paid_leave_days, 'half_leave_days': half_leave_days,
         'non_working_days': non_working_days, 'new_joiner_days': new_joiner_days,
         'grace_denials': dict(grace_denials),
     }
@@ -470,15 +576,19 @@ def get_approved_leave_days(employee, month_start, month_end):
     Sunday in between is auto-added as leave too. The 2-day buffer on the
     query lets this bridge work across month boundaries.
     """
-    from attendance.models import LeaveRequest
+    from attendance.models import LeaveRequest, RemoteEmployee
 
     query_start = month_start - datetime.timedelta(days=2)
     query_end = month_end + datetime.timedelta(days=2)
+    person_filter = (
+        {'remote_employee': employee} if isinstance(employee, RemoteEmployee)
+        else {'employee': employee}
+    )
     approved_leaves = LeaveRequest.objects.filter(
-        employee=employee,
-        status='approved',
+        status='approved', is_half_day=False,
         start_date__lte=query_end,
         end_date__gte=query_start,
+        **person_filter,
     )
 
     leave_dates = set()
@@ -502,6 +612,57 @@ def get_approved_leave_days(employee, month_start, month_end):
     return {d.day for d in leave_dates if month_start <= d <= month_end}
 
 
+def get_half_day_leave_dates(employee, start, end):
+    """Dates in [start, end] covered by an APPROVED half-day leave request.
+
+    Either employee kind. Sundays and holidays are NOT filtered out here — the
+    scoring sites already skip them before consulting this, exactly as they
+    do for full-day leave.
+
+    The one rule every scoring site applies to these dates: the leave covers
+    half the day, so any attendance on it makes it a full day (no late,
+    after-noon or half-day penalty), and no attendance makes it a half day —
+    half a day deducted rather than a whole one. Never a full paid-leave day.
+    """
+    from attendance.models import LeaveRequest, RemoteEmployee
+
+    person_filter = (
+        {'remote_employee': employee} if isinstance(employee, RemoteEmployee)
+        else {'employee': employee}
+    )
+    return set(LeaveRequest.objects.filter(
+        status='approved', is_half_day=True,
+        start_date__gte=start, start_date__lte=end,
+        **person_filter,
+    ).values_list('start_date', flat=True))
+
+
+def remote_half_leave_worked(employee, record, date_obj, special_periods):
+    """Did a remote employee work the other half of a half-day leave day?
+
+    Outside Method 2: fixed-salary staff need a connected call (their full-day
+    rule, RemoteCallRecord.has_connected_call); everyone else needs the day's half-day talk threshold.
+    """
+    from attendance.models import RemoteCallRecord
+
+    if not record:
+        return False
+    if employee.is_fixed_salary or record.manual_status:
+        return record.counts_as_worked
+    active_period = next(
+        (p for p in (special_periods or []) if p.start_date <= date_obj <= p.end_date),
+        None
+    )
+    thresholds = get_remote_thresholds_from_period(active_period) if active_period else None
+    weekday = date_obj.weekday()
+    key = 'saturday' if weekday == 5 else ('friday' if weekday == 4 else 'weekday')
+    half_min, _present_min = (thresholds or {}).get(
+        key, RemoteCallRecord.DEFAULT_THRESHOLDS[key]
+    )
+    minutes = record.total_talk_duration.total_seconds() / 60 if record.total_talk_duration else 0
+    return minutes >= half_min
+
+
 def get_bridge_sunday_days(employee, month_start, month_end):
     """
     Return day numbers of Sundays in [month_start, month_end] that are
@@ -510,8 +671,8 @@ def get_bridge_sunday_days(employee, month_start, month_end):
     in payroll (one daily_rate deducted per day) regardless of whether the
     surrounding leaves are themselves paid or unpaid.
 
-    Bridges any combination of approved LeaveRequest (in-house only) and
-    AnnualLeave (in-house or remote). Sundays that fall inside one
+    Bridges any combination of approved LeaveRequest and AnnualLeave
+    (both in-house or remote). Sundays that fall inside one
     continuous Sat-Sun-Mon leave span are excluded — those are already
     handled by their own leave record.
 
@@ -528,14 +689,18 @@ def get_bridge_sunday_days(employee, month_start, month_end):
     lr_spans = []   # from LeaveRequest (Sundays NOT added to leave_days)
     al_spans = []   # from AnnualLeave  (Sundays ARE added to leave_days by recalculate_summaries)
 
-    if not is_remote:
-        for lr in LeaveRequest.objects.filter(
-            employee=employee,
-            status='approved',
-            start_date__lte=query_end,
-            end_date__gte=query_start,
-        ):
-            lr_spans.append((lr.start_date, lr.end_date))
+    lr_person_filter = (
+        {'remote_employee': employee} if is_remote else {'employee': employee}
+    )
+    # Half-day leaves never bridge a Sunday: the Saturday or Monday was
+    # half worked.
+    for lr in LeaveRequest.objects.filter(
+        status='approved', is_half_day=False,
+        start_date__lte=query_end,
+        end_date__gte=query_start,
+        **lr_person_filter,
+    ):
+        lr_spans.append((lr.start_date, lr.end_date))
 
     al_qs = AnnualLeave.objects.filter(
         start_date__lte=query_end,
@@ -654,30 +819,42 @@ def get_bulk_employee_shifts(employees, target_date):
     return result
 
 
-def get_bulk_approved_leave_days(employees, month_start, month_end):
+def get_bulk_approved_leave_days(employees, month_start, month_end, half_day=False):
     """
-    Fetch approved leave day-sets for a list of in-house employees in a single DB query.
+    Fetch approved leave day-sets for a list of employees in a single DB query.
+
+    Full-day leaves only by default; `half_day=True` returns the days covered
+    by an approved half-day leave instead (see `get_half_day_leave_dates`).
+
+    The list must be all in-house or all remote (the report views that call
+    this iterate one kind at a time); the FK column is chosen from the first
+    entry.
 
     Returns {employee_id: set_of_day_ints (1–31)}.
     """
-    from attendance.models import LeaveRequest
+    from attendance.models import LeaveRequest, RemoteEmployee
 
     employee_ids = [e.id for e in employees]
     result = {e.id: set() for e in employees}
+    if not employee_ids:
+        return result
+
+    is_remote = isinstance(employees[0], RemoteEmployee)
+    fk = 'remote_employee_id' if is_remote else 'employee_id'
 
     leaves = LeaveRequest.objects.filter(
-        employee_id__in=employee_ids,
-        status='approved',
+        status='approved', is_half_day=half_day,
         start_date__lte=month_end,
         end_date__gte=month_start,
-    ).values('employee_id', 'start_date', 'end_date')
+        **{f'{fk}__in': employee_ids},
+    ).values(fk, 'start_date', 'end_date')
 
     for leave in leaves:
         start = max(leave['start_date'], month_start)
         end = min(leave['end_date'], month_end)
         curr = start
         while curr <= end:
-            result[leave['employee_id']].add(curr.day)
+            result[leave[fk]].add(curr.day)
             curr += datetime.timedelta(days=1)
 
     return result

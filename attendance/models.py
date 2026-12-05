@@ -354,6 +354,16 @@ class BaseEmployee(models.Model):
     ]
     blood_group = models.CharField(max_length=4, choices=BLOOD_GROUP_CHOICES, null=True, blank=True)
 
+    # Addresses
+    uae_address = models.TextField(
+        null=True, blank=True,
+        help_text="Current residential address in the UAE",
+    )
+    home_country_address = models.TextField(
+        null=True, blank=True,
+        help_text="Permanent address in the employee's home country",
+    )
+
     # Emergency Contact
     emergency_contact_name = models.CharField(max_length=100, null=True, blank=True)
     emergency_contact_phone = models.CharField(max_length=20, null=True, blank=True)
@@ -708,6 +718,24 @@ class AttendanceRecord(models.Model):
         default=False,
         help_text="Mark this day as Paid Leave (shows as blue, not deducted from salary)"
     )
+    is_half_day = models.BooleanField(
+        default=False,
+        help_text=(
+            "Marked by hand as a half day. Authoritative: it overrides the "
+            "punch-time rule (arrival after 12:00) and the fixed-salary "
+            "shortcut, and the day is never also counted as late."
+        )
+    )
+    is_training_day = models.BooleanField(
+        default=False,
+        help_text=(
+            "Marked by hand as a training day. Scores exactly like a manual "
+            "half day (half a day worked, never also counted late) and is "
+            "shown in its own colour on the calendar, so training can be told "
+            "apart from an ordinary half day without being a separate "
+            "quantity in any summary or payroll figure."
+        )
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -718,8 +746,23 @@ class AttendanceRecord(models.Model):
             models.Index(fields=['employee', 'date']),
         ]
 
-    def __str__(self):
-        return f"{self.employee.name} - {self.date}"
+    @property
+    def is_manual_half_day(self):
+        """True when a human marked this day as half a day worked.
+
+        Half Day and Training Day are two labels for one scoring outcome, and
+        every site that scores a day (services_summary.compute, the admin and
+        portal calendars, the Excel export, and both payroll row builders)
+        asks this rather than testing the flags itself — a site that tested
+        only `is_half_day` would silently pay a training day in full.
+        `MANUAL_HALF_DAY_Q` is the same question asked in SQL.
+        """
+        return self.is_half_day or self.is_training_day
+
+
+# The queryset form of AttendanceRecord.is_manual_half_day, for the call sites
+# that count marked days in the database rather than in a Python loop.
+MANUAL_HALF_DAY_Q = models.Q(is_half_day=True) | models.Q(is_training_day=True)
 
 
 class MonthlySummary(models.Model):
@@ -959,7 +1002,40 @@ class SalaryStructure(models.Model):
         help_text="Any other allowance not covered above",
     )
 
-    # ── Reference figures — recorded, never calculated with ─────────────────
+    # Is the split above a real breakdown, or a gross with nowhere else to put it?
+    #
+    # `services_salary_structure.sync_salary_from_field_edit` — Employee
+    # Management grid edits and the one-time backfill — only ever knows one
+    # number, the gross, so it books the whole of it as `basic` and zeroes the
+    # rest. That is a fair record of what someone is paid and a *false
+    # statement about their basic wage*, which is the figure Art. 29 leave
+    # encashment and every percentage-of-basic rule are owed on.
+    #
+    # Until 30 Sep 2026 the difference was recorded only in English, inside
+    # `revision_reason`. Nothing could read it, so every consumer took `basic`
+    # at face value and could not tell a stated basic of 3,000 from a gross of
+    # 3,000 with no breakdown on file — which for an all-in-basic row inflates
+    # the statutory encashment floor to the full gross.
+    #
+    # True means: these components are an artefact of how the row was written,
+    # not a statement about this employee's pay. Read `known_basic` instead of
+    # `basic` wherever the answer has to be true; it returns None here, which
+    # the statutory consumers already handle as *unevaluated*.
+    #
+    # Deliberately a stored flag rather than a heuristic: "housing and
+    # transport are zero" is also exactly what a genuine all-basic package
+    # looks like, so inferring doubt from the shape of a row would overwrite a
+    # human's real answer with a guess.
+    components_estimated = models.BooleanField(
+        default=False,
+        help_text="True when the whole gross was booked as basic because no "
+                  "component breakdown was available (e.g. a salary edited "
+                  "from the Employee Management grid). The basic figure on "
+                  "such a row is not a statement about the employee's basic "
+                  "wage — see known_basic.",
+    )
+
+    # ── Contract figures — from the paperwork, not components of pay ────────
     # The offer letter and the signed contract are the documents HR is asked
     # about when a figure is disputed, and the two do not always agree with
     # each other or with the components above. They are kept here so the
@@ -967,8 +1043,16 @@ class SalaryStructure(models.Model):
     #
     # NULL, not 0: "no figure recorded" and "a figure of zero" are different
     # answers to that question, and a default of 0 would make every existing
-    # revision claim a zero-dirham offer letter. Nothing reads these — not
-    # gross, not payroll, not gratuity — by design.
+    # revision claim a zero-dirham offer letter.
+    #
+    # `offer_letter_salary` is still read by nothing. `contract_salary` is NOT
+    # reference-only any more: it is the basic wage end-of-service is computed
+    # on (payroll.services_eos_adapters.basic_wage). Gratuity and leave
+    # encashment are owed on the contract basic, and `basic` below is the
+    # payroll component — usually a 40% split of gross applied for want of a
+    # real breakdown, fine for a monthly deduction and wrong for a terminal
+    # payment. Neither field is part of `gross`, and payroll still reads
+    # neither.
     offer_letter_salary = models.DecimalField(
         max_digits=12, decimal_places=2, null=True, blank=True,
         help_text="Monthly salary as stated in the offer letter. Reference "
@@ -976,9 +1060,10 @@ class SalaryStructure(models.Model):
     )
     contract_salary = models.DecimalField(
         max_digits=12, decimal_places=2, null=True, blank=True,
-        help_text="Monthly salary as stated in the employment contract. "
-                  "Reference only — excluded from gross and from every "
-                  "calculation.",
+        help_text="Basic salary as stated in the employment contract. Used as "
+                  "the basic wage for end-of-service gratuity and leave "
+                  "encashment, and required before a final settlement can be "
+                  "approved. Excluded from gross and from monthly payroll.",
     )
 
     currency = models.CharField(
@@ -1052,6 +1137,27 @@ class SalaryStructure(models.Model):
             + (self.phone or 0)
             + (self.other_allowance or 0)
         )
+
+    @property
+    def known_basic(self):
+        """`basic` when it is a real figure; None when it is an artefact.
+
+        The access path for anything that has to be TRUE about basic pay —
+        Art. 29 leave encashment, a percentage-of-basic deduction ceiling, any
+        future terminal payment. None keeps those *unevaluated*, the
+        convention this codebase already uses for "we do not know", rather
+        than letting them settle on a gross masquerading as a basic.
+
+        Display surfaces (payslip, dashboard breakdown) go on reading `basic`
+        directly and should: those figures still sum to the gross actually
+        paid, so the payslip stays arithmetically honest. What they must not
+        do is present the split as fact — they carry `components_estimated`
+        through to the template so the screen can say the breakdown is not on
+        file. See `SalaryStructure.components_estimated`.
+        """
+        if self.components_estimated:
+            return None
+        return self.basic
 
 
 # ============================================
@@ -1617,9 +1723,36 @@ class RemoteEmployee(BaseEmployee):
     def __str__(self):
         return f"{self.name} ({self.extension_id})"
 
+    def predates_joining(self, date):
+        """Is `date` before this person's first day? Such a day is neither
+        present nor absent. See RemoteCallRecordQuerySet.from_joining."""
+        return bool(self.joining_date) and date < self.joining_date
+
+
+class RemoteCallRecordQuerySet(models.QuerySet):
+    def from_joining(self):
+        """Only records on or after the employee's joining date.
+
+        An extension is reissued when someone resigns, and the phone system's
+        monthly report prints the NEW holder's name against the whole month, so
+        a new joiner's record collects the previous holder's days. Every reader
+        that scores, pays or shows call data goes through this. The rows stay
+        stored, so correcting a joining date brings the right days back without
+        a re-upload. A blank joining date hides nothing.
+        """
+        return self.filter(
+            models.Q(employee__joining_date__isnull=True)
+            | models.Q(date__gte=models.F('employee__joining_date'))
+        )
+
 
 class RemoteCallRecord(models.Model):
-    """Daily call statistics for remote employees."""
+    """Daily call statistics for remote employees.
+
+    Read through `RemoteCallRecord.objects.from_joining()`.
+    """
+    objects = RemoteCallRecordQuerySet.as_manager()
+
     ATTENDANCE_STATUS_CHOICES = [
         ('present', 'Present'),
         ('half_day', 'Half Day'),
@@ -1640,6 +1773,22 @@ class RemoteCallRecord(models.Model):
 
     attendance_status = models.CharField(
         max_length=20, choices=ATTENDANCE_STATUS_CHOICES, default='absent'
+    )
+
+    # HR's hand-marked status for the day (the remote day editor's Half Day /
+    # Absent buttons). Blank = the day is scored from the call figures. A mark
+    # is a human overriding the evidence, so it outranks every talk-time and
+    # connected-call rule at every scoring site, and the call figures stay
+    # untouched beneath it. CSV re-uploads write only call fields, so it
+    # survives them.
+    MANUAL_HALF_DAY = 'half_day'
+    MANUAL_ABSENT = 'absent'
+    MANUAL_STATUS_CHOICES = [
+        (MANUAL_HALF_DAY, 'Half Day'),
+        (MANUAL_ABSENT, 'Absent'),
+    ]
+    manual_status = models.CharField(
+        max_length=20, choices=MANUAL_STATUS_CHOICES, null=True, blank=True,
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -1673,11 +1822,14 @@ class RemoteCallRecord(models.Model):
                         each mapping to (half_day_min, present_min) tuples.
                         Falls back to DEFAULT_THRESHOLDS for any missing key.
 
-        Fixed salary employees: any call activity = Present.
+        Fixed salary employees: a connected call (see has_connected_call) = Present.
+        A hand-marked status (manual_status) outranks all of the above.
         """
+        if self.manual_status:
+            return self.manual_status
+
         if self.employee.is_fixed_salary:
-            total_calls = (self.answered_calls or 0) + (self.no_answered or 0) + (self.busy or 0) + (self.failed or 0)
-            return 'present' if total_calls > 0 else 'absent'
+            return 'present' if self.has_connected_call else 'absent'
 
         if not self.total_talk_duration:
             return 'absent'
@@ -1702,6 +1854,29 @@ class RemoteCallRecord(models.Model):
             return 'half_day'
         else:
             return 'absent'
+
+    @property
+    def has_connected_call(self):
+        """Fixed-salary remote attendance evidence: at least one answered call
+        or some talk time. Unanswered / busy / failed dials alone are NOT —
+        a day of 2 unanswered dials and 0 minutes is not a day worked.
+
+        The single rule for every fixed-salary scoring site (status on save,
+        payroll, EOS absence, half-day leave). Querysets feeding it must load
+        `answered_calls` and `total_talk_duration`.
+        """
+        return (self.answered_calls or 0) > 0 or bool(self.total_talk_duration)
+
+    @property
+    def counts_as_worked(self):
+        """Was any of this day worked, on the fixed-salary rule? The connected-
+        call test, unless HR marked the day: a marked half day was worked (for
+        half), a marked absence was not, whatever the call figures say.
+        Querysets feeding it must also load `manual_status`.
+        """
+        if self.manual_status:
+            return self.manual_status == self.MANUAL_HALF_DAY
+        return self.has_connected_call
 
     def save(self, *args, **kwargs):
         self.attendance_status = self.calculate_attendance_status()
@@ -1855,7 +2030,9 @@ class EarlyLeaveRequest(models.Model):
 
 class LeaveRequest(models.Model):
     """
-    Leave request from employees. Supports 4 leave types:
+    Leave request raised from the employee portal by either employee kind
+    (dual FK: exactly one of `employee` / `remote_employee`). Supports 4
+    leave types:
     - Sick Leave (requires document)
     - Medical Leave (requires document)
     - Annual Leave
@@ -1875,12 +2052,38 @@ class LeaveRequest(models.Model):
     ]
 
     employee = models.ForeignKey(
-        Employee, on_delete=models.CASCADE, related_name='leave_requests'
+        Employee, on_delete=models.CASCADE, related_name='leave_requests',
+        null=True, blank=True
     )
+    remote_employee = models.ForeignKey(
+        RemoteEmployee, on_delete=models.CASCADE, related_name='leave_requests',
+        null=True, blank=True
+    )
+
+    HALF_DAY_SESSION_CHOICES = [
+        ('first_half', 'First Half'),
+        ('second_half', 'Second Half'),
+    ]
 
     leave_type = models.CharField(max_length=20, choices=LEAVE_TYPE_CHOICES)
     start_date = models.DateField()
     end_date = models.DateField()
+    # A half-day leave covers half of ONE day (start_date == end_date) and is
+    # worth 0.5 of a day everywhere a leave is counted. It does not excuse the
+    # whole day: the other half still has to be worked. Every scoring site
+    # applies the same rule — attendance on the day makes it a full day with
+    # no late/half-day penalty; no attendance leaves it a half day (0.5
+    # deducted) instead of a full absence. Half-day leaves are deliberately
+    # kept out of the full-day leave sets, the sandwich rule and the bridge
+    # Sunday rule: someone on half-day leave on a Saturday still worked it.
+    is_half_day = models.BooleanField(
+        default=False,
+        help_text="Half-day leave: a single day, counted as 0.5 day",
+    )
+    half_day_session = models.CharField(
+        max_length=20, choices=HALF_DAY_SESSION_CHOICES, blank=True, default='',
+        help_text="Which half of the day is taken as leave (half-day leave only)",
+    )
     reason = models.TextField(help_text="Reason for leave request")
 
     document = models.FileField(
@@ -1916,18 +2119,55 @@ class LeaveRequest(models.Model):
         verbose_name_plural = 'Leave Requests'
         indexes = [
             models.Index(fields=['employee', 'start_date']),
+            models.Index(fields=['remote_employee', 'start_date']),
             models.Index(fields=['status']),
         ]
 
     def __str__(self):
-        return f"{self.employee.name} - {self.get_leave_type_display()} ({self.start_date} to {self.end_date})"
+        return f"{self.get_employee_name()} - {self.get_leave_type_display()} ({self.start_date} to {self.end_date})"
 
     def clean(self):
         super().clean()
+        if self.employee and self.remote_employee:
+            raise ValidationError(
+                "A leave request must be linked to either an in-house employee "
+                "or a remote employee, not both."
+            )
+        if not self.employee and not self.remote_employee:
+            raise ValidationError(
+                "A leave request must be linked to an employee."
+            )
         if self.start_date and self.end_date and self.end_date < self.start_date:
             raise ValidationError({
                 'end_date': "End date cannot be before start date."
             })
+        if self.is_half_day:
+            if self.start_date and self.end_date and self.start_date != self.end_date:
+                raise ValidationError({
+                    'end_date': "A half-day leave must start and end on the same day."
+                })
+            if self.half_day_session not in dict(self.HALF_DAY_SESSION_CHOICES):
+                raise ValidationError({
+                    'half_day_session': "Choose which half of the day is taken as leave."
+                })
+        elif self.half_day_session:
+            raise ValidationError({
+                'half_day_session': "A session only applies to a half-day leave."
+            })
+
+    @property
+    def person(self):
+        """The Employee or RemoteEmployee this request belongs to."""
+        return self.employee or self.remote_employee
+
+    def get_employee_name(self):
+        """Return the employee name regardless of type."""
+        person = self.person
+        return person.name if person else '(unassigned)'
+
+    @property
+    def is_remote(self):
+        return self.remote_employee_id is not None
 
     def save(self, *args, **kwargs):
         if self.start_date and self.end_date:
@@ -1941,10 +2181,25 @@ class LeaveRequest(models.Model):
         return self.leave_type in ('sick', 'medical')
 
     def get_effective_days(self):
-        """Return approved days if approved, otherwise requested days."""
+        """Return approved days if approved, otherwise requested days.
+
+        A half-day leave is 0.5 whatever the integer day columns say —
+        `requested_days`/`approved_days` count calendar days, and a half-day
+        leave spans exactly one.
+        """
+        if self.is_half_day:
+            return 0.5
         if self.status == 'approved' and self.approved_days is not None:
             return self.approved_days
         return self.requested_days
+
+    @property
+    def duration_display(self):
+        """'0.5 day (First Half)' for a half-day leave, else 'N day(s)'."""
+        if self.is_half_day:
+            return f"0.5 day ({self.get_half_day_session_display()})"
+        n = self.get_effective_days()
+        return f"{n} day{'s' if n != 1 else ''}"
 
 
 class AnnualLeave(models.Model):

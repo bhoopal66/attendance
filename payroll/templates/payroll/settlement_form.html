@@ -6,11 +6,48 @@
   <div class="eos-card">
     <h1 class="eos-h">Final settlement — {{ person }}</h1>
     <div class="eos-sub">{{ person.tcr_id }} · joined {{ person.joining_date|date:"d M Y"|default:"not recorded" }} · {% if kind == "remote" %}Remote{% else %}In-house{% endif %}</div>
+    {% if contract_basic is None %}
+    <div class="eos-alert">
+      <b>No contract basic salary on record for {{ person }}.</b>
+      Gratuity and leave encashment are calculated on the basic salary as stated in the
+      employment contract, so both will show as <i>unevaluated</i> and this settlement
+      cannot be approved until it is entered.
+      {% if profile_url %}Add it under <a href="{{ profile_url }}">Salary Structure → Revise Salary</a>{% else %}Add it on the employee profile{% endif %}, then come back.
+      You can still preview and draft in the meantime.
+    </div>
+    {% endif %}
     <form method="post" class="eos-form" style="margin-top:12px">{% csrf_token %}
       <div><label>Resignation date (= settlement date)</label><input type="date" name="resignation_date" required value="{{ resignation_date|date:'Y-m-d'|default:default_date|date:'Y-m-d' }}"></div>
       <div><label>Exit type</label><select name="exit_type">{% for k,v in exit_types %}<option value="{{k}}" {% if exit_type == k %}selected{% endif %}>{{v}}</option>{% endfor %}</select></div>
-      <div><label>Unpaid absence days to exclude (Art. 51(4))</label><input type="number" name="unpaid_days" min="0" value="{{ unpaid_days|default:0 }}"></div>
       <div><label>Salary to last working day</label><select name="include_unpaid_salary"><option value="auto">Auto (skip if month already paid)</option><option value="yes">Include</option><option value="no">Exclude — paid via regular payroll</option></select></div>
+      <div style="grid-column:1/-1">
+        <label>Unpaid absence days to exclude (Art. 51(4))</label>
+        <div class="eos-absence">
+          <div class="eos-abs-row">
+            <span class="eos-abs-n">{{ absence.auto_days }}</span>
+            <span class="eos-abs-t">
+              counted from attendance{% if absence.counted_from %},
+              {{ absence.counted_from|date:"d M Y" }} to {{ absence.counted_to|date:"d M Y" }}{% endif %}
+            </span>
+          </div>
+          {% if absence.needs_manual %}
+          <div class="eos-abs-row">
+            <input type="number" name="unpaid_days_before" min="0" value="{{ absence.manual_days|default:0 }}" class="eos-abs-in">
+            <span class="eos-abs-t">
+              unpaid absence days <b>before {{ absence.data_start|date:"d M Y" }}</b> — attendance does not
+              go back that far, and {{ person }} was employed from
+              {{ absence.gap_from|date:"d M Y" }}. Enter what you know; left at 0 the
+              whole stretch counts as fully worked.
+            </span>
+          </div>
+          {% endif %}
+          <div class="eos-abs-row eos-abs-tot">
+            <span class="eos-abs-n">{{ absence.total_days }}</span>
+            <span class="eos-abs-t">total excluded from the service period</span>
+          </div>
+          {% for n in absence.notes %}<div class="eos-abs-note">{{ n }}</div>{% endfor %}
+        </div>
+      </div>
       <div style="grid-column:1/-1"><label>Notes</label><textarea name="notes" rows="2"></textarea></div>
       <div><button class="eos-btn sec" type="submit" name="action" value="preview">Preview</button> <button class="eos-btn" type="submit" name="action" value="create">Create draft</button></div>
     </form>

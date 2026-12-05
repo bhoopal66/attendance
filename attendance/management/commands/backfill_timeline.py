@@ -72,8 +72,9 @@ class Command(BaseCommand):
                  f'Salary {total:,.2f} {s.currency or ""}'.strip(),
                  s.revision_reason or '', 'SalaryStructure', s.pk)
 
-        for lr in LeaveRequest.objects.filter(status='approved').select_related('employee'):
-            plan(lr.employee, lr.start_date, 'leave', 'leave_taken',
+        for lr in LeaveRequest.objects.filter(status='approved').select_related(
+                'employee', 'remote_employee'):
+            plan(lr.employee or lr.remote_employee, lr.start_date, 'leave', 'leave_taken',
                  f'{lr.get_leave_type_display()} — {lr.start_date} to {lr.end_date}',
                  lr.reason or '', 'LeaveRequest', lr.pk)
 

@@ -338,8 +338,8 @@ def build_pdf(spec: ReportSpec) -> bytes:
         buf, pagesize=pagesize,
         leftMargin=margin, rightMargin=margin,
         topMargin=margin, bottomMargin=14 * mm,
-        title=spec.title, author='TCR Payroll', subject=spec.subtitle,
-        creator='TCR Attendance & Payroll System',
+        title=spec.title, author='Taamul People', subject=spec.subtitle,
+        creator='Taamul People',
         encrypt=enc,
     )
     frame = Frame(

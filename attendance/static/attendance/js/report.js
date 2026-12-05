@@ -124,6 +124,15 @@ function downloadRemoteEmployeeReport(employeeId, employeeName) {
         .catch(err => console.error('Download failed:', err));
 }
 
+function downloadRemoteTalktimeReport(employeeId) {
+    // Served as an attachment, so a plain navigation downloads it without
+    // leaving the page.
+    const config = window.reportConfig || {};
+    const baseUrl = config.downloadRemoteTalktimeReportUrl || '/report/remote/download/employee/0/talktime/';
+    window.location.href = baseUrl.replace('/0/', '/' + employeeId + '/') +
+        '?month=' + config.selectedMonth + '&year=' + config.selectedYear;
+}
+
 function downloadRemoteReport() {
     const config = window.reportConfig || {};
     const baseUrl = config.downloadRemoteReportUrl || '/report/remote/download/';
@@ -239,7 +248,7 @@ function flashDayCell(panel, day) {
 let currentEditShift = { start: '', end: '', isSaturday: false };
 
 function openEditModal(employeeId, employeeName, day, firstIn, lastOut, isWfh, isPaidLeave,
-                       shiftStart, shiftEnd) {
+                       shiftStart, shiftEnd, isHalfDay, isTrainingDay) {
     const modal = document.getElementById('editModal');
     if (!modal) return;
 
@@ -261,6 +270,8 @@ function openEditModal(employeeId, employeeName, day, firstIn, lastOut, isWfh, i
     document.getElementById('editLastOut').value = lastOut || '';
     document.getElementById('editWfh').checked = isWfh || false;
     document.getElementById('editPaidLeave').checked = isPaidLeave || false;
+    document.getElementById('editHalfDay').checked = isHalfDay || false;
+    document.getElementById('editTrainingDay').checked = isTrainingDay || false;
 
     // Sundays carry no shift of their own — fall back to the employee's.
     const panel = document.getElementById('cal-inhouse-' + employeeId);
@@ -271,7 +282,13 @@ function openEditModal(employeeId, employeeName, day, firstIn, lastOut, isWfh, i
     };
     document.querySelectorAll('.qm-btn').forEach(b => b.classList.remove('active'));
     const hint = document.getElementById('quickMarkHint');
-    if (hint) {
+    if (isTrainingDay) {
+        document.querySelector('.qm-training')?.classList.add('active');
+        if (hint) hint.textContent = 'Already marked as a training day. Untick Training Day below to undo it.';
+    } else if (isHalfDay) {
+        document.querySelector('.qm-half')?.classList.add('active');
+        if (hint) hint.textContent = 'Already marked as a half day. Untick Half Day below to undo it.';
+    } else if (hint) {
         hint.textContent = currentEditShift.start && currentEditShift.end
             ? `Present fills ${currentEditShift.start}–${currentEditShift.end} (this day's shift). Review, then save.`
             : 'No shift on file for this day — enter the times by hand.';
@@ -293,14 +310,16 @@ function closeEditModal() {
 }
 
 /**
- * Fill the day editor for one of the three states HR marks by hand.
+ * Fill the day editor for one of the four states HR marks by hand.
  *
  * The times are what the server scores, so they are chosen to land on the
  * intended status under the existing rules in _compute_inhouse_calendar:
- *   present — exactly the day's shift, so first_in <= shift_start (not late)
- *             and worked seconds >= the shift's duration.
- *   half    — arrival after 12:00, which is what makes a day a half day.
- *   absent  — no times at all, and no WFH/paid-leave flag that would override.
+ *   present  — exactly the day's shift, so first_in <= shift_start (not late)
+ *              and worked seconds >= the shift's duration.
+ *   half     — the marking flag, not a back-filled arrival time (see below).
+ *   training — the same half day of work under its own flag, so the calendar
+ *              can colour it separately. It scores identically to half.
+ *   absent   — no times at all, and no WFH/paid-leave flag that would override.
  *
  * Nothing is saved here; the fields stay editable so an unusual day can be
  * adjusted before saving.
@@ -315,6 +334,8 @@ function quickMark(kind) {
     const lastOut = document.getElementById('editLastOut');
     const wfh = document.getElementById('editWfh');
     const paidLeave = document.getElementById('editPaidLeave');
+    const halfDay = document.getElementById('editHalfDay');
+    const trainingDay = document.getElementById('editTrainingDay');
 
     if (kind === 'present') {
         if (!currentEditShift.start || !currentEditShift.end) {
@@ -325,37 +346,71 @@ function quickMark(kind) {
         lastOut.value = currentEditShift.end;
         wfh.checked = false;
         paidLeave.checked = false;
+        halfDay.checked = false;
+        trainingDay.checked = false;
     } else if (kind === 'half') {
-        if (!currentEditShift.end) {
-            setQuickMarkHint('No shift end on file for this day — enter the times by hand.');
-            return;
-        }
-        // 12:30 rather than 12:00 so a shift that itself starts at noon still
-        // reads as an after-noon arrival.
-        firstIn.value = '12:30';
-        lastOut.value = currentEditShift.end;
+        // Marks the day, rather than back-filling a 12:30 arrival to trip the
+        // "arrived after noon" rule. That hack rewrote the punch record to
+        // something that never happened, and it could not mark a half day at
+        // all on a Saturday (excluded from the noon rule) or for a
+        // fixed-salary employee (any punch-in counts as a full day).
+        halfDay.checked = true;
+        trainingDay.checked = false;
         wfh.checked = false;
         paidLeave.checked = false;
-        if (currentEditShift.isSaturday) {
-            // Saturday is a 10:00–14:00 shift and the half-day rule is
-            // "arrived after noon", which Saturday is explicitly excluded from.
-            // Say so rather than let the saved day come back as Late.
-            setQuickMarkHint('Heads up: Saturday has no half-day state — this will save as Late/Early.');
-        }
+        setQuickMarkHint('Marked as a half day. Punch times below are kept as a record but no longer score the day.');
+    } else if (kind === 'training') {
+        // Scored exactly like a half day; the separate flag exists so the
+        // calendar can show training in its own colour, not because payroll
+        // treats it differently.
+        trainingDay.checked = true;
+        halfDay.checked = false;
+        wfh.checked = false;
+        paidLeave.checked = false;
+        setQuickMarkHint('Marked as a training day — half a day worked, shown in its own colour. Punch times below are kept as a record but no longer score the day.');
     } else if (kind === 'absent') {
         firstIn.value = '';
         lastOut.value = '';
         wfh.checked = false;
         paidLeave.checked = false;
+        halfDay.checked = false;
+        trainingDay.checked = false;
     }
 
     document.querySelectorAll('.qm-btn').forEach(b => b.classList.remove('active'));
-    const map = { present: '.qm-present', half: '.qm-half', absent: '.qm-absent' };
+    const map = {
+        present: '.qm-present', half: '.qm-half',
+        training: '.qm-training', absent: '.qm-absent',
+    };
     const btn = document.querySelector(map[kind]);
     if (btn) btn.classList.add('active');
 }
 
 // Handle edit form submission
+// Half Day, Training Day, Work from Home and Paid Leave each decide the whole
+// day, so they cannot all be true at once — ticking one clears the others
+// rather than leaving the server to pick a winner the screen never showed.
+document.addEventListener('DOMContentLoaded', function () {
+    const exclusive = ['editHalfDay', 'editTrainingDay', 'editWfh', 'editPaidLeave'];
+    exclusive.forEach(function (id) {
+        const box = document.getElementById(id);
+        if (!box) return;
+        box.addEventListener('change', function () {
+            if (!box.checked) return;
+            exclusive.filter(other => other !== id).forEach(function (other) {
+                const el = document.getElementById(other);
+                if (el) el.checked = false;
+            });
+            if (id !== 'editHalfDay') {
+                document.querySelector('.qm-half')?.classList.remove('active');
+            }
+            if (id !== 'editTrainingDay') {
+                document.querySelector('.qm-training')?.classList.remove('active');
+            }
+        });
+    });
+});
+
 document.addEventListener('DOMContentLoaded', function () {
     const editForm = document.getElementById('editAttendanceForm');
     if (editForm) {
@@ -375,7 +430,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 first_in: document.getElementById('editFirstIn').value || null,
                 last_out: document.getElementById('editLastOut').value || null,
                 is_work_from_home: document.getElementById('editWfh').checked,
-                is_paid_leave: document.getElementById('editPaidLeave').checked
+                is_paid_leave: document.getElementById('editPaidLeave').checked,
+                is_half_day: document.getElementById('editHalfDay').checked,
+                is_training_day: document.getElementById('editTrainingDay').checked
             };
 
             fetch(config.updateAttendanceUrl || '/api/attendance/update/', {
@@ -427,7 +484,74 @@ document.addEventListener('DOMContentLoaded', function () {
 // Edit Modal Functions (remote)
 // ============================================
 
-function openRemoteEditModal(employeeId, employeeName, day, talkMinutes, answeredCalls) {
+// Present target for the remote day currently open in the editor, and the
+// day's hand mark. The target is server computed (see
+// reports._remote_quick_mark) because the minutes that make a day present
+// depend on the day's regime, any active SpecialShiftPeriod and whether the
+// employee is fixed-salary — none of which the browser knows.
+let currentRemoteQuickMark = { present: null, calls: 0, seedMinutes: 0, seedCalls: 0 };
+let currentRemoteManualStatus = null;
+
+const REMOTE_QM_DEFAULT_HINT = 'Half Day and Absent are saved as HR marks; the call figures stay as they are.';
+
+function setRemoteQuickMarkHint(text) {
+    const hint = document.getElementById('remoteQuickMarkHint');
+    if (hint) hint.textContent = text;
+}
+
+function showRemoteQuickMark(kind) {
+    document.querySelectorAll('#remoteEditModal .qm-btn').forEach(b => b.classList.remove('active'));
+    const map = { present: '.qm-present', half: '.qm-half', absent: '.qm-absent' };
+    const btn = kind && document.querySelector('#remoteEditModal ' + map[kind]);
+    if (btn) btn.classList.add('active');
+}
+
+/**
+ * The remote day editor's three buttons.
+ *
+ * Half Day and Absent are stored marks (RemoteCallRecord.manual_status) that
+ * outrank the call figures wherever the day is scored, so they apply to every
+ * employee and day, and leave the figures alone. Clicking the active one
+ * removes the mark. Present removes any mark and fills the call figures that
+ * score a full day.
+ */
+function quickMarkRemote(kind) {
+    const minutes = document.getElementById('remoteEditTalkMinutes');
+    const calls = document.getElementById('remoteEditAnsweredCalls');
+    const qm = currentRemoteQuickMark;
+
+    if (kind === 'present') {
+        currentRemoteManualStatus = null;
+        // Only ever raised: real talk time above the target stays as it is.
+        if (qm.present !== null && !(parseInt(minutes.value, 10) >= qm.present)) minutes.value = qm.present;
+        if (qm.calls && !(parseInt(calls.value, 10) >= qm.calls)) calls.value = qm.calls;
+        setRemoteQuickMarkHint(qm.present !== null
+            ? qm.present + ' min — the least talk time that counts as a full day here.'
+            : 'Marked present: one answered call counts as a full day for this employee.');
+        showRemoteQuickMark('present');
+        return;
+    }
+
+    // Undo anything Present filled in: a mark leaves the day's figures alone.
+    minutes.value = qm.seedMinutes;
+    calls.value = qm.seedCalls;
+
+    const status = kind === 'half' ? 'half_day' : 'absent';
+    if (currentRemoteManualStatus === status) {
+        currentRemoteManualStatus = null;
+        setRemoteQuickMarkHint('Mark removed — the day will be scored from its call figures.');
+        showRemoteQuickMark(null);
+        return;
+    }
+    currentRemoteManualStatus = status;
+    setRemoteQuickMarkHint(kind === 'half'
+        ? 'This day will count as a half day, whatever the call figures say.'
+        : 'This day will count as absent, whatever the call figures say.');
+    showRemoteQuickMark(kind);
+}
+
+function openRemoteEditModal(employeeId, employeeName, day, talkMinutes, answeredCalls,
+                             presentMinutes, presentCalls, manualStatus) {
     const config = window.reportConfig || {};
     const year = config.selectedYear;
     const month = config.selectedMonth;
@@ -445,6 +569,18 @@ function openRemoteEditModal(employeeId, employeeName, day, talkMinutes, answere
     document.getElementById('remoteEditDate').value = dateStr;
     document.getElementById('remoteEditTalkMinutes').value = talkMinutes || 0;
     document.getElementById('remoteEditAnsweredCalls').value = answeredCalls || 0;
+
+    currentRemoteQuickMark = {
+        present: (presentMinutes === undefined ? null : presentMinutes),
+        calls: presentCalls || 0,
+        seedMinutes: talkMinutes || 0,
+        seedCalls: answeredCalls || 0
+    };
+    currentRemoteManualStatus = manualStatus || null;
+    showRemoteQuickMark({ half_day: 'half', absent: 'absent' }[currentRemoteManualStatus]);
+    setRemoteQuickMarkHint(currentRemoteManualStatus
+        ? 'Marked by HR. Click the highlighted button to remove the mark.'
+        : REMOTE_QM_DEFAULT_HINT);
 
     const msg = document.getElementById('remoteModalMessage');
     msg.style.display = 'none';
@@ -472,6 +608,7 @@ document.addEventListener('DOMContentLoaded', function() {
             date: document.getElementById('remoteEditDate').value,
             talk_minutes: parseInt(document.getElementById('remoteEditTalkMinutes').value) || 0,
             answered_calls: parseInt(document.getElementById('remoteEditAnsweredCalls').value) || 0,
+            manual_status: currentRemoteManualStatus,
         };
 
         saveBtn.disabled = true;

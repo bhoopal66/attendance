@@ -362,11 +362,29 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 
 /* ---- Deductions tab: employee list + one employee's account ---------- */
 .dled-list-table tbody tr.dled-erow { cursor: pointer; }
+
+/* ── One line per row in the employee list ─────────────────────────────
+   The Employee cell used to stack up to four lines — name and chips, then
+   the category list, then a sentence for a pending loan instalment, then
+   another for an open carryover — and "On record" stacked its month count
+   under the span. Two employees filled the screen.
+
+   Everything is now one flex line. The category list is the elastic part
+   and ellipses when the column runs short; the two warnings shrink from
+   sentences to chips carrying the same wording in their tooltip, since
+   they are a flag to open the row, not something read in full from here. */
+.dled-emp { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dled-cats {
-    font-size: 0.7rem; color: #94a3b8; margin-top: 2px; max-width: 340px;
+    font-size: 0.65rem; color: #94a3b8; min-width: 0; flex: 1 1 auto;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.dled-span { font-size: 0.78rem; color: #475569; white-space: nowrap; }
+.dled-span { font-size: 0.7rem; color: #475569; white-space: nowrap; }
+.dled-span .muted { margin-left: 4px; }
+.dled-flag {
+    flex: 0 0 auto; font-size: 0.6rem; font-weight: 700; white-space: nowrap;
+    padding: 1px 6px; border-radius: 20px;
+    background: #fef3c7; color: #92400e; border: 1px solid #fde68a;
+}
 
 /* Account header — back, identity, the three figures, add. Laid out as one
    row so the figures sit against the right edge, above the column they
@@ -381,6 +399,12 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 .dled-head-meta { font-size: 0.72rem; color: #94a3b8; margin-top: 2px; }
 .dled-head-figs { display: flex; gap: 22px; align-items: flex-end; }
 .dled-fig { text-align: right; }
+.dled-filter {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 20px; border-bottom: 1px solid #e2e8f0;
+}
+.dled-filter label { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #94a3b8; }
+.dled-filter select { font-size: 0.82rem; padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #0f172a; }
 .dled-fig-label { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #94a3b8; }
 .dled-fig-value {
     font-size: 1rem; font-weight: 700; margin-top: 2px;
@@ -391,10 +415,9 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 
 /* Month band inside an account reads as a heading, not as another account:
    larger type, no figures of its own — those are on its closing line. */
-.dled-ledger tr.stmt-acct td { padding-top: 11px; padding-bottom: 11px; }
-.dled-ledger .stmt-acct-name { font-size: 0.92rem; }
+.dled-ledger tr.stmt-acct td { padding-top: 6px; padding-bottom: 6px; }
+.dled-ledger .stmt-acct-name { font-size: 0.8rem; }
 .dled-ledger tr.stmt-acct .status-pill { margin-left: 8px; }
-.dled-name { font-weight: 600; color: #334155; font-size: 0.8rem; }
 .dled-ledger tr.stmt-close td.stmt-close-fig { font-weight: 700; }
 /* Loan badge on a repayment row — the entry's link back to the loan it
    belongs to, which the bare "Loan Repayment" category does not carry. */
@@ -411,6 +434,10 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 .dled-ledger tr.dled-pending:hover td { background: #fef7e0; }
 .dled-ledger tr.dled-pending .stmt-desc-main { color: #b45309; font-style: italic; }
 .dled-ledger tr.dled-pending .dled-loan { background: #fef3c7; color: #b45309; }
+/* A month that happened to the employee but not to their account. Kept faint
+   on purpose: it is there so the months read continuously, and it should be
+   skimmed past rather than read. */
+.dled-ledger tr.dled-quiet .stmt-desc-main { color: #94a3b8; font-style: italic; font-weight: 400; }
 .dled-warn { color: #b45309; }
 /* Payroll carryover state, inside an account. Same vocabulary the retired
    Carryovers tab used, so the words did not change under anyone. */
@@ -421,14 +448,14 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 .co-applied  { background: #dbeafe; color: #1d4ed8; }
 .dled-ledger tr.dled-break-co td { background: #fbfaff; }
 .dled-ledger tr.dled-break-co:hover td { background: #fbfaff; }
-.dled-break-sub-block { display: block; margin-left: 0; margin-top: 3px; }
+.dled-break-sub-block { display: block; margin-left: 0; margin-top: 1px; max-width: none; }
 /* A waived carryover: the figure stays legible but is plainly not owed. */
 .dled-void { text-decoration: line-through; opacity: 0.55; }
 /* The second grand-total line. Ruled off from the first because it is a
    different quantity, not a continuation of that row's arithmetic. */
 .dled-ledger tfoot tr.dled-foot-open td {
     border-top: 1px solid #e2e8f0; font-weight: 700; color: #475569;
-    padding-top: 7px; padding-bottom: 7px;
+    padding-top: 5px; padding-bottom: 5px;
 }
 .dled-break-carry .status-pill,
 .dled-break-co .status-pill { margin-left: 8px; font-weight: 700; }
@@ -440,18 +467,18 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
    split of that figure rather than as two more transactions. */
 .dled-ledger tr.dled-break td {
     border-bottom: none; background: #fcfcfb;
-    padding-top: 5px; padding-bottom: 5px; font-size: 0.78rem;
+    padding-top: 3px; padding-bottom: 3px; font-size: 0.7rem;
 }
 .dled-ledger tr.dled-break:hover td { background: #fcfcfb; }
 .dled-break-label { padding-left: 30px !important; color: #64748b; font-weight: 600; }
-.dled-break-sub { color: #94a3b8; font-weight: 400; font-size: 0.72rem; margin-left: 8px; }
-.dled-ledger tr.dled-break-carry td { padding-bottom: 9px; font-weight: 700; color: #475569; }
-.dled-ledger tr.dled-break-carry td.sub-total { font-size: 0.84rem; }
+.dled-break-sub { color: #94a3b8; font-weight: 400; font-size: 0.66rem; margin-left: 8px; }
+.dled-ledger tr.dled-break-carry td { padding-bottom: 6px; font-weight: 700; color: #475569; }
+.dled-ledger tr.dled-break-carry td.sub-total { font-size: 0.76rem; }
 
 /* The pointer row under a month total. Deliberately figure-light: the amount
    it names is charged in the next month, not here. */
 .dled-carry td {
-    padding: 5px 12px 12px; font-size: 0.72rem; color: #94a3b8;
+    padding: 3px 12px 7px; font-size: 0.66rem; color: #94a3b8;
     border-bottom: none; background: transparent;
 }
 .dled-carry td b { color: #64748b; }
@@ -470,6 +497,23 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 .stmt-wrap tbody td:first-child { position: static; width: auto; background: transparent; }
 .stmt-wrap tr:hover td:first-child { background: transparent; }
 .stmt-table tbody td { border-bottom: 1px solid #f4f3ee; }
+/* Same type size and gutters as the payroll matrices beside it. Deliberately
+   NOT `.tbl-compact`: that rule set's uniform 5px cell padding would flatten
+   the per-row-type vertical padding this table depends on — the month band,
+   the transaction lines, the month-end breakdown and the carry pointer are
+   each a different height on purpose, and that is what makes it read as a
+   statement rather than a grid. Only the horizontal gutters are set here. */
+.table-wrap > table.stmt-table { font-size: 0.72rem; }
+.stmt-table thead th { padding: 6px 6px; font-size: 0.6rem; letter-spacing: 0.2px; }
+.stmt-table tbody td,
+.stmt-table tfoot td { padding-left: 6px; padding-right: 6px; }
+.stmt-table thead th:first-child,
+.stmt-table tbody td:first-child,
+.stmt-table tfoot td:first-child { padding-left: 10px; }
+.stmt-table thead th:last-child,
+.stmt-table tbody td:last-child,
+.stmt-table tfoot td:last-child { padding-right: 12px; }
+
 /* An overdrawn balance reads red even in a total column, which otherwise
    forces every figure to near-black. Scoped by id so the payroll matrices
    keep their own treatment. */
@@ -481,27 +525,32 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 /* Account band */
 .stmt-table tr.stmt-acct td {
     background: #f4f6fa; border-top: 1.5px solid #cbd5e1; border-bottom: 1px solid #e1e0d9;
-    padding-top: 9px; padding-bottom: 9px;
+    padding-top: 5px; padding-bottom: 5px;
 }
 .stmt-table tr.stmt-acct:hover td { background: #eef2f8; }
-.stmt-acct-name { font-weight: 700; font-size: 0.86rem; color: #0f172a; letter-spacing: -0.1px; }
+.stmt-acct-name { font-weight: 700; font-size: 0.78rem; color: #0f172a; letter-spacing: -0.1px; }
 .stmt-acct-fig { font-weight: 700; color: #334155; }
 
-/* Transaction lines */
-.stmt-table tr.stmt-line td { padding-top: 7px; padding-bottom: 7px; }
+/* Transaction lines. 4px rather than 7px: with the note now on one line
+   nothing in a row is taller than a line of text, so the padding was the
+   only thing left setting the row height. */
+.stmt-table tr.stmt-line td { padding-top: 4px; padding-bottom: 4px; }
 .stmt-table tr.stmt-line:hover td { background: #fbfcfe; }
 .stmt-date { font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.72rem; color: #64748b; white-space: nowrap; }
 .stmt-ref { font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.72rem; color: #94a3b8; letter-spacing: 0.3px; white-space: nowrap; }
 .stmt-ref-strong { font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.74rem; font-weight: 700; color: #475569; letter-spacing: 0.3px; }
 .stmt-desc-main { font-weight: 600; color: #0f172a; }
 .stmt-desc-detail { font-size: 0.7rem; color: #94a3b8; margin-left: 8px; }
-/* Notes run to a paragraph on reconciliation entries. Two lines, then
-   ellipsis — the full text stays on the cell's title. An unclamped note made
-   one row twelve times the height of its neighbours. */
+/* Notes run to a paragraph on reconciliation entries, so they are held to a
+   single line trailing the rest of the particular — the full text stays on
+   the element's title. This was a two-line clamped block; before that it was
+   unclamped, and one row came out twelve times the height of its neighbours.
+   One line is the same rule taken one step further, for the same reason. */
 .stmt-desc-note {
-    font-size: 0.72rem; color: #64748b; line-height: 1.35; margin-top: 2px;
-    max-width: 620px; white-space: normal;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    display: inline-block; vertical-align: baseline;
+    font-size: 0.66rem; color: #64748b; margin-left: 8px;
+    max-width: 380px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
 }
 .stmt-debit { color: #b91c1c; }
 .stmt-credit { color: #15803d; }
@@ -513,7 +562,7 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 /* Closing line — ruled above, double-ruled beneath the figure, as on paper */
 .stmt-table tr.stmt-close td {
     border-top: 1px solid #cbd5e1; border-bottom: none;
-    padding-top: 8px; padding-bottom: 12px; background: #fff;
+    padding-top: 5px; padding-bottom: 6px; background: #fff;
 }
 .stmt-table tr.stmt-close:hover td { background: #fff; }
 .stmt-close-label {
@@ -521,13 +570,26 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
     text-transform: uppercase; letter-spacing: 0.5px;
 }
 .stmt-table tr.stmt-close td.stmt-close-bal {
-    font-weight: 700; font-size: 0.9rem; border-bottom: 3px double #cbd5e1;
+    font-weight: 700; font-size: 0.82rem; border-bottom: 3px double #cbd5e1;
 }
 .stmt-del {
     border: none; background: transparent; color: #cbd5e1; cursor: pointer;
     font-size: 1rem; line-height: 1; padding: 2px 5px; border-radius: 5px;
 }
 .stmt-del:hover { background: #fee2e2; color: #dc2626; }
+/* Adjustments modal. Unlike .stmt-del this stays visible rather than appearing
+   on row hover — the list is a handful of rows in a modal, not a long ledger,
+   and a control nobody can find is the reason this delete went missing once. */
+.adj-del {
+    flex: none; border: none; background: transparent; color: #cbd5e1; cursor: pointer;
+    font-size: 1.05rem; line-height: 1; padding: 3px 7px; border-radius: 5px;
+}
+.adj-del:hover { background: #fee2e2; color: #dc2626; }
+.adj-locked {
+    flex: none; font-size: 0.62rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.4px; color: #94a3b8; background: #f1f5f9;
+    padding: 2px 7px; border-radius: 20px; cursor: help; white-space: nowrap;
+}
 .status-pill { display: inline-block; font-size: 0.68rem; font-weight: 700; padding: 2px 9px; border-radius: 20px; white-space: nowrap; }
 .status-active { background: #dbeafe; color: #1d4ed8; }
 .status-paid { background: #dcfce7; color: #15803d; }
@@ -723,19 +785,22 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
 /* ===================== Phase E6 — payment execution ===================== */
 .e6-status-partial { background: #d97706; }
 
-/* Grouped DEDUCTIONS header over the itemized columns */
-#finalTable thead .e6-grp {
+/* Grouped column bands. Scoped to `.tbl-compact` rather than `#finalTable`
+   so the six category tables get the same two-row banded header as the
+   Summary per-employee table — the same hue means the same thing on every
+   tab, instead of each table inventing its own header treatment. */
+.tbl-compact thead .e6-grp {
     background: #fdf3ec; color: #9a3412; font-size: 0.66rem; letter-spacing: 0.8px;
     border-bottom: 2px solid #f5c9a8;
 }
-#finalTable thead .e6-sub { font-size: 0.66rem; background: #fffaf6; }
+.tbl-compact thead .e6-sub { font-size: 0.66rem; background: #fffaf6; }
 
 /* Gross Pay group header — visually distinct from DEDUCTIONS so the eye can
    separate "what was earned" from "what was taken off" at a glance. */
-#finalTable thead .e6-grp-gross {
+.tbl-compact thead .e6-grp-gross {
     background: #eef7f1; color: #14663f; border-bottom: 2px solid #a8d8bf;
 }
-#finalTable thead .e6-sub-gross { background: #f7fcf9; }
+.tbl-compact thead .e6-sub-gross { background: #f7fcf9; }
 
 /* GROSS PAY collapses to its Total column by default. The four components are
    the payslip's business; this table is read for the figure they add up to,
@@ -754,12 +819,12 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
 }
 .gp-toggle:hover { text-decoration: underline; }
 .gp-caret { font-size: 0.7rem; line-height: 1; }
-#finalTable thead .e6-grp-inc { background: #f4f1fd; color: #4a3aa7; }
+.tbl-compact thead .e6-grp-inc { background: #f4f1fd; color: #4a3aa7; }
 /* Net Payroll — its own hue so the three currency columns read as one group
    and are not mistaken for the deduction columns beside them. */
-#finalTable thead .e6-grp-net { background: #eef2fd; color: #1e3a8a; border-bottom: 2px solid #b6c4ee; }
-#finalTable thead .e6-sub-net { background: #f7f9fe; color: #1e3a8a; }
-#finalTable thead .e6-sub-add { background: #faf8ff; color: #4a3aa7; }
+.tbl-compact thead .e6-grp-net { background: #eef2fd; color: #1e3a8a; border-bottom: 2px solid #b6c4ee; }
+.tbl-compact thead .e6-sub-net { background: #f7f9fe; color: #1e3a8a; }
+.tbl-compact thead .e6-sub-add { background: #faf8ff; color: #4a3aa7; }
 /* Paid leave is real money, but it is already inside Net Payroll. It is
    printed in brackets and greyed so it cannot be read as a further addition,
    and it is excluded from every total in this table. */
@@ -1065,6 +1130,22 @@ tr.e6-partial-row { background: #fffcf5; }
     display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
 }
 .unpaid-group-meta { font-weight: 400; color: #94a3b8; display: flex; gap: 10px; flex-wrap: wrap; }
+/* Partial-balance markers in the Unpaid Salary Report. Amber, not red: a
+   part-paid month is a different state from one never paid, and the report
+   now carries both. */
+.up-part-chip {
+    display: inline-block; padding: 1px 7px; border-radius: 10px;
+    background: #fef3c7; color: #b45309; border: 1px solid #fcd34d;
+    font-size: 0.68rem; font-weight: 600; letter-spacing: 0.01em;
+    vertical-align: middle; white-space: nowrap;
+}
+.up-part-note { font-size: 0.68rem; color: #b45309; font-weight: 500; margin-top: 2px; }
+.up-month-partial { color: #b45309; font-weight: 600; }
+[data-theme="dark"] .up-part-chip {
+    background: #3b2c11; color: #ebc98e; border-color: rgba(245, 158, 11, 0.35);
+}
+[data-theme="dark"] .up-part-note,
+[data-theme="dark"] .up-month-partial { color: #ebc98e; }
 .unpaid-grand-total {
     display: flex; justify-content: flex-end; gap: 20px; flex-wrap: wrap;
     padding: 10px 20px; border-top: 1px solid #e2e8f0; font-weight: 600; font-size: 0.85rem;
@@ -1117,57 +1198,126 @@ tr.e6-partial-row { background: #fffcf5; }
 }
 .frozen-banner span { font-size: 0.82rem; color: #92400e; }
 
-/* ── Phase E14: tighter columns on the Summary per-employee table ──────
-   The companion to Phase E11, which took the vertical space out of this
-   table. This takes the horizontal space out, so more of the 25 columns fit
-   on one screen instead of behind a sideways scroll.
+/* ── Phase E14: tighter columns on the wide per-employee tables ────────
+   The companion to Phase E11, which took the vertical space out of the
+   Summary per-employee table. This takes the horizontal space out, so more
+   of the columns fit on one screen instead of behind a sideways scroll.
 
    NO COLUMN IS DROPPED and nothing is truncated: the saving comes from
    gutters, type size and the fixed 98px salary-component width, all of which
-   were sized for a much narrower table. Every rule is scoped to #finalTable
-   — the category tabs, the deduction matrix and the four summary tables keep
-   the approved E13 mockup sizing, because they are not the table that
-   overflows.
+   were sized for a much narrower table.
+
+   Carried by the `.tbl-compact` CLASS rather than `#finalTable`, because the
+   six category-tab tables (Admin In-House / Admin Remote / Sales Fixed ×2 /
+   Sales Performance ×2) are the same shape of document — one row per
+   employee, a salary-component group, then a run of amounts — and were the
+   only wide tables left still sprawling at the roomier E13 mockup sizing.
+   The deduction matrix and the four summary roll-ups do NOT carry the class:
+   they are narrow enough that the larger type is the better read.
 
    Widths stay FLOORS (min-width), never caps: `table-layout: auto` still
    lets an unusually long figure widen its own column. A number that does not
    fit grows the column; it never clips or wraps mid-figure. */
-#finalTable { font-size: 0.72rem; }
-#finalTable thead th { padding: 6px 5px; font-size: 0.6rem; letter-spacing: 0.2px; }
-#finalTable tbody td,
-#finalTable tfoot td { padding: 5px 5px; }
+.table-wrap > table.tbl-compact { font-size: 0.72rem; }
+.table-wrap > table.tbl-compact thead th { padding: 6px 5px; font-size: 0.6rem; letter-spacing: 0.2px; }
+.table-wrap > table.tbl-compact tbody td,
+.table-wrap > table.tbl-compact tfoot td { padding: 5px 5px; }
 /* The outer gutter keeps a little more room so the table does not collide
    with the card border, as in the base rules. */
-#finalTable thead th:first-child,
-#finalTable tbody td:first-child,
-#finalTable tfoot td:first-child { padding-left: 8px; }
-#finalTable thead th:last-child,
-#finalTable tbody td:last-child,
-#finalTable tfoot td:last-child { padding-right: 10px; }
+.table-wrap > table.tbl-compact thead th:first-child,
+.table-wrap > table.tbl-compact tbody td:first-child,
+.table-wrap > table.tbl-compact tfoot td:first-child { padding-left: 8px; }
+.table-wrap > table.tbl-compact thead th:last-child,
+.table-wrap > table.tbl-compact tbody td:last-child,
+.table-wrap > table.tbl-compact tfoot td:last-child { padding-right: 10px; }
 
 /* Salary components: 98px was chosen to hold "99,999.99" at 0.8rem. At
    0.72rem the same figure needs ~66px, so the floor comes down with the type
    rather than staying at a width nothing uses. Five columns × 26px is 130px
-   back. The id makes this beat the base `.table-wrap > table th.gp-col`. */
-.table-wrap > table#finalTable th.gp-col,
-.table-wrap > table#finalTable td.gp-col {
+   back. The extra class beats the base `.table-wrap > table th.gp-col`. */
+.table-wrap > table.tbl-compact th.gp-col,
+.table-wrap > table.tbl-compact td.gp-col {
     width: 72px; min-width: 72px;
     padding-left: 5px; padding-right: 5px;
 }
 
 /* Chips and buttons inside the cells set the width of their columns just as
-   much as the figures do, so they scale with the type. */
-#finalTable .csym { font-size: 0.58rem; margin-right: 1px; }
+   much as the figures do, so they scale with the type. The second-line
+   detail under a name (designation, "estimated", "no structure") is left at
+   its own smaller size but pulled down from the page-wide .muted 0.78rem,
+   which was larger than the table text it sat inside. */
+.tbl-compact .csym { font-size: 0.58rem; margin-right: 1px; }
+.tbl-compact .adj-btn,
+.tbl-compact .bank-btn { padding: 2px 6px; font-size: 0.65rem; }
+.tbl-compact .muted { font-size: 0.65rem; }
+.tbl-compact .paid-badge,
+.tbl-compact .e6-badge-unpaid,
+.tbl-compact .e6-badge-partial { padding: 1px 7px; font-size: 0.6rem; }
+.tbl-compact .section-badge { padding: 1px 6px; font-size: 0.6rem; }
+
+/* Rules below stay scoped to #finalTable: they size elements that only that
+   table renders. */
 #finalTable .pay-state { padding: 2px 7px; font-size: 0.62rem; }
 #finalTable .e6-method { padding: 1px 5px; font-size: 0.62rem; }
 #finalTable .e6-adv-badge { margin-left: 2px; padding: 1px 5px; font-size: 0.58rem; }
-#finalTable .adj-btn { padding: 2px 6px; font-size: 0.65rem; }
 #finalTable .e6-avatar { width: 19px; height: 19px; font-size: 0.55rem; }
 #finalTable .e6-emp { gap: 5px; }
 #finalTable .e6-emp-code { font-size: 0.6rem; }
 /* The checkbox column needs the checkbox and nothing else. */
 #finalTable thead th:first-child,
 #finalTable tbody td:first-child { width: 22px; min-width: 22px; }
+
+/* ── Phase E15: one line per cell on the category tables ───────────────
+   Row height on these tabs was set by the Actions cell, not by the figures:
+   a block-level PAID/UNPAID badge, the payment date stacked under it, then
+   one or two full-width text buttons — four lines deciding the height of
+   every row, in a column nobody scans. The name cell stacked a second line
+   for the currency chip on top of that.
+
+   Both collapse to a single line. Name, currency chip and any secondary
+   detail sit side by side; the status badge, the paid date and the actions
+   share one baseline, with the actions as icon buttons.
+
+   NO ACTION IS REMOVED. Each button keeps the same click handler and carries
+   the label it used to spell out as its tooltip and aria-label, so the text
+   is still reachable — it just no longer sets the width of a column. */
+.tbl-compact .emp-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tbl-compact .emp-cell .cat-dot { margin-right: 0; }
+.tbl-compact .emp-cell-name { font-weight: 600; white-space: nowrap; }
+/* Secondary detail — designation, "Att. Scaled" — trails the name and is the
+   one part allowed to be clipped when the column runs short, rather than
+   wrapping the row back onto two lines. */
+.tbl-compact .emp-cell-sub {
+    color: #94a3b8; font-size: 0.65rem; min-width: 0; max-width: 140px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tbl-compact .curr-aed,
+.tbl-compact .curr-inr,
+.tbl-compact .curr-npr { font-size: 0.6rem; padding: 0 4px; flex: 0 0 auto; }
+
+.tbl-compact .act-cell {
+    display: flex; align-items: center; justify-content: center;
+    gap: 5px; white-space: nowrap;
+}
+/* The badges were laid out as blocks with their own bottom margins. Inside
+   the row they are inline items like everything else beside them. */
+.tbl-compact .act-cell .paid-badge,
+.tbl-compact .act-cell .e6-badge-partial,
+.tbl-compact .act-cell .e6-badge-unpaid { margin: 0; display: inline-block; }
+.tbl-compact .act-cell .paid-badge,
+.tbl-compact .act-cell .e6-badge-partial { cursor: pointer; }
+.tbl-compact .act-date { color: #94a3b8; font-size: 0.6rem; }
+
+/* Icon buttons. The hit target is the icon, so the column ends up as wide as
+   two 22px squares instead of as wide as the word "Adjustments". */
+.icon-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; padding: 0; border-radius: 6px;
+    border: 1px solid #e2e8f0; background: #f8fafc; color: #475569;
+    cursor: pointer; flex: 0 0 auto; text-decoration: none;
+}
+.icon-btn:hover { background: #ede9fe; border-color: #c4b5fd; color: #5b21b6; }
+.icon-btn svg { width: 13px; height: 13px; display: block; }
 </style>
 <style>
 /* Auto-generated dark-mode overrides — 178 rules */
@@ -1225,9 +1375,17 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] .emp-search-wrap svg { color: #b2bbc8; }
 [data-theme="dark"] .adj-btn { background: #121A2E; color: #b0baca; }
 [data-theme="dark"] .adj-btn:hover { background: #19113b; color: #b38feb; }
+/* Hand-added (not from darkgen): the row action icon buttons and the paid
+   date beside them, which post-date the last generator run. */
+[data-theme="dark"] .icon-btn { background: #121A2E; color: #b0baca; border-color: rgba(148,163,184,0.22); }
+[data-theme="dark"] .icon-btn:hover { background: #19113b; color: #b38feb; border-color: rgba(99,102,241,0.4); }
+[data-theme="dark"] .tbl-compact .act-date { color: #6b7688; }
+[data-theme="dark"] .tbl-compact .emp-cell-sub { color: #6b7688; }
 [data-theme="dark"] .bank-btn { background: #113b1e; color: #8eebb1; }
 [data-theme="dark"] .bank-btn:hover { background: #113b20; }
 [data-theme="dark"] .dled-head { background: #0d1526; border-bottom-color: #22304d; }
+[data-theme="dark"] .dled-filter { border-bottom-color: #22304d; }
+[data-theme="dark"] .dled-filter select { background: #0d1526; color: #e2e8f0; border-color: #22304d; }
 [data-theme="dark"] .dled-head-name { color: #E8EDF7; }
 [data-theme="dark"] .dled-head-meta,
 [data-theme="dark"] .dled-fig-label { color: #b0baca; }
@@ -1246,6 +1404,7 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] .dled-ledger tr.dled-pending .stmt-desc-main,
 [data-theme="dark"] .dled-warn { color: #ebc98e; }
 [data-theme="dark"] .dled-ledger tr.dled-pending .dled-loan { background: #3b2c11; color: #ebc98e; }
+[data-theme="dark"] .dled-ledger tr.dled-quiet .stmt-desc-main { color: #6b7686; }
 [data-theme="dark"] .dled-break-label { color: #b0baca; }
 [data-theme="dark"] .dled-break-sub { color: #8a94a6; }
 [data-theme="dark"] .dled-ledger tr.dled-break-carry td { color: #9db0dc; }
@@ -1257,8 +1416,7 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] .dled-ledger tfoot tr.dled-foot-open td { border-top-color: #22304d; color: #9db0dc; }
 [data-theme="dark"] .dled-ledger tr.dled-break-co td,
 [data-theme="dark"] .dled-ledger tr.dled-break-co:hover td { background: #12102b; }
-[data-theme="dark"] .dled-span,
-[data-theme="dark"] .dled-name { color: #b0baca; }
+[data-theme="dark"] .dled-span { color: #b0baca; }
 [data-theme="dark"] .stmt-table tbody td { border-bottom-color: #16203a; }
 [data-theme="dark"] .stmt-table tr.stmt-acct td { background: #121A2E; border-top-color: #2c3c5e; border-bottom-color: #22304d; }
 [data-theme="dark"] .stmt-table tr.stmt-acct:hover td { background: #16203a; }
@@ -1281,6 +1439,8 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] .stmt-table td.sub-total.val-positive,
 [data-theme="dark"] .dled-list-table td.sub-total.val-positive { color: #8eebb1; }
 [data-theme="dark"] .stmt-del:hover { background: #3b1111; color: #eb8e8e; }
+[data-theme="dark"] .adj-del:hover { background: #3b1111; color: #eb8e8e; }
+[data-theme="dark"] .adj-locked { background: #121A2E; color: #b0baca; }
 [data-theme="dark"] .btn-chip { background: #121A2E; color: #b0baca; }
 [data-theme="dark"] .btn-chip:hover { background: #121A2E; }
 [data-theme="dark"] .ded-emp-name { color: #9db0dc; }
@@ -1346,14 +1506,14 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] .csym-aed { color: #8ea7eb; }
 [data-theme="dark"] .csym-inr { color: #8ecaeb; }
 [data-theme="dark"] .csym-npr { color: #ebb68e; }
-[data-theme="dark"] #finalTable thead .e6-grp { background: #3b2311; color: #eba58e; }
-[data-theme="dark"] #finalTable thead .e6-grp-net { background: #11203b; color: #8ea7eb; border-bottom-color: #26324a; }
-[data-theme="dark"] #finalTable thead .e6-sub-net { background: #121a2e; color: #8ea7eb; }
-[data-theme="dark"] #finalTable thead .e6-sub { background: #3b2411; }
-[data-theme="dark"] #finalTable thead .e6-grp-gross { background: #1c3123; color: #90e9bf; }
-[data-theme="dark"] #finalTable thead .e6-sub-gross { background: #121A2E; }
-[data-theme="dark"] #finalTable thead .e6-grp-inc { background: #1c113b; color: #a69ddd; }
-[data-theme="dark"] #finalTable thead .e6-sub-add { background: #121A2E; color: #a69ddd; }
+[data-theme="dark"] .tbl-compact thead .e6-grp { background: #3b2311; color: #eba58e; }
+[data-theme="dark"] .tbl-compact thead .e6-grp-net { background: #11203b; color: #8ea7eb; border-bottom-color: #26324a; }
+[data-theme="dark"] .tbl-compact thead .e6-sub-net { background: #121a2e; color: #8ea7eb; }
+[data-theme="dark"] .tbl-compact thead .e6-sub { background: #3b2411; }
+[data-theme="dark"] .tbl-compact thead .e6-grp-gross { background: #1c3123; color: #90e9bf; }
+[data-theme="dark"] .tbl-compact thead .e6-sub-gross { background: #121A2E; }
+[data-theme="dark"] .tbl-compact thead .e6-grp-inc { background: #1c113b; color: #a69ddd; }
+[data-theme="dark"] .tbl-compact thead .e6-sub-add { background: #121A2E; color: #a69ddd; }
 [data-theme="dark"] #finalTable thead .e6-grp-leave { background: #121A2E; color: #b0baca; }
 [data-theme="dark"] #finalTable thead .e6-sub-leave { background: #121A2E; color: #b0baca; }
 [data-theme="dark"] #finalTable .e6-paid-leave { color: #b2bbc8; }
@@ -1474,8 +1634,8 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] .btn-danger     { border-color: rgba(239, 68, 68, 0.35); }
 [data-theme="dark"] .btn-success    { border-color: rgba(16, 185, 129, 0.35); }
 [data-theme="dark"] .btn-warning    { border-color: rgba(245, 158, 11, 0.35); }
-[data-theme="dark"] #finalTable thead .e6-grp      { border-bottom-color: rgba(249, 115, 22, 0.35); }
-[data-theme="dark"] #finalTable thead .e6-grp-gross { border-bottom-color: rgba(16, 185, 129, 0.35); }
+[data-theme="dark"] .tbl-compact thead .e6-grp      { border-bottom-color: rgba(249, 115, 22, 0.35); }
+[data-theme="dark"] .tbl-compact thead .e6-grp-gross { border-bottom-color: rgba(16, 185, 129, 0.35); }
 [data-theme="dark"] #finalTable.gp-collapsed .gp-total { border-left-color: var(--border-color); }
 [data-theme="dark"] .ps-paid    { border-color: rgba(16, 185, 129, 0.35); }
 [data-theme="dark"] .ps-partial { border-color: rgba(245, 158, 11, 0.35); }
@@ -1607,6 +1767,31 @@ tr.e6-partial-row { background: #fffcf5; }
 {% endblock %}
 
 {% block content %}
+{% comment %}
+Icon sprite for the row action buttons on the category tables. Defined once
+and referenced with <use>, rather than repeating the path data in every row
+of every tab — six tables of employees is a lot of duplicated markup for
+three shapes.
+{% endcomment %}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-adjust" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+      <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+      <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+      <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
+    </symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+      <path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z"/>
+    </symbol>
+    <symbol id="i-payslip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/>
+      <polyline points="14 2 14 8 20 8"/>
+      <line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>
+    </symbol>
+  </defs>
+</svg>
 <div class="pd-container">
 
     <!-- Sticky top: header + frozen banner + visa filter + tabs -->
@@ -2128,7 +2313,7 @@ tr.e6-partial-row { background: #fffcf5; }
                 </div>
                 {% include "payroll/includes/category_legend.html" %}
                 <div class="table-wrap">
-                    <table id="finalTable">
+                    <table id="finalTable" class="tbl-compact">
                         <thead>
                             <tr>
                                 <th style="width:22px;" rowspan="2"></th>
@@ -2196,6 +2381,7 @@ tr.e6-partial-row { background: #fffcf5; }
                                         <span class="e6-emp-txt">
                                             <span class="e6-emp-name">{{ row.employee.name }}<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-left:5px;opacity:0.45;cursor:pointer;" onclick="openNotesTimeline('{{ row.employee_type }}','{{ row.employee.id }}','{{ row.employee.name|escapejs }}')" title="Notes &amp; Timeline"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span>
                                             {% if row.employee.tcr_id %}<span class="e6-emp-code">{{ row.employee.tcr_id }}</span>{% endif %}
+                                            {% if row.carry_only %}<span class="e6-emp-code" style="color:#b45309;background:#fef3c7;border-radius:4px;padding:0 5px;" title="Left the company{% if row.employee.leaving_date %} on {{ row.employee.leaving_date|date:'d M Y' }}{% endif %} with a balance still owed. No salary is computed; the balance brought forward is carried into next month, and keeps carrying, until a final settlement is created for them — which takes it over.">Left &middot; balance carried until final settlement</span>{% endif %}
                                         </span>
                                     </div>
                                 </td>
@@ -2242,7 +2428,7 @@ tr.e6-partial-row { background: #fffcf5; }
                                 <td class="text-right num gp-col gp-detail" data-aed="{{ row.aed.housing|default_if_none:"" }}">{% if row.gross.housing %}{{ row.gross.housing|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                                 <td class="text-right num gp-col gp-detail" data-aed="{{ row.aed.transport|default_if_none:"" }}">{% if row.gross.transport %}{{ row.gross.transport|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                                 <td class="text-right num gp-col gp-detail" data-aed="{{ row.aed.other_alw|default_if_none:"" }}">{% if row.gross.other %}{{ row.gross.other|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
-                                <td class="text-right num gp-col gp-total sub-total" style="font-weight:700;" data-aed="{{ row.aed.gross_total|default_if_none:"" }}">{{ row.gross.total|floatformat:2|intcomma }}{% if row.gross.is_estimated %}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;" title="Remote employees have no formal salary structure on file — this is an estimated 40% Basic / 60% Other split, not itemized payroll data.">estimated</div>{% endif %}</td>
+                                <td class="text-right num gp-col gp-total sub-total" style="font-weight:700;" data-aed="{{ row.aed.gross_total|default_if_none:"" }}">{{ row.gross.total|floatformat:2|intcomma }}{% if row.gross.is_estimated %}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;" title="{{ row.gross.estimated_reason|default:'Remote employees have no formal salary structure on file — this is an estimated 40% Basic / 60% Other split, not itemized payroll data.' }}">estimated</div>{% endif %}</td>
                                 {% else %}
                                                                 <td class="text-right muted gp-col gp-detail grp-edge">—</td>
                                 <td class="text-right muted gp-col gp-detail">—</td>
@@ -2289,7 +2475,7 @@ tr.e6-partial-row { background: #fffcf5; }
                                     {% else %}<span class="muted">—</span>{% endif %}
                                 </td>
                                 <td class="text-center muted" style="font-size:0.72rem;white-space:nowrap;">{% if row.payment_date %}{{ row.payment_date|date:"d M Y" }}{% else %}—{% endif %}</td>
-                                <td class="text-center" style="font-size:0.72rem;white-space:nowrap;">{% if row.payment_method_label %}<span class="e6-method e6-method-{{ row.payment_method }}">{{ row.payment_method_label }}</span>{% if row.pay_status == 'partial' and row.payment_method == 'wps' %}<span class="e6-adv-badge" title="WPS shortfall was recorded as an advance and is scheduled for recovery next month">&#177; Advance</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+                                <td class="text-center" style="font-size:0.72rem;white-space:nowrap;">{% if row.payment_method_label %}<span class="e6-method e6-method-{{ row.payment_method }}">{{ row.payment_method_label }}</span>{% if row.pay_status == 'partial' and row.payment_method == 'wps' %}<span class="e6-adv-badge" title="WPS paid less than the net salary — the rest is still owed to the employee (settle with Add Payment)">Balance due</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
                                 <td class="text-center">
                                     <a href="{% url 'download_payslip' row.employee_type row.employee.id %}?month={{ selected_month }}&year={{ selected_year }}" class="adj-btn" style="text-decoration:none;" target="_blank">Payslip</a>
                                 </td>
@@ -2390,28 +2576,65 @@ tr.e6-partial-row { background: #fffcf5; }
         <div class="summary-subtab" id="ssub-unpaid">
         <div class="section-card">
             <div class="section-header">
-                <div class="section-title">Unpaid Salary Report <span class="muted" style="font-size:0.78rem;font-weight:400;">— cumulative till {{ selected_month }}/{{ selected_year }}</span></div>
-                <span class="muted">{{ unpaid_unique_employees }} employee{{ unpaid_unique_employees|pluralize }} &middot; {{ unpaid_entry_count }} month-record{{ unpaid_entry_count|pluralize }}</span>
+                <div class="section-title">Unpaid Salary Report <span class="muted" style="font-size:0.78rem;font-weight:400;">— cumulative till {{ selected_month }}/{{ selected_year }}, including partially-paid balances</span></div>
+                <div style="display:flex;gap:10px;align-items:center;">
+                    <span class="muted">{{ unpaid_unique_employees }} employee{{ unpaid_unique_employees|pluralize }} &middot; {{ unpaid_full_month_count }} unpaid month{{ unpaid_full_month_count|pluralize }}{% if unpaid_partial_month_count %} &middot; {{ unpaid_partial_month_count }} partially-paid month{{ unpaid_partial_month_count|pluralize }}{% endif %}</span>
+                    {% comment %}
+                    The grouping is a client-side sub-tab, so it travels to the
+                    report as `group` — the printed document has to be the
+                    grouping it was printed from. switchUnpaidTab() rewrites
+                    this link whenever the operator switches view.
+                    {% endcomment %}
+                    <a class="btn-print-rep" id="unpaidPrintLink"
+                       href="?format=print&tab=unpaid&group=dept&month={{ selected_month }}&year={{ selected_year }}"
+                       target="_blank"
+                       title="Print view for the unpaid report — matches the grouping shown below, and downloads the locked PDF">&#128424; Print</a>
+                </div>
             </div>
 
+            {% comment %}
+            These cards read OUTSTANDING, not "unpaid": they now carry the
+            remaining balance of part-paid months alongside months never paid
+            at all, which is what the Summary tab's "Balance to pay" has always
+            counted. The partial slice gets its own card so the bigger number
+            is never mistaken for a rise in wholly-unpaid salaries.
+            {% endcomment %}
             <!-- Totals bar -->
             <div style="display:flex;gap:12px;flex-wrap:wrap;padding:0 20px 16px;">
                 {% if unpaid_total_aed %}
                 <div class="sov-card" style="border-color:#ef4444;">
-                    <div class="sov-label" style="color:#ef4444;">Total Unpaid (AED)</div>
+                    <div class="sov-label" style="color:#ef4444;">Total Outstanding (AED)</div>
                     <div class="sov-value" style="color:#ef4444;"><span class="csym csym-aed" style="font-size:0.75rem;">AED</span> {{ unpaid_total_aed|floatformat:2|intcomma }}</div>
                 </div>
                 {% endif %}
                 {% if unpaid_total_inr %}
                 <div class="sov-card" style="border-color:#ef4444;">
-                    <div class="sov-label" style="color:#ef4444;">Total Unpaid (INR)</div>
+                    <div class="sov-label" style="color:#ef4444;">Total Outstanding (INR)</div>
                     <div class="sov-value" style="color:#ef4444;"><span class="csym csym-inr" style="font-size:0.75rem;">₹</span> {{ unpaid_total_inr|floatformat:2|intcomma }}</div>
                 </div>
                 {% endif %}
                 {% if unpaid_total_npr %}
                 <div class="sov-card" style="border-color:#ef4444;">
-                    <div class="sov-label" style="color:#ef4444;">Total Unpaid (NPR)</div>
+                    <div class="sov-label" style="color:#ef4444;">Total Outstanding (NPR)</div>
                     <div class="sov-value" style="color:#ef4444;"><span class="csym csym-npr" style="font-size:0.75rem;">Rs.</span> {{ unpaid_total_npr|floatformat:2|intcomma }}</div>
+                </div>
+                {% endif %}
+                {% if unpaid_partial_aed %}
+                <div class="sov-card" style="border-color:#f59e0b;" title="Remaining balance of months already paid in part — included in the Total Outstanding above">
+                    <div class="sov-label" style="color:#b45309;">Of which partial balance (AED)</div>
+                    <div class="sov-value" style="color:#b45309;"><span class="csym csym-aed" style="font-size:0.75rem;">AED</span> {{ unpaid_partial_aed|floatformat:2|intcomma }}</div>
+                </div>
+                {% endif %}
+                {% if unpaid_partial_inr %}
+                <div class="sov-card" style="border-color:#f59e0b;" title="Remaining balance of months already paid in part — included in the Total Outstanding above">
+                    <div class="sov-label" style="color:#b45309;">Of which partial balance (INR)</div>
+                    <div class="sov-value" style="color:#b45309;"><span class="csym csym-inr" style="font-size:0.75rem;">₹</span> {{ unpaid_partial_inr|floatformat:2|intcomma }}</div>
+                </div>
+                {% endif %}
+                {% if unpaid_partial_npr %}
+                <div class="sov-card" style="border-color:#f59e0b;" title="Remaining balance of months already paid in part — included in the Total Outstanding above">
+                    <div class="sov-label" style="color:#b45309;">Of which partial balance (NPR)</div>
+                    <div class="sov-value" style="color:#b45309;"><span class="csym csym-npr" style="font-size:0.75rem;">Rs.</span> {{ unpaid_partial_npr|floatformat:2|intcomma }}</div>
                 </div>
                 {% endif %}
             </div>
@@ -2437,7 +2660,7 @@ tr.e6-partial-row { background: #fffcf5; }
 
             <!-- Grand total (same across all three grouping views, shown once) -->
             <div class="unpaid-grand-total">
-                <span>Grand Total ({{ unpaid_unique_employees }} employees)</span>
+                <span>Grand Total Outstanding ({{ unpaid_unique_employees }} employee{{ unpaid_unique_employees|pluralize }}){% if unpaid_partial_month_count %} <span class="up-part-chip">incl. {{ unpaid_partial_month_count }} partial balance{{ unpaid_partial_month_count|pluralize }}</span>{% endif %}</span>
                 {% if unpaid_total_aed %}<span style="color:#ef4444;"><span class="csym csym-aed">AED</span> {{ unpaid_total_aed|floatformat:2|intcomma }}</span>{% endif %}
                 {% if unpaid_total_inr %}<span class="val-inr"><span class="csym csym-inr">₹</span> {{ unpaid_total_inr|floatformat:2|intcomma }}</span>{% endif %}
                 {% if unpaid_total_npr %}<span class="val-npr"><span class="csym csym-npr">Rs.</span> {{ unpaid_total_npr|floatformat:2|intcomma }}</span>{% endif %}
@@ -2472,65 +2695,85 @@ tr.e6-partial-row { background: #fffcf5; }
         </div>
         {% include "payroll/includes/category_legend.html" with active="admin-in-house" %}
             <div class="table-wrap">
-            <table id="adminInhouseTable">
+            <table id="adminInhouseTable" class="tbl-compact">
                 <thead>
+                    {% comment %}
+                    Two-row banded header, the same treatment (and the same
+                    hues for the same meanings) as the Summary tab's
+                    per-employee table. The column ORDER is unchanged — the
+                    bands were drawn around the groups the columns already
+                    formed, so nothing moved on a page people read daily.
+                    Deduction sits inside ATTENDANCE because that is what it
+                    is: the money value of the absent/half/late days beside it.
+                    {% endcomment %}
                     <tr>
-                        <th>Name</th>
-                        <th class="text-right gp-col">Basic</th>
-                        <th class="text-right gp-col">Housing</th>
-                        <th class="text-right gp-col">Transport</th>
-                        <th class="text-right gp-col">Other</th>
-                        <th class="text-right gp-col" title="Basic + Housing + Transport + Other — the gross salary">Gross Total</th>
-                        <th class="text-right">Full Days</th>
-                        <th class="text-right">Half Days</th>
-                        <th class="text-right">Absent</th>
-                        <th class="text-right">Late</th>
-                        <th class="text-right">Deduction</th>
-                        <th class="text-right">Incentives</th>
-                        <th class="text-right">Reductions</th>
-                        <th class="text-right">Commission</th>
-                        <th class="text-right th-aed">Net (AED)</th>
-                        <th class="text-right th-inr" title="₹ = INR (blue) · Rs. = NPR (amber)">Net (INR/NPR)</th>
-                        <th class="text-center">Actions</th>
+                        <th rowspan="2">Name</th>
+                        <th class="text-center e6-grp e6-grp-gross" colspan="5" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
+                        <th class="text-center e6-grp" colspan="5" title="Days in the pay period, and the deduction they price out to at the daily rate.">ATTENDANCE</th>
+                        <th class="text-center e6-grp e6-grp-inc" colspan="3" title="Adjustments recorded against this month, plus DSA commission.">ADJUSTMENTS</th>
+                        <th class="text-center e6-grp e6-grp-net" colspan="2" title="Net payroll for the period, in the currency the employee is actually paid in.">NET PAYROLL</th>
+                        <th class="text-center" rowspan="2">Actions</th>
+                    </tr>
+                    <tr>
+                        <th class="text-right e6-sub e6-sub-gross gp-col grp-edge">Basic</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col">Housing</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col">Transport</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col">Other</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col sub-total" title="Basic + Housing + Transport + Other — the gross salary">Gross Total</th>
+                        <th class="text-right e6-sub grp-edge">Full Days</th>
+                        <th class="text-right e6-sub">Half Days</th>
+                        <th class="text-right e6-sub">Absent</th>
+                        <th class="text-right e6-sub">Late</th>
+                        <th class="text-right e6-sub sub-total">Deduction</th>
+                        <th class="text-right e6-sub e6-sub-add grp-edge">Incentives</th>
+                        <th class="text-right e6-sub e6-sub-add">Reductions</th>
+                        <th class="text-right e6-sub e6-sub-add">Commission</th>
+                        <th class="text-right e6-sub e6-sub-net grp-edge th-aed">Net (AED)</th>
+                        <th class="text-right e6-sub e6-sub-net th-inr" title="₹ = INR (blue) · Rs. = NPR (amber)">Net (INR/NPR)</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for row in admin_inhouse_rows %}
                     <tr class="row-{{ row.currency|lower }}{% if row.is_paid %} paid-row{% endif %}" data-emp-id="{{ row.employee.id }}" data-emp-type="inhouse" data-visa="{{ row.employee.visa_provider|default:'own' }}">
                         <td>
-                            <span class="cat-dot cat-swatch-admin-in-house" title="Admin In House"></span><div>{{ row.employee.name }}</div>
-                            {% if row.employee.designation %}<div class="muted">{{ row.employee.designation }}</div>{% endif %}
-                            {% if row.employee.payroll_type == 'performance' %}<span class="badge-perf section-badge">Performance</span>{% endif %}
+                            <div class="emp-cell">
+                                <span class="cat-dot cat-swatch-admin-in-house" title="Admin In House"></span>
+                                <span class="emp-cell-name">{{ row.employee.name }}</span>
+                                {% if row.employee.payroll_type == 'performance' %}<span class="badge-perf section-badge">Performance</span>{% endif %}
+                                {% if row.employee.designation %}<span class="emp-cell-sub" title="{{ row.employee.designation }}">{{ row.employee.designation }}</span>{% endif %}
+                            </div>
                         </td>
                         {% if row.has_salary_structure %}
-                        <td class="text-right num gp-col">{{ row.basic_salary|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col grp-edge">{{ row.basic_salary|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ row.housing_allowance|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ row.transport_allowance|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ row.other_allowance_amt|floatformat:2|intcomma }}</td>
-                        <td class="text-right num gp-col" style="font-weight:600;">{{ row.salary|floatformat:2|intcomma }}{% if row.is_estimated %}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;" title="Remote employees have no formal salary structure on file — this is an estimated 40% Basic / 60% Other split, not itemized payroll data.">estimated</div>{% endif %}</td>
+                        <td class="text-right num gp-col sub-total">{{ row.salary|floatformat:2|intcomma }}{% if row.is_estimated %}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;" title="{{ row.estimated_reason|default:'Remote employees have no formal salary structure on file — this is an estimated 40% Basic / 60% Other split, not itemized payroll data.' }}">estimated</div>{% endif %}</td>
                         {% else %}
+                        <td class="text-right muted gp-col grp-edge">—</td>
                         <td class="text-right muted gp-col">—</td>
                         <td class="text-right muted gp-col">—</td>
                         <td class="text-right muted gp-col">—</td>
-                        <td class="text-right muted gp-col">—</td>
-                        <td class="text-right num gp-col" style="font-weight:600;">{{ row.salary|floatformat:2|intcomma }}<div class="muted" style="font-size:0.62rem;white-space:nowrap;font-weight:400;" title="No approved salary structure on file — this is the flat salary, not an itemized breakdown">&#9888; no structure</div></td>
+                        <td class="text-right num gp-col sub-total">{{ row.salary|floatformat:2|intcomma }}<div class="muted" style="font-size:0.62rem;white-space:nowrap;font-weight:400;" title="No approved salary structure on file — this is the flat salary, not an itemized breakdown">&#9888; no structure</div></td>
                         {% endif %}
-                        <td class="text-right num">{{ row.full_days }}</td>
+                        <td class="text-right num grp-edge">{{ row.full_days }}</td>
                         <td class="text-right num">{{ row.half_days }}</td>
                         <td class="text-right num {% if row.absent_days > 0 %}val-negative{% endif %}">{{ row.absent_days }}</td>
                         <td class="text-right num {% if row.late_days > 0 %}val-negative{% endif %}">{{ row.late_days }}{% if row.late_half_days > 0 %}<span class="muted"> (×{{ row.late_half_days }}½)</span>{% endif %}</td>
-                        <td class="text-right num {% if row.deduction > 0 %}val-negative{% endif %}">{{ row.deduction|floatformat:2|intcomma }}</td>
-                        <td class="text-right num {% if row.incentives > 0 %}val-positive{% endif %}">{{ row.incentives|floatformat:2|intcomma }}</td>
+                        <td class="text-right num sub-total {% if row.deduction > 0 %}val-negative{% endif %}">{{ row.deduction|floatformat:2|intcomma }}</td>
+                        <td class="text-right num grp-edge {% if row.incentives > 0 %}val-positive{% endif %}">{{ row.incentives|floatformat:2|intcomma }}</td>
                         <td class="text-right num {% if row.reductions > 0 %}val-negative{% endif %}">{{ row.reductions|floatformat:2|intcomma }}</td>
                         <td class="text-right num {% if row.commission > 0 %}val-positive{% endif %}">
                             <button class="bank-btn" onclick="openBankModal('{{ row.employee.id }}','inhouse','{{ row.employee.name }}')">{{ row.commission|floatformat:2|intcomma }}</button>
                         </td>
-                        <td class="text-right num val-blue">{% if row.currency == 'AED' %}<span class="csym csym-aed">AED</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                        <td class="text-right num val-blue grp-edge">{% if row.currency == 'AED' %}<span class="csym csym-aed">AED</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-center">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" style="margin-bottom:2px;display:block;cursor:pointer;" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><div class="muted" style="font-size:0.65rem;margin-bottom:4px;">{{ row.paid_at|date:"d M Y" }}</div>{% else %}<span class="e6-badge-unpaid" style="display:block;margin-bottom:4px;" title="Not yet paid">UNPAID</span>{% endif %}
-                            <button class="adj-btn" onclick="openAdjModal('{{ row.employee.id }}','inhouse','{{ row.employee.name }}')">+ Adjust</button>
-                            <a href="{% url 'download_payslip' 'inhouse' row.employee.id %}?month={{ selected_month }}&year={{ selected_year }}" class="adj-btn" style="text-decoration:none;">Payslip</a>
+                            <div class="act-cell">
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            <button type="button" class="icon-btn" aria-label="Adjustments" onclick="openAdjModal('{{ row.employee.id }}','inhouse','{{ row.employee.name }}')" title="Adjustments — what was recorded for this month. Closed to new entries; additions go through Deductions &amp; Additions."><svg><use href="#i-adjust"/></svg></button>
+                            <a href="{% url 'download_payslip' 'inhouse' row.employee.id %}?month={{ selected_month }}&year={{ selected_year }}" class="icon-btn" aria-label="Payslip" title="Payslip"><svg><use href="#i-payslip"/></svg></a>
+                            </div>
                         </td>
                     </tr>
                     {% empty %}
@@ -2540,18 +2783,25 @@ tr.e6-partial-row { background: #fffcf5; }
                 {% if admin_inhouse_rows %}
                 <tfoot>
                     <tr>
+                        {% comment %}
+                        The stray empty cell that used to open this row put
+                        every salary-component sum one column to the right of
+                        its own heading — Basic's total sat under "Housing",
+                        and the Gross Total column showed the Other sum. The
+                        counts matched the header, so nothing looked broken.
+                        {% endcomment %}
                         <td><strong>Total</strong></td>
-                        <td></td>
-                        <td class="text-right num gp-col">{{ admin_inhouse_rows|dictsumby:"basic_salary"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col grp-edge">{{ admin_inhouse_rows|dictsumby:"basic_salary"|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ admin_inhouse_rows|dictsumby:"housing_allowance"|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ admin_inhouse_rows|dictsumby:"transport_allowance"|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ admin_inhouse_rows|dictsumby:"other_allowance_amt"|floatformat:2|intcomma }}</td>
-                        <td></td><td></td><td></td><td></td>
-                        <td class="text-right num val-negative">{{ admin_inhouse_rows|dictsumby:"deduction"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-positive">{{ admin_inhouse_rows|dictsumby:"incentives"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col sub-total">{{ admin_inhouse_rows|dictsumby:"salary"|floatformat:2|intcomma }}</td>
+                        <td class="grp-edge"></td><td></td><td></td><td></td>
+                        <td class="text-right num sub-total val-negative">{{ admin_inhouse_rows|dictsumby:"deduction"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num grp-edge val-positive">{{ admin_inhouse_rows|dictsumby:"incentives"|floatformat:2|intcomma }}</td>
                         <td class="text-right num val-negative">{{ admin_inhouse_rows|dictsumby:"reductions"|floatformat:2|intcomma }}</td>
                         <td class="text-right num">{{ admin_inhouse_rows|dictsumby:"commission"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-blue"><span class="csym csym-aed">AED</span> {{ admin_inhouse_totals.aed|floatformat:2|intcomma }}</td>
+                        <td class="text-right num val-blue grp-edge"><span class="csym csym-aed">AED</span> {{ admin_inhouse_totals.aed|floatformat:2|intcomma }}</td>
                         <td class="text-right num val-inr">{% if admin_inhouse_totals.inr %}<span class="csym csym-inr">₹</span> {{ admin_inhouse_totals.inr|floatformat:2|intcomma }}{% endif %}{% if admin_inhouse_totals.npr %} <span class="csym csym-npr">Rs.</span> {{ admin_inhouse_totals.npr|floatformat:2|intcomma }}{% endif %}{% if not admin_inhouse_totals.inr and not admin_inhouse_totals.npr %}—{% endif %}</td>
                         <td></td>
                     </tr>
@@ -2586,46 +2836,55 @@ tr.e6-partial-row { background: #fffcf5; }
         </div>
         {% include "payroll/includes/category_legend.html" with active="admin-remote" %}
             <div class="table-wrap">
-            <table id="adminRemoteTable">
+            <table id="adminRemoteTable" class="tbl-compact">
                 <thead>
                     <tr>
-                        <th>Name</th>
-                        <th class="text-right gp-col">Basic</th>
-                        <th class="text-right gp-col">Housing</th>
-                        <th class="text-right gp-col">Transport</th>
-                        <th class="text-right gp-col">Other</th>
-                        <th class="text-right gp-col" title="Basic + Housing + Transport + Other — the gross salary">Gross Total</th>
-                        <th class="text-right">Present Days</th>
-                        <th class="text-right">Absent Days</th>
-                        <th class="text-right">Deduction</th>
-                        <th class="text-right">Incentives</th>
-                        <th class="text-right">Reductions</th>
-                        <th class="text-right th-aed">Net (AED)</th>
-                        <th class="text-right th-inr" title="₹ = INR (blue) · Rs. = NPR (amber)">Net (INR/NPR)</th>
-                        <th class="text-center">Actions</th>
+                        <th rowspan="2">Name</th>
+                        <th class="text-center e6-grp e6-grp-gross" colspan="5" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
+                        <th class="text-center e6-grp" colspan="3" title="Days in the pay period, and the deduction they price out to at the daily rate.">ATTENDANCE</th>
+                        <th class="text-center e6-grp e6-grp-inc" colspan="2" title="Adjustments recorded against this month.">ADJUSTMENTS</th>
+                        <th class="text-center e6-grp e6-grp-net" colspan="2" title="Net payroll for the period, in the currency the employee is actually paid in.">NET PAYROLL</th>
+                        <th class="text-center" rowspan="2">Actions</th>
+                    </tr>
+                    <tr>
+                        <th class="text-right e6-sub e6-sub-gross gp-col grp-edge">Basic</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col">Housing</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col">Transport</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col">Other</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col sub-total" title="Basic + Housing + Transport + Other — the gross salary">Gross Total</th>
+                        <th class="text-right e6-sub grp-edge">Present Days</th>
+                        <th class="text-right e6-sub">Absent Days</th>
+                        <th class="text-right e6-sub sub-total">Deduction</th>
+                        <th class="text-right e6-sub e6-sub-add grp-edge">Incentives</th>
+                        <th class="text-right e6-sub e6-sub-add">Reductions</th>
+                        <th class="text-right e6-sub e6-sub-net grp-edge th-aed">Net (AED)</th>
+                        <th class="text-right e6-sub e6-sub-net th-inr" title="₹ = INR (blue) · Rs. = NPR (amber)">Net (INR/NPR)</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for row in admin_remote_rows %}
                     <tr class="row-{{ row.currency|lower }}{% if row.is_paid %} paid-row{% endif %}" data-emp-id="{{ row.employee.id }}" data-emp-type="remote" data-visa="{{ row.employee.visa_provider|default:'own' }}">
                         <td>
-                            <span class="cat-dot cat-swatch-admin-remote" title="Admin Remote"></span><div>{{ row.employee.name }}</div>
-                            <span class="curr-{{ row.currency|lower }}">{{ row.currency }}</span>
+                            <div class="emp-cell">
+                                <span class="cat-dot cat-swatch-admin-remote" title="Admin Remote"></span>
+                                <span class="emp-cell-name">{{ row.employee.name }}</span>
+                                <span class="curr-{{ row.currency|lower }}">{{ row.currency }}</span>
+                            </div>
                         </td>
                         {% if row.has_salary_structure %}
-                        <td class="text-right num gp-col">{{ row.basic_salary|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col grp-edge">{{ row.basic_salary|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ row.housing_allowance|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ row.transport_allowance|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ row.other_allowance_amt|floatformat:2|intcomma }}</td>
-                        <td class="text-right num gp-col" style="font-weight:600;">{{ row.salary|floatformat:2|intcomma }}{% if row.is_estimated %}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;" title="Remote employees have no formal salary structure on file — this is an estimated 40% Basic / 60% Other split, not itemized payroll data.">estimated</div>{% endif %}</td>
+                        <td class="text-right num gp-col sub-total">{{ row.salary|floatformat:2|intcomma }}{% if row.is_estimated %}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;" title="{{ row.estimated_reason|default:'Remote employees have no formal salary structure on file — this is an estimated 40% Basic / 60% Other split, not itemized payroll data.' }}">estimated</div>{% endif %}</td>
                         {% else %}
+                        <td class="text-right muted gp-col grp-edge">—</td>
                         <td class="text-right muted gp-col">—</td>
                         <td class="text-right muted gp-col">—</td>
                         <td class="text-right muted gp-col">—</td>
-                        <td class="text-right muted gp-col">—</td>
-                        <td class="text-right muted gp-col"><div class="muted" style="font-size:0.62rem;white-space:nowrap;" title="No approved salary structure on file for this employee — breakdown not available">&#9888; no structure</div></td>
+                        <td class="text-right muted gp-col sub-total"><div class="muted" style="font-size:0.62rem;white-space:nowrap;" title="No approved salary structure on file for this employee — breakdown not available">&#9888; no structure</div></td>
                         {% endif %}
-                        <td class="text-right num">
+                        <td class="text-right num grp-edge">
                             {% if row.is_fixed_salary %}
                                 {% if row.absent_days is not None %}{{ row.absent_days|add:0|floatformat:0|intcomma }}{% endif %}
                             {% elif row.is_attendance_based %}
@@ -2635,16 +2894,18 @@ tr.e6-partial-row { background: #fffcf5; }
                         <td class="text-right num {% if row.absent_days > 0 %}val-negative{% endif %}">
                             {% if row.absent_days is not None %}{{ row.absent_days|floatformat:1|intcomma }}{% else %}—{% endif %}
                         </td>
-                        <td class="text-right num {% if row.deduction > 0 %}val-negative{% endif %}">
+                        <td class="text-right num sub-total {% if row.deduction > 0 %}val-negative{% endif %}">
                             {% if row.deduction %}{{ row.deduction|floatformat:2|intcomma }}{% else %}—{% endif %}
                         </td>
-                        <td class="text-right num val-positive">{{ row.incentives|floatformat:2|intcomma }}</td>
+                        <td class="text-right num grp-edge val-positive">{{ row.incentives|floatformat:2|intcomma }}</td>
                         <td class="text-right num val-negative">{{ row.reductions|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-blue">{% if row.currency == 'AED' %}<span class="csym csym-aed">AED</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                        <td class="text-right num val-blue grp-edge">{% if row.currency == 'AED' %}<span class="csym csym-aed">AED</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-center">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" style="margin-bottom:2px;display:block;cursor:pointer;" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><div class="muted" style="font-size:0.65rem;margin-bottom:4px;">{{ row.paid_at|date:"d M Y" }}</div>{% else %}<span class="e6-badge-unpaid" style="display:block;margin-bottom:4px;" title="Not yet paid">UNPAID</span>{% endif %}
-                            <button class="adj-btn" onclick="openAdjModal('{{ row.employee.id }}','remote','{{ row.employee.name }}')">+ Adjust</button>
+                            <div class="act-cell">
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            <button type="button" class="icon-btn" aria-label="Adjustments" onclick="openAdjModal('{{ row.employee.id }}','remote','{{ row.employee.name }}')" title="Adjustments — what was recorded for this month. Closed to new entries; additions go through Deductions &amp; Additions."><svg><use href="#i-adjust"/></svg></button>
+                            </div>
                         </td>
                     </tr>
                     {% empty %}
@@ -2654,17 +2915,25 @@ tr.e6-partial-row { background: #fffcf5; }
                 {% if admin_remote_rows %}
                 <tfoot>
                     <tr>
-                        <td><strong>Total</strong></td><td></td>
-                        <td class="text-right num gp-col">{{ admin_remote_rows|dictsumby:"basic_salary"|floatformat:2|intcomma }}</td>
+                        {% comment %}
+                        The stray empty cell that used to open this row put
+                        every salary-component sum one column to the right of
+                        its own heading — Basic's total sat under "Housing",
+                        and the Gross Total column showed the Other sum. The
+                        counts matched the header, so nothing looked broken.
+                        {% endcomment %}
+                        <td><strong>Total</strong></td>
+                        <td class="text-right num gp-col grp-edge">{{ admin_remote_rows|dictsumby:"basic_salary"|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ admin_remote_rows|dictsumby:"housing_allowance"|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ admin_remote_rows|dictsumby:"transport_allowance"|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ admin_remote_rows|dictsumby:"other_allowance_amt"|floatformat:2|intcomma }}</td>
-                        <td></td>
+                        <td class="text-right num gp-col sub-total">{{ admin_remote_rows|dictsumby:"salary"|floatformat:2|intcomma }}</td>
+                        <td class="grp-edge"></td>
                         <td class="text-right num val-negative">{{ admin_remote_rows|dictsumby:"absent_days"|floatformat:1|intcomma }}</td>
-                        <td class="text-right num val-negative">{{ admin_remote_rows|dictsumby:"deduction"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-positive">{{ admin_remote_rows|dictsumby:"incentives"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num sub-total val-negative">{{ admin_remote_rows|dictsumby:"deduction"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num grp-edge val-positive">{{ admin_remote_rows|dictsumby:"incentives"|floatformat:2|intcomma }}</td>
                         <td class="text-right num val-negative">{{ admin_remote_rows|dictsumby:"reductions"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-blue"><span class="csym csym-aed">AED</span> {{ admin_remote_totals.aed|floatformat:2|intcomma }}</td>
+                        <td class="text-right num val-blue grp-edge"><span class="csym csym-aed">AED</span> {{ admin_remote_totals.aed|floatformat:2|intcomma }}</td>
                         <td class="text-right num val-inr">{% if admin_remote_totals.inr %}<span class="csym csym-inr">₹</span> {{ admin_remote_totals.inr|floatformat:2|intcomma }}{% endif %}{% if admin_remote_totals.npr %} <span class="csym csym-npr">Rs.</span> {{ admin_remote_totals.npr|floatformat:2|intcomma }}{% endif %}{% if not admin_remote_totals.inr and not admin_remote_totals.npr %}—{% endif %}</td>
                         <td></td>
                     </tr>
@@ -2704,40 +2973,62 @@ tr.e6-partial-row { background: #fffcf5; }
         </div>
         {% include "payroll/includes/category_legend.html" with active="sales-perf-remote" %}
             <div class="table-wrap">
-            <table id="salesPerfRemoteTable">
+            <table id="salesPerfRemoteTable" class="tbl-compact">
                 <thead>
+                    {% comment %}
+                    The bank band spans one column per bank, and exactly one
+                    when there are no banks: the body's empty-loop branch
+                    still renders a single placeholder cell, so a colspan of 0
+                    would leave the header a column short of the rows.
+                    {% endcomment %}
                     <tr>
-                        <th>Name</th>
-                        <th class="text-right gp-col">Basic</th>
-                        <th class="text-right gp-col">Housing</th>
-                        <th class="text-right gp-col">Transport</th>
-                        <th class="text-right gp-col">Other</th>
-                        <th class="text-right gp-col" title="Basic + Housing + Transport + Other — the gross salary">Gross Total</th>
-                        <th class="text-right">Daily Rate</th>
-                        <th class="text-right">Leave Days</th>
-                        <th class="text-right">Half Days</th>
-                        <th class="text-right">Proportional Days</th>
-                        <th class="text-right">Full Days</th>
-                        <th class="text-right">Non-Working (Paid)</th>
-                        <th class="text-right">Net Payroll</th>
+                        <th rowspan="2">Name</th>
+                        <th class="text-center e6-grp e6-grp-gross" colspan="5" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
+                        <th class="text-right" rowspan="2">Daily Rate</th>
+                        <th class="text-center e6-grp" colspan="5" title="How the pay period's days were classified.">ATTENDANCE</th>
+                        <th class="text-center e6-grp" colspan="{{ banks|length|default:'1' }}" title="Accounts funded per bank this month. Hitting the target pays full salary; accounts beyond it earn commission.">BANK SUBMISSIONS</th>
+                        <th class="text-right e6-grp e6-grp-inc" rowspan="2" title="Commission on accounts achieved ABOVE the target, at the flat overflow rate. The accounts up to the target earn no commission — they are what buys the full salary under the target override. Added on top of Net Payroll in the Payroll Summary.">Commission</th>
+                        <th class="text-right e6-grp e6-grp-net" rowspan="2" title="Method 2 attendance pay for the period, before commission, deductions and additions. The Payroll Summary adds commission on top.">Net Payroll</th>
+                        <th class="text-center" rowspan="2">Actions</th>
+                    </tr>
+                    <tr>
+                        <th class="text-right e6-sub e6-sub-gross gp-col grp-edge">Basic</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col">Housing</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col">Transport</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col">Other</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col sub-total" title="Basic + Housing + Transport + Other — the gross salary">Gross Total</th>
+                        <th class="text-right e6-sub grp-edge">Leave Days</th>
+                        <th class="text-right e6-sub">Half Days</th>
+                        <th class="text-right e6-sub">Proportional Days</th>
+                        <th class="text-right e6-sub">Full Days</th>
+                        <th class="text-right e6-sub">Non-Working (Paid)</th>
+                        {% for bank in banks %}<th class="text-right e6-sub{% if forloop.first %} grp-edge{% endif %}">{{ bank.name }}</th>{% empty %}<th class="text-right e6-sub grp-edge">Accounts</th>{% endfor %}
                     </tr>
                 </thead>
                 <tbody>
                     {% for row in sales_perf_test_rows %}
-                    <tr class="row-{{ row.currency|lower }}" data-emp-id="{{ row.employee.id }}" data-emp-type="remote"
-                        data-visa="{{ row.employee.visa_provider|default:'own' }}">
+                    {% comment %}
+                    Paid state is carried from the employee's live
+                    Sales:Performance row, so this tab marks a paid month the
+                    same way every other tab does. The FIGURES stay Method 2's
+                    own -- only the payment state is shared.
+                    {% endcomment %}
+                    <tr class="row-{{ row.currency|lower }}{% if row.is_paid %} paid-row{% endif %}" data-emp-id="{{ row.employee.id }}" data-emp-type="remote"
+                        data-visa="{{ row.employee.visa_provider|default:'own' }}" data-pay-status="{{ row.pay_status|default:'unpaid' }}">
                         <td>
-                            <span class="cat-dot cat-swatch-sales-perf-remote" title="Sales Perf Remote"></span><div>{{ row.employee.name }}</div>
-                            <span class="curr-{{ row.currency|lower }}">{{ row.currency }}</span>
-                            <span class="type-remote">Remote</span>
-                            {% if row.target_achieved %}<span class="section-badge badge-perf" title="Hit 4-account target — paid full salary regardless of attendance">Target Hit</span>{% endif %}
+                            <div class="emp-cell">
+                                <span class="cat-dot cat-swatch-sales-perf-remote" title="Sales Perf Remote"></span>
+                                <span class="emp-cell-name">{{ row.employee.name }}</span>
+                                <span class="curr-{{ row.currency|lower }}">{{ row.currency }}</span>
+                                {% if row.target_achieved %}<span class="section-badge badge-perf" title="Hit 4-account target — paid full salary regardless of attendance">Target Hit</span>{% endif %}
+                            </div>
                         </td>
                         {% if row.has_salary_structure %}
                         <td class="text-right num gp-col">{{ row.basic_salary|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ row.housing_allowance|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ row.transport_allowance|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ row.other_allowance_amt|floatformat:2|intcomma }}</td>
-                        <td class="text-right num gp-col" style="font-weight:600;">{{ row.salary|floatformat:2|intcomma }}{% if row.is_estimated %}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;" title="Remote employees have no formal salary structure on file — this is an estimated 40% Basic / 60% Other split, not itemized payroll data.">estimated</div>{% endif %}</td>
+                        <td class="text-right num gp-col" style="font-weight:600;">{{ row.salary|floatformat:2|intcomma }}{% if row.is_estimated %}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;" title="{{ row.estimated_reason|default:'Remote employees have no formal salary structure on file — this is an estimated 40% Basic / 60% Other split, not itemized payroll data.' }}">estimated</div>{% endif %}</td>
                         {% else %}
                         <td class="text-right muted gp-col">—</td>
                         <td class="text-right muted gp-col">—</td>
@@ -2745,38 +3036,76 @@ tr.e6-partial-row { background: #fffcf5; }
                         <td class="text-right muted gp-col">—</td>
                         <td class="text-right muted gp-col"><div class="muted" style="font-size:0.62rem;white-space:nowrap;" title="No approved salary structure on file for this employee — breakdown not available">&#9888; no structure</div></td>
                         {% endif %}
-                        <td class="text-right num">{% if row.daily_rate %}{{ row.daily_rate|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
-                        <td class="text-right num {% if row.leave_days > 0 %}val-negative{% endif %}">{{ row.leave_days }}</td>
+                        <td class="text-right num grp-edge">{% if row.daily_rate %}{{ row.daily_rate|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                        <td class="text-right num grp-edge {% if row.leave_days > 0 %}val-negative{% endif %}">{{ row.leave_days }}</td>
                         <td class="text-right num">{{ row.half_days }}</td>
                         <td class="text-right num">{{ row.proportional_days }}</td>
                         <td class="text-right num val-positive">{{ row.full_days }}</td>
                         <td class="text-right num muted">{{ row.non_working_days }}</td>
-                        <td class="text-right num val-blue">
+                        {% for count in row.bank_counts_list %}
+                        <td class="text-right num{% if forloop.first %} grp-edge{% endif %} {% if count > 0 %}val-positive{% endif %}">{% if count %}{{ count }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                        {% empty %}
+                        <td class="muted text-right grp-edge">—</td>
+                        {% endfor %}
+                        <td class="text-right num grp-edge {% if row.live_commission > 0 %}val-positive{% endif %}">
+                            {% if row.live_commission > 0 %}<span class="csym {% if row.currency == 'INR' %}csym-inr{% elif row.currency == 'NPR' %}csym-npr{% else %}csym-aed{% endif %}">{% if row.currency == 'INR' %}₹{% elif row.currency == 'NPR' %}Rs.{% else %}AED{% endif %}</span> {{ row.live_commission|floatformat:2|intcomma }}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;">{{ row.overflow_accounts }} above target</div>{% elif row.target_achieved %}<span class="muted" title="Target met, but no accounts above it — the target itself is paid as full salary, not as commission.">—</span>{% else %}<span class="muted" title="Target not met — no commission is earned.">—</span>{% endif %}
+                        </td>
+                        <td class="text-right num val-blue grp-edge">
                             <span class="csym {% if row.currency == 'INR' %}csym-inr{% elif row.currency == 'NPR' %}csym-npr{% else %}csym-aed{% endif %}">{% if row.currency == 'INR' %}₹{% elif row.currency == 'NPR' %}Rs.{% else %}AED{% endif %}</span> {{ row.net_payroll_test|floatformat:2|intcomma }}
+                        </td>
+                        <td class="text-center">
+                            <div class="act-cell">
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','remote')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            <button type="button" class="icon-btn" aria-label="Edit bank submissions" onclick="openBankModal('{{ row.employee.id }}','remote','{{ row.employee.name }}')" title="Edit bank submissions"><svg><use href="#i-edit"/></svg></button>
+                            </div>
                         </td>
                     </tr>
                     {% empty %}
-                    <tr class="empty-row"><td colspan="13">No remote performance-based sales employees found</td></tr>
+                    <tr class="empty-row"><td colspan="{{ banks|length|default:1|add:15 }}">No remote performance-based sales employees found</td></tr>
                     {% endfor %}
                 </tbody>
                 {% if sales_perf_test_rows %}
                 <tfoot>
                     <tr>
-                        <td><strong>Total</strong></td><td></td>
-                        <td class="text-right num gp-col">{{ sales_perf_test_rows|dictsumby:"basic_salary"|floatformat:2|intcomma }}</td>
+                        {% comment %}
+                        The stray empty cell that used to open this row put
+                        every salary-component sum one column to the right of
+                        its own heading — Basic's total sat under "Housing",
+                        and the Gross Total column showed the Other sum. The
+                        counts matched the header, so nothing looked broken.
+                        {% endcomment %}
+                        <td><strong>Total</strong></td>
+                        <td class="text-right num gp-col grp-edge">{{ sales_perf_test_rows|dictsumby:"basic_salary"|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ sales_perf_test_rows|dictsumby:"housing_allowance"|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ sales_perf_test_rows|dictsumby:"transport_allowance"|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ sales_perf_test_rows|dictsumby:"other_allowance_amt"|floatformat:2|intcomma }}</td>
-                        <td></td>
-                        <td class="text-right num">{{ sales_perf_test_rows|dictsumby:"leave_days" }}</td>
+                        <td class="text-right num gp-col sub-total">{{ sales_perf_test_rows|dictsumby:"salary"|floatformat:2|intcomma }}</td>
+                        <td class="grp-edge"></td>
+                        <td class="text-right num grp-edge">{{ sales_perf_test_rows|dictsumby:"leave_days" }}</td>
                         <td class="text-right num">{{ sales_perf_test_rows|dictsumby:"half_days" }}</td>
                         <td class="text-right num">{{ sales_perf_test_rows|dictsumby:"proportional_days" }}</td>
                         <td class="text-right num">{{ sales_perf_test_rows|dictsumby:"full_days" }}</td>
                         <td class="text-right num">{{ sales_perf_test_rows|dictsumby:"non_working_days" }}</td>
-                        <td class="text-right num val-blue">
-                            <span class="csym csym-aed">AED</span> {{ sales_perf_test_totals.test_net_aed|floatformat:2|intcomma }}
-                            {% if sales_perf_test_totals.test_net_inr %}<div class="muted"><span class="csym csym-inr">₹</span> {{ sales_perf_test_totals.test_net_inr|floatformat:2|intcomma }}</div>{% endif %}
+                        {% for total in sales_perf_remote_bank_totals %}<td class="text-right num{% if forloop.first %} grp-edge{% endif %}">{{ total }}</td>{% empty %}<td class="grp-edge"></td>{% endfor %}
+                        {% comment %}
+                        One line per currency, never one summed figure: these
+                        rows are paid in AED, INR and NPR. A currency with a
+                        zero total is left out; AED always shows so the cell is
+                        never blank.
+                        {% endcomment %}
+                        {% with ct=sales_perf_remote_commission_totals nt=sales_perf_test_totals %}
+                        <td class="text-right num grp-edge" style="white-space:nowrap;">
+                            <div><span class="csym csym-aed">AED</span> {{ ct.AED|floatformat:2|intcomma }}</div>
+                            {% if ct.INR %}<div><span class="csym csym-inr">₹</span> {{ ct.INR|floatformat:2|intcomma }}</div>{% endif %}
+                            {% if ct.NPR %}<div><span class="csym csym-npr">Rs.</span> {{ ct.NPR|floatformat:2|intcomma }}</div>{% endif %}
                         </td>
+                        <td class="text-right num val-blue grp-edge" style="white-space:nowrap;">
+                            <div><span class="csym csym-aed">AED</span> {{ nt.test_net_aed|floatformat:2|intcomma }}</div>
+                            {% if nt.test_net_inr %}<div><span class="csym csym-inr">₹</span> {{ nt.test_net_inr|floatformat:2|intcomma }}</div>{% endif %}
+                            {% if nt.test_net_npr %}<div><span class="csym csym-npr">Rs.</span> {{ nt.test_net_npr|floatformat:2|intcomma }}</div>{% endif %}
+                        </td>
+                        {% endwith %}
+                        <td></td>
                     </tr>
                 </tfoot>
                 {% endif %}
@@ -2809,23 +3138,34 @@ tr.e6-partial-row { background: #fffcf5; }
         </div>
         {% include "payroll/includes/category_legend.html" with active="sales-perf-in-house" %}
             <div class="table-wrap">
-            <table id="salesPerfInhouseTable">
+            <table id="salesPerfInhouseTable" class="tbl-compact">
                 <thead>
+                    {% comment %}
+                    The bank band spans one column per bank, and exactly one
+                    when there are no banks: the body's empty-loop branch
+                    still renders a single placeholder cell, so a colspan of 0
+                    would leave the header a column short of the rows.
+                    {% endcomment %}
                     <tr>
-                        <th>Name</th>
-                        <th>Type</th>
-                        <th class="text-right gp-col">Basic</th>
-                        <th class="text-right gp-col">Housing</th>
-                        <th class="text-right gp-col">Transport</th>
-                        <th class="text-right gp-col">Other</th>
-                        <th class="text-right" title="Basic + Housing + Transport + Phone + Other — matches the Base Salary column">Gross Total</th>
-                        <th class="text-right">Deductions</th>
-                        {% for bank in banks %}<th class="text-right">{{ bank.name }}</th>{% endfor %}
-                        <th class="text-right">Commission</th>
-                        <th class="text-right">Incentives</th>
-                        <th class="text-right th-aed">Net (AED)</th>
-                        <th class="text-right th-inr" title="₹ = INR (blue) · Rs. = NPR (amber)">Net (INR/NPR)</th>
-                        <th class="text-center">Actions</th>
+                        <th rowspan="2">Name</th>
+                        <th class="text-center e6-grp e6-grp-gross" colspan="5" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
+                        <th class="text-right e6-grp" rowspan="2">Deductions</th>
+                        <th class="text-center e6-grp" colspan="{{ banks|length|default:'1' }}" title="Accounts funded per bank this month.">BANK SUBMISSIONS</th>
+                        <th class="text-center e6-grp e6-grp-inc" colspan="2" title="Commission earned on those accounts, plus adjustments recorded against this month.">EARNINGS</th>
+                        <th class="text-center e6-grp e6-grp-net" colspan="2" title="Net payroll for the period, in the currency the employee is actually paid in.">NET PAYROLL</th>
+                        <th class="text-center" rowspan="2">Actions</th>
+                    </tr>
+                    <tr>
+                        <th class="text-right e6-sub e6-sub-gross gp-col grp-edge">Basic</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col">Housing</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col">Transport</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col">Other</th>
+                        <th class="text-right e6-sub e6-sub-gross gp-col sub-total" title="Basic + Housing + Transport + Phone + Other — matches the Base Salary column">Gross Total</th>
+                        {% for bank in banks %}<th class="text-right e6-sub{% if forloop.first %} grp-edge{% endif %}">{{ bank.name }}</th>{% empty %}<th class="text-right e6-sub grp-edge">Accounts</th>{% endfor %}
+                        <th class="text-right e6-sub e6-sub-add grp-edge">Commission</th>
+                        <th class="text-right e6-sub e6-sub-add">Incentives</th>
+                        <th class="text-right e6-sub e6-sub-net grp-edge th-aed">Net (AED)</th>
+                        <th class="text-right e6-sub e6-sub-net th-inr" title="₹ = INR (blue) · Rs. = NPR (amber)">Net (INR/NPR)</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -2834,61 +3174,73 @@ tr.e6-partial-row { background: #fffcf5; }
                         data-emp-id="{{ row.employee.id }}" data-emp-type="{{ row.employee_type }}"
                         data-visa="{{ row.employee.visa_provider|default:'own' }}">
                         <td>
-                            <span class="cat-dot cat-swatch-sales-perf-in-house" title="Sales Perf In House"></span><div>{{ row.employee.name }}</div>
-                            <span class="curr-{{ row.currency|lower }}">{{ row.currency }}</span>
-                            {% if row.is_attendance_based %}<span class="muted">Att. Scaled</span>{% endif %}
+                            <div class="emp-cell">
+                                <span class="cat-dot cat-swatch-sales-perf-in-house" title="Sales Perf In House"></span>
+                                <span class="emp-cell-name">{{ row.employee.name }}</span>
+                                <span class="curr-{{ row.currency|lower }}">{{ row.currency }}</span>
+                                {% if row.is_attendance_based %}<span class="emp-cell-sub">Att. Scaled</span>{% endif %}
+                            </div>
                         </td>
-                        <td><span class="type-inhouse">In-House</span></td>
                         {% if row.has_salary_structure %}
-                        <td class="text-right num gp-col">{{ row.basic_salary|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col grp-edge">{{ row.basic_salary|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ row.housing_allowance|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ row.transport_allowance|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ row.other_allowance_amt|floatformat:2|intcomma }}</td>
-                        <td class="text-right num gp-col" style="font-weight:600;">{{ row.salary|floatformat:2|intcomma }}{% if row.is_estimated %}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;" title="Remote employees have no formal salary structure on file — this is an estimated 40% Basic / 60% Other split, not itemized payroll data.">estimated</div>{% endif %}</td>
+                        <td class="text-right num gp-col sub-total">{{ row.salary|floatformat:2|intcomma }}{% if row.is_estimated %}<div class="muted" style="font-size:0.6rem;white-space:nowrap;font-weight:400;" title="{{ row.estimated_reason|default:'Remote employees have no formal salary structure on file — this is an estimated 40% Basic / 60% Other split, not itemized payroll data.' }}">estimated</div>{% endif %}</td>
                         {% else %}
+                        <td class="text-right muted gp-col grp-edge">—</td>
                         <td class="text-right muted gp-col">—</td>
                         <td class="text-right muted gp-col">—</td>
                         <td class="text-right muted gp-col">—</td>
-                        <td class="text-right muted gp-col">—</td>
-                        <td class="text-right muted gp-col"><div class="muted" style="font-size:0.62rem;white-space:nowrap;" title="No approved salary structure on file for this employee — breakdown not available">&#9888; no structure</div></td>
+                        <td class="text-right muted gp-col sub-total"><div class="muted" style="font-size:0.62rem;white-space:nowrap;" title="No approved salary structure on file for this employee — breakdown not available">&#9888; no structure</div></td>
                         {% endif %}
-                        <td class="text-right num {% if row.combined_deductions > 0 %}val-negative{% endif %}">
+                        <td class="text-right num grp-edge {% if row.combined_deductions > 0 %}val-negative{% endif %}">
                             {% if row.combined_deductions %}{{ row.combined_deductions|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}
                         </td>
                         {% for count in row.bank_counts_list %}
-                        <td class="text-right num {% if count > 0 %}val-positive{% endif %}">{% if count %}{{ count }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                        <td class="text-right num{% if forloop.first %} grp-edge{% endif %} {% if count > 0 %}val-positive{% endif %}">{% if count %}{{ count }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         {% empty %}
-                        <td class="muted text-right">—</td>
+                        <td class="muted text-right grp-edge">—</td>
                         {% endfor %}
-                        <td class="text-right num {% if row.commission > 0 %}val-positive{% endif %}">
+                        <td class="text-right num grp-edge {% if row.commission > 0 %}val-positive{% endif %}">
                             {% if row.commission > 0 %}<span class="csym {% if row.currency == 'INR' %}csym-inr{% elif row.currency == 'NPR' %}csym-npr{% else %}csym-aed{% endif %}">{% if row.currency == 'INR' %}₹{% elif row.currency == 'NPR' %}Rs.{% else %}AED{% endif %}</span> {% endif %}{{ row.commission|floatformat:2|intcomma }}
                         </td>
                         <td class="text-right num val-positive">{{ row.incentives|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-blue">{% if row.currency == 'AED' %}<span class="csym csym-aed">AED</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                        <td class="text-right num val-blue grp-edge">{% if row.currency == 'AED' %}<span class="csym csym-aed">AED</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-center">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" style="margin-bottom:2px;display:block;cursor:pointer;" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><div class="muted" style="font-size:0.65rem;margin-bottom:4px;">{{ row.paid_at|date:"d M Y" }}</div>{% else %}<span class="e6-badge-unpaid" style="display:block;margin-bottom:4px;" title="Not yet paid">UNPAID</span>{% endif %}
-                            <button class="bank-btn" onclick="openBankModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')">Edit</button>
-                            <button class="adj-btn" onclick="openAdjModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')">+ Adjust</button>
+                            <div class="act-cell">
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            <button type="button" class="icon-btn" aria-label="Edit bank submissions" onclick="openBankModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')" title="Edit bank submissions"><svg><use href="#i-edit"/></svg></button>
+                            <button type="button" class="icon-btn" aria-label="Adjustments" onclick="openAdjModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')" title="Adjustments — what was recorded for this month. Closed to new entries; additions go through Deductions &amp; Additions."><svg><use href="#i-adjust"/></svg></button>
+                            </div>
                         </td>
                     </tr>
                     {% empty %}
-                    <tr class="empty-row"><td colspan="14">No performance-based in-house sales employees found</td></tr>
+                    <tr class="empty-row"><td colspan="13">No performance-based in-house sales employees found</td></tr>
                     {% endfor %}
                 </tbody>
                 {% if sales_perf_inhouse_rows %}
                 <tfoot>
                     <tr>
-                        <td><strong>Total</strong></td><td></td><td></td>
-                        <td class="text-right num gp-col">{{ sales_perf_inhouse_rows|dictsumby:"basic_salary"|floatformat:2|intcomma }}</td>
+                        {% comment %}
+                        The stray empty cell that used to open this row put
+                        every salary-component sum one column to the right of
+                        its own heading — Basic's total sat under "Housing",
+                        and the Gross Total column showed the Other sum. The
+                        counts matched the header, so nothing looked broken.
+                        {% endcomment %}
+                        <td><strong>Total</strong></td>
+                        <td class="text-right num gp-col grp-edge">{{ sales_perf_inhouse_rows|dictsumby:"basic_salary"|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ sales_perf_inhouse_rows|dictsumby:"housing_allowance"|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ sales_perf_inhouse_rows|dictsumby:"transport_allowance"|floatformat:2|intcomma }}</td>
                         <td class="text-right num gp-col">{{ sales_perf_inhouse_rows|dictsumby:"other_allowance_amt"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-negative">{{ sales_perf_inhouse_rows|dictsumby:"combined_deductions"|floatformat:2|intcomma }}</td>
-                        {% for total in sales_perf_inhouse_bank_totals %}<td class="text-right num">{{ total }}</td>{% endfor %}
-                        <td class="text-right num">{{ sales_perf_inhouse_rows|dictsumby:"commission"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num gp-col sub-total">{{ sales_perf_inhouse_rows|dictsumby:"salary"|floatformat:2|intcomma }}</td>
+                        <td class="text-right num grp-edge val-negative">{{ sales_perf_inhouse_rows|dictsumby:"combined_deductions"|floatformat:2|intcomma }}</td>
+                        {% for total in sales_perf_inhouse_bank_totals %}<td class="text-right num{% if forloop.first %} grp-edge{% endif %}">{{ total }}</td>{% empty %}<td class="grp-edge"></td>{% endfor %}
+                        <td class="text-right num grp-edge">{{ sales_perf_inhouse_rows|dictsumby:"commission"|floatformat:2|intcomma }}</td>
                         <td class="text-right num val-positive">{{ sales_perf_inhouse_rows|dictsumby:"incentives"|floatformat:2|intcomma }}</td>
-                        <td class="text-right num val-blue"><span class="csym csym-aed">AED</span> {{ sales_perf_inhouse_totals.aed|floatformat:2|intcomma }}</td>
+                        <td class="text-right num val-blue grp-edge"><span class="csym csym-aed">AED</span> {{ sales_perf_inhouse_totals.aed|floatformat:2|intcomma }}</td>
                         <td class="text-right num val-inr">{% if sales_perf_inhouse_totals.inr %}<span class="csym csym-inr">₹</span> {{ sales_perf_inhouse_totals.inr|floatformat:2|intcomma }}{% endif %}{% if sales_perf_inhouse_totals.npr %} <span class="csym csym-npr">Rs.</span> {{ sales_perf_inhouse_totals.npr|floatformat:2|intcomma }}{% endif %}{% if not sales_perf_inhouse_totals.inr and not sales_perf_inhouse_totals.npr %}—{% endif %}</td>
                         <td></td>
                     </tr>
@@ -2919,11 +3271,11 @@ tr.e6-partial-row { background: #fffcf5; }
                 <td>{{ p.payment_date|date:"d M Y" }}</td>
                 <td>+{{ p.days_after_exit }}</td>
                 <td>{{ p.get_method_display }} {{ p.reference }}</td>
-                <td style="text-align:right">{{ p.amount|floatformat:2 }}</td>
+                <td style="text-align:right">{{ p.amount|floatformat:2|intcomma }}</td>
             </tr>
             {% endfor %}
             </tbody>
-            <tfoot><tr><td colspan="6"><b>Total settlement payments this month</b></td><td style="text-align:right"><b>{{ settlement_payments_total|floatformat:2 }}</b></td></tr></tfoot>
+            <tfoot><tr><td colspan="6"><b>Total settlement payments this month</b></td><td style="text-align:right"><b>{{ settlement_payments_total|floatformat:2|intcomma }}</b></td></tr></tfoot>
         </table>
     </div>
     {% endif %}
@@ -2966,7 +3318,7 @@ tr.e6-partial-row { background: #fffcf5; }
             </div>
 
             <div class="table-wrap">
-                <table class="dled-list-table" id="dledListTable">
+                <table class="dled-list-table tbl-compact" id="dledListTable">
                     <thead>
                         <tr>
                             <th class="ded-sortable sort-asc" onclick="dledSort(this,'name','text')">Employee</th>
@@ -2991,17 +3343,18 @@ tr.e6-partial-row { background: #fffcf5; }
                             data-hasbal="{% if row.outstanding %}1{% else %}0{% endif %}"
                             onclick="dledOpen('{{ row.employee_type }}', {{ row.employee_id }})">
                             <td>
-                                <span class="ded-emp-name">{{ row.name }}</span>
-                                {% if row.employee_type == 'remote' %}<span class="type-remote">Remote</span>{% endif %}
-                                <span class="curr-{{ row.currency|lower }}">{{ row.currency }}</span>
-                                {% if not row.is_active %}<span class="status-pill status-done">Inactive</span>{% endif %}
-                                <div class="dled-cats" title="{{ row.categories|join:", " }}">{{ row.categories|join:" · " }}{% if row.loan_count %} · {{ row.loan_count }} loan{{ row.loan_count|pluralize }}{% endif %}</div>
-                                {% if row.loan_pending %}<div class="dled-warn" style="font-size:0.7rem;font-weight:600;" title="A loan instalment is scheduled but no payroll deduction has been raised for it">&#9888; {{ row.loan_pending }} loan instalment{{ row.loan_pending|pluralize }} not posted to payroll</div>{% endif %}
-                                {% if row.carryover_open %}<div class="dled-warn" style="font-size:0.7rem;font-weight:600;" title="Payroll could not take this out of an earlier month's pay and is carrying it forward. Open the account to see it, or to waive it.">&#8631; {{ row.carryover_open|floatformat:2|intcomma }} payroll carryover still to deduct</div>{% endif %}
+                                <div class="dled-emp">
+                                    <span class="ded-emp-name">{{ row.name }}</span>
+                                    {% if row.employee_type == 'remote' %}<span class="type-remote">Remote</span>{% endif %}
+                                    <span class="curr-{{ row.currency|lower }}">{{ row.currency }}</span>
+                                    {% if not row.is_active %}<span class="status-pill status-done">Inactive</span>{% endif %}
+                                    <span class="dled-cats" title="{{ row.categories|join:", " }}">{{ row.categories|join:" · " }}{% if row.loan_count %} · {{ row.loan_count }} loan{{ row.loan_count|pluralize }}{% endif %}</span>
+                                    {% if row.loan_pending %}<span class="dled-flag" title="A loan instalment is scheduled but no payroll deduction has been raised for it: {{ row.loan_pending }} instalment{{ row.loan_pending|pluralize }} not posted to payroll">&#9888; {{ row.loan_pending }} not posted</span>{% endif %}
+                                    {% if row.carryover_open %}<span class="dled-flag" title="Payroll could not take {{ row.carryover_open|floatformat:2|intcomma }} out of an earlier month's pay and is carrying it forward. Open the account to see it, or to waive it.">&#8631; {{ row.carryover_open|floatformat:2|intcomma }} carried</span>{% endif %}
+                                </div>
                             </td>
                             <td class="dled-span">
-                                {{ row.first_month }}{% if row.last_month != row.first_month %} &rarr; {{ row.last_month }}{% endif %}
-                                <div class="muted">{{ row.month_span }} month{{ row.month_span|pluralize }}</div>
+                                {{ row.first_month }}{% if row.last_month != row.first_month %} &rarr; {{ row.last_month }}{% endif %}<span class="muted">&middot; {{ row.month_span }} month{{ row.month_span|pluralize }}</span>
                             </td>
                             <td class="text-right num grp-edge stmt-credit">{% if row.total_addition %}{{ row.total_addition|floatformat:2|intcomma }}{% else %}<span class="stmt-dash">—</span>{% endif %}</td>
                             <td class="text-right num stmt-debit">{% if row.total_deduction %}{{ row.total_deduction|floatformat:2|intcomma }}{% else %}<span class="stmt-dash">—</span>{% endif %}</td>
@@ -3061,7 +3414,12 @@ tr.e6-partial-row { background: #fffcf5; }
 
 <!-- ======================= MODALS ======================= -->
 
-<!-- Add Adjustment Modal -->
+<!-- Adjustments Modal — read-only. Adjustments are closed to new entries
+     (bhoopal, 2 Sep 2026): they put money on a payslip that the Deductions &
+     Additions ledger never saw, so a payroll total and the ledger meant to
+     explain it could disagree. Everything already recorded is still shown here
+     and still counts towards its month; there is simply no way to add to it,
+     and no way to delete what is there. -->
 <div class="modal-overlay" id="adjModal">
     <div class="modal" style="min-width:480px;max-width:560px;max-height:85vh;overflow-y:auto;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -3072,33 +3430,21 @@ tr.e6-partial-row { background: #fffcf5; }
         <input type="hidden" id="adjEmpType">
 
         <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#64748b;margin:4px 0 8px;">
-            Existing for <span id="adjExistingMonthLabel"></span>
+            Recorded for <span id="adjExistingMonthLabel"></span>
         </div>
         <div id="adjExistingList" style="margin-bottom:18px;">
             <div class="muted" style="font-size:0.82rem;">Loading…</div>
         </div>
 
-        <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#64748b;margin-bottom:8px;border-top:1px solid #f1f5f9;padding-top:14px;">
-            Add New
-        </div>
-        <div class="form-group">
-            <label class="form-label">Type</label>
-            <select id="adjType" class="form-control">
-                <option value="incentive">Incentive (adds to salary)</option>
-            </select>
-            <div class="muted" style="font-size:0.72rem;margin-top:4px;">Reductions are retired — record salary deductions under <b>Deductions &amp; Additions</b> (type “Other”).</div>
-        </div>
-        <div class="form-group">
-            <label class="form-label">Amount</label>
-            <input type="number" id="adjAmount" class="form-control" placeholder="0.00" step="0.01" min="0">
-        </div>
-        <div class="form-group">
-            <label class="form-label">Reason</label>
-            <input type="text" id="adjReason" class="form-control" placeholder="Brief description">
+        <div class="muted" style="font-size:0.78rem;line-height:1.5;border-top:1px solid #f1f5f9;padding-top:14px;">
+            Adjustments are <b>closed to new entries</b>. What is listed above still counts towards
+            this month's pay, and can be deleted only while nothing has been settled against it —
+            once the month is frozen or the employee is marked paid, the entry locks. To add money to someone's salary, use
+            <b>Deductions &amp; Additions</b> and record it as an <b>Other Addition</b> — it then carries a
+            category, a limit and a month-by-month trail, and shows up in the Deductions tab.
         </div>
         <div class="form-actions">
-            <button class="btn btn-secondary" onclick="closeModal('adjModal')">Cancel</button>
-            <button class="btn btn-primary" onclick="saveAdjustment()">Add Adjustment</button>
+            <button class="btn btn-secondary" onclick="closeModal('adjModal')">Close</button>
         </div>
     </div>
 </div>
@@ -3157,8 +3503,11 @@ tr.e6-partial-row { background: #fffcf5; }
             </select>
         </div>
         <div class="form-group">
-            <label class="form-label">Note (optional)</label>
-            <input type="text" id="dedNote" class="form-control" placeholder="Description or reference">
+            <!-- Required, not optional. 21 of the entries already on record
+                 carry no note at all and can no longer be explained; the
+                 server enforces this too, via DeductionType.requires_note. -->
+            <label class="form-label">Note <span style="color:#b91c1c;">*</span></label>
+            <input type="text" id="dedNote" class="form-control" placeholder="What is this for? e.g. Incentive - Mashreq, WFH half day, clawback Jan" required>
         </div>
         <div class="form-actions">
             <button class="btn btn-secondary" onclick="closeModal('addDedModal')">Cancel</button>
@@ -3233,8 +3582,11 @@ tr.e6-partial-row { background: #fffcf5; }
             row. A grace-band day that fails any of those caps is downgraded to half day pay instead.
             <strong>Target override (INR only):</strong> if an employee's total bank account submissions for the
             month reach 4, they're paid full salary for the period regardless of attendance (marked "Target
-            Hit"). In-house Sales: Performance employees are not shown here since they have no talktime data —
-            see the "Sales Perf: In-House" tab for those.
+            Hit"). <strong>Commission above target:</strong> those first 4 accounts earn no commission on top —
+            reaching the target is what buys the full salary. Every account beyond the 4th earns the flat
+            overflow rate (INR 3,000 each), and that is added to the Payroll Summary net on top of salary. Miss
+            the target and no commission is earned at all. In-house Sales: Performance employees are not shown
+            here since they have no talktime data — see the "Sales Perf: In-House" tab for those.
             <em>Note: per-call data (call duration/internal/CRM-disposition filtering) isn't stored in this
             system, so talktime minutes come directly from the daily call-record total rather than a
             call-by-call filtered total.</em>
@@ -3328,13 +3680,12 @@ tr.e6-partial-row { background: #fffcf5; }
 
         <div class="e6-wps-warn" id="e6WpsWarn" style="display:none;">
             <strong>WPS shortfall.</strong> The difference between the net salary and the amount
-            disbursed will be recorded as an <strong>advance</strong> against each affected employee
-            and scheduled for automatic recovery from next month's payroll. If next month cannot
-            fully recover it, the balance rolls forward through the existing carryover mechanism.
+            disbursed is still <strong>owed to the employee</strong>. It stays outstanding as a balance
+            due on this month — pay it later with Add Payment. Nothing is deducted from next month.
         </div>
         <div class="e6-wps-warn" id="e6PartialWarn" style="display:none;">
             <strong>Partial payment.</strong> The unpaid remainder stays outstanding as a balance
-            against each affected employee. No advance is raised — only WPS shortfalls do that.
+            against each affected employee. Nothing is deducted from next month.
         </div>
 
         <div style="margin-top:16px;padding-top:14px;border-top:1px solid #e8edf3;font-size:0.75rem;color:#64748b;">
@@ -3915,7 +4266,7 @@ function _updateFinalTotals() {
         else if (row.dataset.currency === 'NPR') finalNpr += fs;
         else finalAed += fs;
     });
-    const fmt = n => n.toFixed(2);
+    const fmt = n => n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
     document.getElementById('tfoot-net-aed').textContent = fmt(netAed);
     document.getElementById('tfoot-net-inr').textContent = netInr ? fmt(netInr) : '—';
     document.getElementById('tfoot-net-npr').textContent = netNpr ? fmt(netNpr) : '—';
@@ -3937,6 +4288,30 @@ function _updateFinalTotals() {
     document.getElementById('tfoot-final-inr').innerHTML    = inrNprHtml || '—';
 }
 
+/* ---- Two-row sticky headers ----
+   Every `thead th` is `position: sticky; top: 0`, which is right for a
+   one-row header and wrong for a banded one: both rows pin to the same
+   offset and the sub-header paints over the group band it belongs to. The
+   offset is MEASURED rather than hard-coded because the group row's height
+   varies — its type size differs from the sub row's, and on the Summary
+   table it also carries the GROSS PAY toggle button. A hidden tab panel
+   measures zero, so this re-runs whenever a tab is shown. */
+function syncStickyHeaderOffsets() {
+    document.querySelectorAll('table.tbl-compact > thead').forEach(thead => {
+        const rows = thead.rows;
+        if (rows.length < 2) return;
+        let offset = 0;
+        for (let i = 1; i < rows.length; i++) {
+            const h = rows[i - 1].getBoundingClientRect().height;
+            if (!h) return;   // panel is hidden — leave it for the next show
+            offset += h;
+            for (const th of rows[i].cells) th.style.top = offset + 'px';
+        }
+    });
+}
+document.addEventListener('DOMContentLoaded', syncStickyHeaderOffsets);
+window.addEventListener('resize', syncStickyHeaderOffsets);
+
 /* ---- Tab switching ---- */
 function switchTab(tabId) {
     document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
@@ -3945,6 +4320,7 @@ function switchTab(tabId) {
     event.currentTarget.classList.add('active');
     location.hash = tabId;
     if (_activeVisaFilter !== 'all') filterByVisa(_activeVisaFilter);
+    syncStickyHeaderOffsets();
 }
 
 // Restore active tab from URL hash on load
@@ -4002,15 +4378,17 @@ function confirmDialog(title, message, { okLabel = 'Confirm', danger = true } = 
     return new Promise(resolve => { _confirmModalResolver = resolve; });
 }
 
-/* ---- Adjustment Modal ---- */
+/* ---- Adjustments Modal (read-only) ----
+   Adjustments are closed to new entries: they put money on a payslip that the
+   Deductions & Additions ledger never saw. What is on record is still shown
+   and still counts; the add form and the per-row delete are gone, and the
+   server refuses both regardless of what a stale tab tries to send. */
 const _MONTH_NAMES_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 function openAdjModal(empId, empType, empName) {
     document.getElementById('adjEmpId').value = empId;
     document.getElementById('adjEmpType').value = empType;
     document.getElementById('adjEmpName').textContent = empName;
-    document.getElementById('adjAmount').value = '';
-    document.getElementById('adjReason').value = '';
     document.getElementById('adjExistingMonthLabel').textContent = `${_MONTH_NAMES_SHORT[SELECTED_MONTH-1]} ${SELECTED_YEAR}`;
     openModal('adjModal');
     loadExistingAdjustments(empId, empType);
@@ -4036,7 +4414,9 @@ async function loadExistingAdjustments(empId, empType) {
                     <div style="font-size:0.78rem;color:#64748b;margin-top:3px;word-break:break-word;">${esc(adj.reason)}</div>
                     <div style="font-size:0.68rem;color:#94a3b8;margin-top:2px;">${adj.created_at}</div>
                 </div>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="deleteAdjustmentItem(${adj.id})">Delete</button>
+                ${adj.can_delete
+                    ? `<button type="button" class="adj-del" title="Delete this adjustment" onclick="deleteAdjustment(${adj.id})">&times;</button>`
+                    : `<span class="adj-locked" title="${esc(adj.lock_reason)}">locked</span>`}
             </div>
         `).join('');
     } catch {
@@ -4044,38 +4424,19 @@ async function loadExistingAdjustments(empId, empType) {
     }
 }
 
-async function deleteAdjustmentItem(adjId) {
-    if (!await confirmDialog('Delete Adjustment', 'Delete this adjustment? This cannot be undone.', { okLabel: 'Delete' })) return;
+async function deleteAdjustment(adjId) {
+    if (!await confirmDialog('Delete Adjustment',
+        'Delete this adjustment? It stops counting towards this month\u2019s pay straight away. This cannot be undone.',
+        { okLabel: 'Delete' })) return;
     const r = await fetch(`/payroll/api/adjustments/delete/${adjId}/`, {
-        method: 'POST',
-        headers: {'X-CSRFToken': getCsrf()},
+        method: 'POST', headers: {'X-CSRFToken': getCsrf()},
     });
     const data = await r.json();
+    // Reload rather than dropping the row in place: the adjustment feeds
+    // net_payroll, so removing it re-cuts this employee's final salary and can
+    // change whether a carryover is booked at all \u2014 both server-side.
     if (data.success) { location.reload(); }
     else { alert(data.error || 'Failed to delete adjustment.'); }
-}
-
-async function saveAdjustment() {
-    const empId = document.getElementById('adjEmpId').value;
-    const empType = document.getElementById('adjEmpType').value;
-    const type = document.getElementById('adjType').value;
-    const amount = document.getElementById('adjAmount').value;
-    const reason = document.getElementById('adjReason').value;
-
-    if (!amount || !reason) { alert('Amount and reason are required.'); return; }
-
-    const url = empType === 'inhouse' ? '/payroll/api/adjustments/add/' : '/payroll/api/remote-adjustments/add/';
-    const body = {
-        employee_id: empId, type, amount: parseFloat(amount),
-        reason, year: SELECTED_YEAR, month: SELECTED_MONTH,
-    };
-    const r = await fetch(url, {
-        method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCsrf()},
-        body: JSON.stringify(body),
-    });
-    const data = await r.json();
-    if (data.success) { closeModal('adjModal'); location.reload(); }
-    else { alert(data.error || 'Failed to save adjustment.'); }
 }
 
 /* ---- Deduction Modal ---- */
@@ -4105,6 +4466,7 @@ async function saveDeduction() {
     const note = document.getElementById('dedNote').value;
 
     if (!amount) { alert('Amount is required.'); return; }
+    if (!note.trim()) { alert('A note is required — say what this entry is for.'); return; }
 
     const body = {
         employee_id: empId, emp_type: empType, category,
@@ -4148,7 +4510,7 @@ async function deleteDedEntry(entryId) {
    and one employee's month-by-month account. The list is rendered with the
    page; the account is fetched on open, so the page carries one employee's
    history at a time instead of everybody's. */
-const DLED = { scope: 'all', open: null, cache: {} };
+const DLED = { scope: 'all', open: null, cache: {}, filter: 'all' };
 
 const dledMoney = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // A balance of exactly zero is a result — the account is square — so it
@@ -4299,6 +4661,165 @@ async function dledWaive(coId, skip) {
     }
 }
 
+// One statement line. `bal` is the figure in the Total column: the account's
+// running balance normally, the filtered running total when a category
+// filter is on.
+function dledLineHtml(row, m, bal) {
+    const isBf = row.kind === 'brought_forward';
+    let particular = `<span class="stmt-desc-main">${dledEsc(row.particular)}</span>`;
+    if (isBf) {
+        particular += `<span class="stmt-desc-detail">${dledEsc(row.note)}</span>`;
+    } else {
+        if (row.split_months > 1) {
+            particular += `<span class="stmt-desc-detail">instalment ${row.instalment} of ${row.split_months}</span>`;
+        }
+        // A loan repayment is an ordinary entry to payroll, which is
+        // why it lands in this ledger at all — but as a bare "Loan
+        // Repayment" it is indistinguishable from one raised by hand.
+        // The badge gives the row its loan back.
+        if (row.loan) {
+            particular += `<a class="dled-loan" href="/payroll/loans/" target="_blank"`
+                + ` title="${dledEsc(row.loan.purpose)} loan · instalment ${row.loan.sequence} of ${row.loan.count}`
+                + ` · loan ${dledEsc(row.loan.loan_status)}, instalment ${dledEsc(row.loan.inst_status)}">`
+                + `${dledEsc(row.loan.ref)} · ${row.loan.sequence} of ${row.loan.count}</a>`;
+        }
+        particular += `<span class="stmt-ref">${dledEsc(row.ref)}</span>`;
+        // The delete affordance sits on the instalment that opens the
+        // entry, because deleting removes the entry outright — every
+        // instalment of it, in every month. Hanging one on all six
+        // rows of a six-month split invites the reader to think a
+        // single month can be dropped.
+        if (row.instalment === 1) {
+            particular += `<button type="button" class="stmt-del" title="Delete this entry — all ${row.split_months} instalment${row.split_months === 1 ? '' : 's'}" onclick="deleteDedEntry(${row.entry_id})">&times;</button>`;
+        }
+        if (row.note) {
+            particular += `<div class="stmt-desc-note" title="${dledEsc(row.note)}">${dledEsc(row.note)}</div>`;
+        }
+    }
+    return (`<tr class="stmt-line${isBf ? ' stmt-opening' : ''}">`
+        + `<td class="stmt-date"${isBf ? '' : ` title="raised ${dledEsc(row.date)} · applies to ${dledEsc(m.label)}"`}>${dledEsc(row.date) || '<span class="stmt-dash">—</span>'}</td>`
+        + `<td class="stmt-desc">${particular}</td>`
+        + `<td class="text-right num grp-edge stmt-credit">${row.addition ? dledMoney(row.addition) : '<span class="stmt-dash">—</span>'}</td>`
+        + `<td class="text-right num stmt-debit">${row.deduction ? dledMoney(row.deduction) : '<span class="stmt-dash">—</span>'}</td>`
+        + `<td class="text-right num sub-total stmt-bal ${dledSignClass(bal)}">${dledSigned(bal)}</td></tr>`);
+}
+
+// The filterable categories in one account: every entry category present,
+// grouped by addition/deduction, plus the carryover (balance brought forward
+// and payroll's own carryover) when the account has any.
+const DLED_CARRY = '__carryover';
+function dledCategories(l) {
+    const seen = {};
+    let carry = 0;
+    l.months.forEach(m => {
+        m.rows.forEach(r => {
+            if (r.kind === 'brought_forward') { carry++; return; }
+            const c = seen[r.category] || (seen[r.category] = {
+                value: r.category, label: r.particular, type: r.entry_type, count: 0 });
+            c.count++;
+        });
+        if (m.carryover) carry++;
+    });
+    const list = Object.values(seen).sort((a, b) =>
+        (a.type === b.type ? a.label.localeCompare(b.label) : a.type === 'addition' ? -1 : 1));
+    list.forEach(c => { c.label = (c.type === 'addition' ? 'Addition · ' : 'Deduction · ') + c.label; });
+    if (carry) list.push({ value: DLED_CARRY, label: 'Carryover · balance brought forward', type: 'carry', count: carry });
+    return list;
+}
+
+function dledSetFilter(v) {
+    DLED.filter = v;
+    if (DLED.open) {
+        const l = DLED.cache[DLED.open.type + ':' + DLED.open.id];
+        if (l) dledRender(l);
+    }
+}
+
+// One category across the whole history. Only the matching lines are drawn,
+// and the account-wide figures — running balance, applied, carried — are left
+// out: they describe every category together, and set beside a subset they
+// would read as that category's own. The Total column instead runs the
+// category's own net, so it can be read down like the full statement.
+function dledRenderFiltered(l, cat) {
+    const isCarry = cat.value === DLED_CARRY;
+    const dash = '<span class="stmt-dash">—</span>';
+    const out = [];
+    out.push('<div class="table-wrap stmt-wrap"><table class="stmt-table dled-ledger">');
+    out.push('<colgroup><col style="width:92px"><col>'
+           + '<col style="width:112px"><col style="width:112px"><col style="width:128px"></colgroup>');
+    out.push('<thead><tr><th>Date</th><th>Particular</th>'
+           + '<th class="text-right grp-edge">Addition</th><th class="text-right">Deduction</th>'
+           + `<th class="text-right sub-total">${isCarry ? 'Balance' : 'Running total'}</th></tr></thead><tbody>`);
+
+    let run = 0, totAdd = 0, totDed = 0, months = 0;
+    l.months.forEach(m => {
+        const rows = m.rows.filter(r => isCarry ? r.kind === 'brought_forward'
+                                                : (r.kind === 'entry' && r.category === cat.value));
+        const pend = (!isCarry && cat.value === 'loan_repayment') ? (m.pending_loans || []) : [];
+        const co = isCarry ? m.carryover : null;
+        if (!rows.length && !pend.length && !co) return;
+        months++;
+
+        out.push(`<tr class="stmt-acct"><td colspan="2"><span class="stmt-acct-name">${dledEsc(m.label)}</span>`
+            + (m.is_selected ? '<span class="status-pill status-active">Selected month</span>' : '')
+            + (m.is_paid ? '<span class="status-pill status-paid">Paid</span>'
+                         : '<span class="status-pill status-unpaid">Not paid</span>')
+            + '</td><td class="grp-edge"></td><td></td><td></td></tr>');
+
+        let mAdd = 0, mDed = 0;
+        rows.forEach(r => {
+            if (isCarry) { out.push(dledLineHtml(r, m, r.balance)); return; }
+            run = Math.round((run + r.addition - r.deduction) * 100) / 100;
+            mAdd += r.addition; mDed += r.deduction;
+            out.push(dledLineHtml(r, m, run));
+        });
+        pend.forEach(pl => {
+            out.push('<tr class="stmt-line dled-pending"><td class="stmt-date">' + dash + '</td>'
+                + '<td class="stmt-desc"><span class="stmt-desc-main">Loan instalment not posted</span>'
+                + `<a class="dled-loan" href="/payroll/loans/" target="_blank">${dledEsc(pl.ref)} · ${pl.sequence} of ${pl.count}</a>`
+                + `<div class="stmt-desc-note">${dledMoney(pl.due_amount)} due this month · loan is ${dledEsc(pl.loan_status)}, so nothing has been charged and nothing here counts it</div></td>`
+                + `<td class="text-right num grp-edge">${dash}</td><td class="text-right num">${dash}</td>`
+                + `<td class="text-right num sub-total">${dash}</td></tr>`);
+        });
+        if (co) {
+            out.push('<tr class="stmt-line"><td class="stmt-date">' + dash + '</td>'
+                + `<td class="stmt-desc"><span class="stmt-desc-main">Payroll carryover &rarr; ${dledEsc(co.to_label)}</span>`
+                + dledCarryoverBadge(co) + '</td>'
+                + `<td class="text-right num grp-edge">${dash}</td>`
+                + `<td class="text-right num stmt-debit${co.is_skipped ? ' dled-void' : ''}">${dledMoney(co.amount)}</td>`
+                + `<td class="text-right num sub-total">${dash}</td></tr>`);
+        }
+        if (!isCarry && rows.length) {
+            mAdd = Math.round(mAdd * 100) / 100; mDed = Math.round(mDed * 100) / 100;
+            totAdd += mAdd; totDed += mDed;
+            out.push(`<tr class="stmt-close"><td colspan="2" class="stmt-close-label">Total for ${dledEsc(m.label)}</td>`
+                + `<td class="text-right num grp-edge stmt-close-fig stmt-credit">${mAdd ? dledMoney(mAdd) : dash}</td>`
+                + `<td class="text-right num stmt-close-fig stmt-debit">${mDed ? dledMoney(mDed) : dash}</td>`
+                + `<td class="text-right num sub-total stmt-close-bal ${dledSignClass(run)}">${dledSigned(run)}</td></tr>`);
+        }
+    });
+    out.push('</tbody>');
+
+    // A carryover is a balance at a point in time, so its lines are not
+    // summed: adding up balances brought forward counts the same money once
+    // per month it stayed open.
+    if (!isCarry) {
+        totAdd = Math.round(totAdd * 100) / 100; totDed = Math.round(totDed * 100) / 100;
+        out.push('<tfoot><tr class="dled-foot-open">'
+            + `<td colspan="2">Total &mdash; ${dledEsc(cat.label)}<span class="dled-break-sub">${months} month${months === 1 ? '' : 's'}</span></td>`
+            + `<td class="text-right num grp-edge stmt-credit">${totAdd ? dledMoney(totAdd) : dash}</td>`
+            + `<td class="text-right num stmt-debit">${totDed ? dledMoney(totDed) : dash}</td>`
+            + `<td class="text-right num sub-total ${dledSignClass(run)}">${dledSigned(run)}</td></tr></tfoot>`);
+    }
+    out.push('</table></div>');
+    out.push('<div class="ded-legend">Filtered to <b>' + dledEsc(cat.label) + '</b>. Only months with a matching line are shown. '
+        + (isCarry
+            ? 'Each <b>Balance brought forward</b> line is the whole account carried into that month, not one category; payroll\'s own carryovers are listed with their waive control.'
+            : 'The Total column runs this category alone. The account balance, applied and carried figures cover every category together, so they are hidden while a filter is on &mdash; choose <b>All categories</b> to see them.')
+        + '</div>');
+    return out.join('');
+}
+
 function dledRender(l) {
     const emp = l.employee;
     const bits = [];
@@ -4329,18 +4850,37 @@ function dledRender(l) {
         return;
     }
 
-    const name = dledEsc(emp.name);
-    const out = [];
+    // Category filter. The options are the categories this employee actually
+    // has, so the list never offers a filter that can only come back empty.
+    const cats = dledCategories(l);
+    if (!cats.some(c => c.value === DLED.filter)) DLED.filter = 'all';
+    const filterBar = '<div class="dled-filter"><label for="dled-filter-sel">Show</label>'
+        + '<select id="dled-filter-sel" onchange="dledSetFilter(this.value)">'
+        + '<option value="all">All categories</option>'
+        + cats.map(c => `<option value="${dledEsc(c.value)}"${c.value === DLED.filter ? ' selected' : ''}>`
+            + `${dledEsc(c.label)} (${c.count})</option>`).join('')
+        + '</select></div>';
+    if (DLED.filter !== 'all') {
+        body.innerHTML = filterBar + dledRenderFiltered(l, cats.find(c => c.value === DLED.filter));
+        return;
+    }
+
+    const out = [filterBar];
     out.push('<div class="table-wrap stmt-wrap"><table class="stmt-table dled-ledger">');
-    out.push('<colgroup><col style="width:180px"><col style="width:104px"><col>'
-           + '<col style="width:126px"><col style="width:126px"><col style="width:142px"></colgroup>');
-    out.push('<thead><tr><th>Name</th><th>Date</th><th>Particular</th>'
+    // The Name column is gone: every row of this table is the same employee,
+    // whose name is already in the header above it, so 180px of the width
+    // repeated one fact per line. The date leads instead — it is the one
+    // thing that actually varies row to row and belongs at the left edge of
+    // a statement.
+    out.push('<colgroup><col style="width:92px"><col>'
+           + '<col style="width:112px"><col style="width:112px"><col style="width:128px"></colgroup>');
+    out.push('<thead><tr><th>Date</th><th>Particular</th>'
            + '<th class="text-right grp-edge">Addition</th><th class="text-right">Deduction</th>'
            + '<th class="text-right sub-total">Total</th></tr></thead><tbody>');
 
     l.months.forEach((m, i) => {
         const next = l.months[i + 1];
-        out.push(`<tr class="stmt-acct"><td colspan="3">`
+        out.push(`<tr class="stmt-acct"><td colspan="2">`
             + `<span class="stmt-acct-name">${dledEsc(m.label)}</span>`
             + (m.is_selected ? '<span class="status-pill status-active">Selected month</span>' : '')
             // Whether payroll has applied this month is what decides if its
@@ -4351,46 +4891,23 @@ function dledRender(l) {
                 : '<span class="status-pill status-unpaid" title="No paid salary record for this month">Not paid</span>')
             + '</td><td class="grp-edge"></td><td></td><td></td></tr>');
 
-        m.rows.forEach(row => {
-            const isBf = row.kind === 'brought_forward';
-            let particular = `<span class="stmt-desc-main">${dledEsc(row.particular)}</span>`;
-            if (isBf) {
-                particular += `<span class="stmt-desc-detail">${dledEsc(row.note)}</span>`;
-            } else {
-                if (row.split_months > 1) {
-                    particular += `<span class="stmt-desc-detail">instalment ${row.instalment} of ${row.split_months}</span>`;
-                }
-                // A loan repayment is an ordinary entry to payroll, which is
-                // why it lands in this ledger at all — but as a bare "Loan
-                // Repayment" it is indistinguishable from one raised by hand.
-                // The badge gives the row its loan back.
-                if (row.loan) {
-                    particular += `<a class="dled-loan" href="/payroll/loans/" target="_blank"`
-                        + ` title="${dledEsc(row.loan.purpose)} loan · instalment ${row.loan.sequence} of ${row.loan.count}`
-                        + ` · loan ${dledEsc(row.loan.loan_status)}, instalment ${dledEsc(row.loan.inst_status)}">`
-                        + `${dledEsc(row.loan.ref)} · ${row.loan.sequence} of ${row.loan.count}</a>`;
-                }
-                particular += `<span class="stmt-ref">${dledEsc(row.ref)}</span>`;
-                // The delete affordance sits on the instalment that opens the
-                // entry, because deleting removes the entry outright — every
-                // instalment of it, in every month. Hanging one on all six
-                // rows of a six-month split invites the reader to think a
-                // single month can be dropped.
-                if (row.instalment === 1) {
-                    particular += `<button type="button" class="stmt-del" title="Delete this entry — all ${row.split_months} instalment${row.split_months === 1 ? '' : 's'}" onclick="deleteDedEntry(${row.entry_id})">&times;</button>`;
-                }
-                if (row.note) {
-                    particular += `<div class="stmt-desc-note" title="${dledEsc(row.note)}">${dledEsc(row.note)}</div>`;
-                }
-            }
-            out.push(`<tr class="stmt-line${isBf ? ' stmt-opening' : ''}">`
-                + `<td class="dled-name">${name}</td>`
-                + `<td class="stmt-date"${isBf ? '' : ` title="raised ${dledEsc(row.date)} · applies to ${dledEsc(m.label)}"`}>${dledEsc(row.date) || '<span class="stmt-dash">—</span>'}</td>`
-                + `<td class="stmt-desc">${particular}</td>`
-                + `<td class="text-right num grp-edge stmt-credit">${row.addition ? dledMoney(row.addition) : '<span class="stmt-dash">—</span>'}</td>`
-                + `<td class="text-right num stmt-debit">${row.deduction ? dledMoney(row.deduction) : '<span class="stmt-dash">—</span>'}</td>`
-                + `<td class="text-right num sub-total stmt-bal ${dledSignClass(row.balance)}">${dledSigned(row.balance)}</td></tr>`);
-        });
+        // A month where nothing happened — no instalment, no balance carried
+        // in, no carryover — is still drawn, because a run of months with
+        // holes in it cannot be read as a statement: a gap looks the same
+        // whether payroll was never run or a record went missing. It gets one
+        // quiet line rather than the footer trio, which would otherwise state
+        // the same nothing three times over.
+        if (!m.rows.length && !(m.pending_loans || []).length && !m.carryover) {
+            out.push('<tr class="stmt-line dled-quiet">'
+                + '<td class="stmt-date"><span class="stmt-dash">—</span></td>'
+                + '<td class="stmt-desc"><span class="stmt-desc-main">Nothing on the account this month</span></td>'
+                + '<td class="text-right num grp-edge"><span class="stmt-dash">—</span></td>'
+                + '<td class="text-right num"><span class="stmt-dash">—</span></td>'
+                + '<td class="text-right num sub-total"><span class="stmt-dash">—</span></td></tr>');
+            return;
+        }
+
+        m.rows.forEach(row => out.push(dledLineHtml(row, m, row.balance)));
 
         // Scheduled but never posted to payroll — shown so a loan sitting in
         // draft cannot be invisible on the account it belongs to, with dashes
@@ -4398,20 +4915,24 @@ function dledRender(l) {
         // in this month is computed without them.
         (m.pending_loans || []).forEach(pl => {
             out.push('<tr class="stmt-line dled-pending">'
-                + `<td class="dled-name">${name}</td>`
                 + '<td class="stmt-date"><span class="stmt-dash">—</span></td>'
                 + '<td class="stmt-desc"><span class="stmt-desc-main">Loan instalment not posted</span>'
                 + `<a class="dled-loan" href="/payroll/loans/" target="_blank"`
                 + ` title="${dledEsc(pl.purpose)} loan, still ${dledEsc(pl.loan_status)} — no payroll deduction has been raised">`
                 + `${dledEsc(pl.ref)} · ${pl.sequence} of ${pl.count}</a>`
-                + `<div class="stmt-desc-note">${dledMoney(pl.due_amount)} due this month · loan is `
+                // Held to one line like every other note, so the title has to
+                // carry the whole sentence — this one is the explanation for
+                // why the money columns beside it are dashes.
+                + `<div class="stmt-desc-note" title="${dledMoney(pl.due_amount)} due this month. The loan is `
+                + `${dledEsc(pl.loan_status)}, so nothing has been charged and nothing below counts it.">`
+                + `${dledMoney(pl.due_amount)} due this month · loan is `
                 + `${dledEsc(pl.loan_status)}, so nothing has been charged and nothing below counts it</div></td>`
                 + '<td class="text-right num grp-edge"><span class="stmt-dash">—</span></td>'
                 + '<td class="text-right num"><span class="stmt-dash">—</span></td>'
                 + '<td class="text-right num sub-total"><span class="stmt-dash">—</span></td></tr>');
         });
 
-        out.push(`<tr class="stmt-close"><td colspan="3" class="stmt-close-label">Total for ${dledEsc(m.label)}</td>`
+        out.push(`<tr class="stmt-close"><td colspan="2" class="stmt-close-label">Total for ${dledEsc(m.label)}</td>`
             + `<td class="text-right num grp-edge stmt-close-fig stmt-credit">${m.total_addition ? dledMoney(m.total_addition) : '<span class="stmt-dash">—</span>'}</td>`
             + `<td class="text-right num stmt-close-fig stmt-debit">${m.total_deduction ? dledMoney(m.total_deduction) : '<span class="stmt-dash">—</span>'}</td>`
             + `<td class="text-right num sub-total stmt-close-bal ${dledSignClass(m.closing)}">${dledSigned(m.closing)}</td></tr>`);
@@ -4427,7 +4948,7 @@ function dledRender(l) {
             + `<td class="text-right num stmt-debit">${ded ? dledMoney(ded) : '<span class="stmt-dash">—</span>'}</td>`;
 
         out.push('<tr class="dled-break">'
-            + `<td colspan="3" class="dled-break-label">Applied in ${dledEsc(m.label)} payroll`
+            + `<td colspan="2" class="dled-break-label">Applied in ${dledEsc(m.label)} payroll`
             + (m.is_paid
                 ? (m.paid_on ? `<span class="dled-break-sub">paid ${dledEsc(m.paid_on)}</span>` : '')
                 : '<span class="dled-break-sub">not marked paid &mdash; nothing recovered</span>')
@@ -4444,7 +4965,7 @@ function dledRender(l) {
         if (co && m.carryover_matches) carryExtra = dledCarryoverBadge(co);
 
         out.push('<tr class="dled-break dled-break-carry">'
-            + '<td colspan="3" class="dled-break-label">'
+            + '<td colspan="2" class="dled-break-label">'
             + (m.carry_out
                 ? (next ? `Carried to ${dledEsc(next.label)}` : 'Carried forward &mdash; still open')
                 : `Nothing carried &mdash; ${dledEsc(m.label)} settled in full`)
@@ -4459,7 +4980,7 @@ function dledRender(l) {
         // payroll time and never becomes an entry.
         if (co && !m.carryover_matches) {
             out.push('<tr class="dled-break dled-break-co">'
-                + '<td colspan="3" class="dled-break-label">'
+                + '<td colspan="2" class="dled-break-label">'
                 + `Payroll carryover &rarr; ${dledEsc(co.to_label)}`
                 + dledCarryoverBadge(co)
                 + '<div class="dled-break-sub dled-break-sub-block">payroll\'s own figure for this month, '
@@ -4482,7 +5003,7 @@ function dledRender(l) {
                 + ' &mdash; raised after the month was marked paid');
         }
         if (why.length) {
-            out.push(`<tr class="dled-carry"><td colspan="6">&#8627; ${why.join(' · ')}</td></tr>`);
+            out.push(`<tr class="dled-carry"><td colspan="5">&#8627; ${why.join(' · ')}</td></tr>`);
         }
     });
 
@@ -4502,7 +5023,7 @@ function dledRender(l) {
 
     out.push('</tbody><tfoot>'
         + '<tr class="dled-foot-open">'
-        + '<td colspan="3">Still outstanding<span class="dled-break-sub">what no payroll has taken yet</span></td>'
+        + '<td colspan="2">Still outstanding<span class="dled-break-sub">what no payroll has taken yet</span></td>'
         + `<td class="text-right num grp-edge stmt-credit">${openAdd ? dledMoney(openAdd) : '<span class="stmt-dash">—</span>'}</td>`
         + `<td class="text-right num stmt-debit">${openDed ? dledMoney(openDed) : '<span class="stmt-dash">—</span>'}</td>`
         + `<td class="text-right num sub-total ${dledSignClass(l.outstanding)}">${dledSigned(l.outstanding)}</td>`
@@ -4544,6 +5065,15 @@ function switchUnpaidTab(btn, panelId) {
     btn.classList.add('active');
     document.querySelectorAll('.unpaid-tab-panel').forEach(p => p.style.display = 'none');
     document.getElementById(panelId).style.display = '';
+    /* Keep the Print link on the grouping actually being looked at. */
+    const link = document.getElementById('unpaidPrintLink');
+    if (link) {
+        const group = { 'unpaid-by-dept': 'dept', 'unpaid-by-visa': 'visa',
+                        'unpaid-by-location': 'location' }[panelId] || 'dept';
+        const params = new URLSearchParams(link.getAttribute('href').split('?')[1] || '');
+        params.set('group', group);
+        link.href = '?' + params.toString();
+    }
 }
 
 function switchSummarySubtab(btn, panelId) {
@@ -4685,7 +5215,7 @@ function openPayModalFor(trs) {
     const rows = _e6PaySelection.map((e, i) => `
         <tr>
             <td>${e.name}</td>
-            <td class="text-right muted">${e.currency} ${e.full.toFixed(2)}</td>
+            <td class="text-right muted">${e.currency} ${dledMoney(e.full)}</td>
             <td class="text-right">
                 <div class="e6-amt-single" id="e6Single${i}">
                     <input type="number" step="0.01" min="0" max="${e.full}"
@@ -4802,10 +5332,10 @@ function e6RecalcPayTotals() {
             paying += rowTotal;
             const note = document.getElementById('e6SplitNote' + i);
             if (rowTotal > e.full) {
-                note.textContent = `Exceeds net salary by ${(rowTotal - e.full).toFixed(2)}`;
+                note.textContent = `Exceeds net salary by ${dledMoney(rowTotal - e.full)}`;
                 note.classList.add('e6-split-over');
             } else {
-                note.textContent = `${rowTotal.toFixed(2)} of ${e.full.toFixed(2)}`;
+                note.textContent = `${dledMoney(rowTotal)} of ${dledMoney(e.full)}`;
                 note.classList.remove('e6-split-over');
             }
         } else {
@@ -4818,8 +5348,8 @@ function e6RecalcPayTotals() {
     });
     const short = Math.round((owed - paying) * 100) / 100;
     document.getElementById('e6PayTotals').innerHTML =
-        `Disbursing <strong>${paying.toFixed(2)}</strong> of <strong>${owed.toFixed(2)}</strong>`
-        + (short > 0 ? ` &middot; <span style="color:#b91c1c;font-weight:700;">shortfall ${short.toFixed(2)}</span>` : '');
+        `Disbursing <strong>${dledMoney(paying)}</strong> of <strong>${dledMoney(owed)}</strong>`
+        + (short > 0 ? ` &middot; <span style="color:#b91c1c;font-weight:700;">shortfall ${dledMoney(short)}</span>` : '');
     const isWps = document.getElementById('e6PayMethod').value === 'wps';
     document.getElementById('e6WpsWarn').style.display = (short > 0 && isWps) ? '' : 'none';
     document.getElementById('e6PartialWarn').style.display = (short > 0 && !isWps) ? '' : 'none';
@@ -5030,7 +5560,7 @@ function openPaidDetail(empId, empType) {
             ${s.half_days != null ? row('Half Days', fmtI(s.half_days)) : ''}
             ${s.absent_days != null ? row('Absent Days', fmtI(s.absent_days), s.absent_days > 0 ? 'val-negative' : '') : ''}
             ${s.late_days != null ? row('Late Days', fmtI(s.late_days), s.late_days > 0 ? 'val-negative' : '') : ''}
-            ${s.present_days != null ? row('Present Days', fmtI(s.present_days)) : ''}
+            ${s.present_days != null ? row('Present Days', Number(s.present_days).toLocaleString('en-US', {maximumFractionDigits:1})) : ''}
             ${sep('Payroll Computation')}
             ${row('Net Payroll', `${curr} ${fmt(s.net_payroll)}`)}
             ${s.deduction > 0 ? row('Attendance Deduction', `− ${curr} ${fmt(s.deduction)}`, 'val-negative') : ''}
@@ -5064,7 +5594,7 @@ function openAddPaymentModal(empType, empId) {
     _apContext = { empType, empId, balance: Number(rec.balance_due), currency: rec.snap.currency || 'AED' };
 
     document.getElementById('apEmpName').textContent = rec.snap.employee_name || '';
-    document.getElementById('apBalanceDue').textContent = `${_apContext.currency} ${_apContext.balance.toFixed(2)}`;
+    document.getElementById('apBalanceDue').textContent = `${_apContext.currency} ${dledMoney(_apContext.balance)}`;
 
     const today = new Date();
     document.getElementById('apPayDate').value = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0')
@@ -5093,10 +5623,10 @@ function apRecalc() {
     const note = document.getElementById('apSplitNote');
     const bal = _apContext ? _apContext.balance : 0;
     if (total > bal + 0.005) {
-        note.textContent = `Exceeds outstanding balance by ${(total - bal).toFixed(2)}`;
+        note.textContent = `Exceeds outstanding balance by ${dledMoney(total - bal)}`;
         note.classList.add('e6-split-over');
     } else {
-        note.textContent = `${total.toFixed(2)} of ${bal.toFixed(2)} balance`;
+        note.textContent = `${dledMoney(total)} of ${dledMoney(bal)} balance`;
         note.classList.remove('e6-split-over');
     }
 }

@@ -28,7 +28,7 @@
             </div>
 
             {% if current_salary.offer_letter_salary is not None or current_salary.contract_salary is not None %}
-            <div class="salary-ref-view" title="Recorded from the paperwork. Not part of gross and not used in any calculation.">
+            <div class="salary-ref-view" title="Recorded from the paperwork. Not part of gross and not used by monthly payroll.">
                 {% if current_salary.offer_letter_salary is not None %}
                 <div class="salary-ref-item">
                     <span class="salary-ref-label">As per offer letter</span>
@@ -37,11 +37,41 @@
                 {% endif %}
                 {% if current_salary.contract_salary is not None %}
                 <div class="salary-ref-item">
-                    <span class="salary-ref-label">As per employment contract</span>
+                    <span class="salary-ref-label">Basic as per employment contract</span>
                     <span class="salary-ref-value">{{ current_salary.currency }} {{ current_salary.contract_salary|floatformat:2 }}</span>
                 </div>
                 {% endif %}
-                <div class="salary-ref-hint">reference only — not used in any calculation</div>
+                <div class="salary-ref-hint">
+                    Not part of gross or monthly payroll.
+                    {% if current_salary.contract_salary is not None %}The contract basic is what
+                    end-of-service gratuity and leave encashment are calculated on.{% endif %}
+                </div>
+            </div>
+            {% endif %}
+            {% if current_salary.contract_salary is None %}
+            <div class="salary-ref-view salary-ref-missing">
+                <div class="salary-ref-item">
+                    <span class="salary-ref-label">Basic as per employment contract</span>
+                    <span class="salary-ref-value">not recorded</span>
+                </div>
+                <div class="salary-ref-hint">
+                    Required before a final settlement can be approved — gratuity and leave
+                    encashment are calculated on it. Add it under <b>Revise Salary</b>.
+                </div>
+            </div>
+            {% endif %}
+
+            {% if current_salary.components_estimated %}
+            <!-- The components below are not a breakdown anyone entered: the whole
+                 gross was booked as Basic because the screen that set this salary
+                 (the Employee Management grid) only knows one number. Said plainly
+                 here because this is the screen where it gets fixed. -->
+            <div class="salary-unsplit-note">
+                <b>No component breakdown on file.</b> The whole gross is recorded as Basic
+                because this revision came from a salary edit that captures only one figure.
+                Leave encashment and percentage-of-basic limits treat this employee's basic pay
+                as <b>unknown</b> rather than assume it equals the gross. Use <b>Revise Salary</b>
+                below to enter the real split.
             </div>
             {% endif %}
 
@@ -137,7 +167,7 @@
                             <th>Other</th>
                             <th>Gross</th>
                             <th title="As per offer letter — reference only">Offer</th>
-                            <th title="As per employment contract — reference only">Contract</th>
+                            <th title="Basic as per employment contract — the basic wage end-of-service is calculated on">Contract basic</th>
                             <th>Status</th>
                             <th>Reason</th>
                             <th>By</th>
@@ -147,7 +177,7 @@
                         {% for rev in salary_history %}
                         <tr class="{% if rev.status == 'approved' %}salary-row-current{% endif %}">
                             <td>{{ rev.effective_from|date:"d M Y" }}</td>
-                            <td>{{ rev.basic|floatformat:2 }}</td>
+                            <td>{{ rev.basic|floatformat:2 }}{% if rev.components_estimated %}<span class="salary-unsplit-tag" title="Whole gross booked as Basic — no component breakdown was captured for this revision. Not a statement of basic pay.">gross only</span>{% endif %}</td>
                             <td>{{ rev.housing|floatformat:2 }}</td>
                             <td>{{ rev.transport|floatformat:2 }}</td>
                             <td>{{ rev.phone|floatformat:2 }}</td>
@@ -236,14 +266,24 @@
             </div>
 
             {% comment %}
-            Deliberately outside the component grid above: these two are what
-            the paperwork says, not components of pay. They are recorded for
-            reference and are excluded from gross, from the live preview and
-            from every payroll calculation. Blank is a real answer — it means
-            no figure is on record, which is not the same as a figure of zero.
+            Deliberately outside the component grid above: these are what the
+            paperwork says, not components of pay. Both are excluded from
+            gross, from the live preview and from monthly payroll. Blank is a
+            real answer — it means no figure is on record, which is not the
+            same as a figure of zero.
+
+            They are no longer both reference-only. The contract basic is the
+            wage end-of-service is computed on, so it is labelled as required
+            and not left looking like a filing detail. It is enforced at the
+            settlement (the gratuity line cannot be evaluated without it, and
+            an unevaluated line blocks approval) rather than by making this
+            form refuse to save — a salary revision and a settlement are
+            different jobs, and blocking an ordinary pay change on a field
+            needed months later at exit would just get the box filled with a
+            guess.
             {% endcomment %}
             <div class="salary-ref-block">
-                <div class="salary-ref-note">Reference figures — stored for the record, not used in any calculation</div>
+                <div class="salary-ref-note">From the paperwork — excluded from gross and from monthly payroll</div>
                 <div class="form-row-2">
                     <div class="form-row">
                         <label>Salary as per Offer Letter <span style="font-weight:400; color:var(--text-secondary);">(optional)</span></label>
@@ -252,10 +292,14 @@
                                placeholder="Not recorded">
                     </div>
                     <div class="form-row">
-                        <label>Salary as per Employment Contract <span style="font-weight:400; color:var(--text-secondary);">(optional)</span></label>
+                        <label>Basic Salary as per Employment Contract <span style="font-weight:400; color:var(--danger-color, #b91c1c);">(required for final settlement)</span></label>
                         <input type="number" name="contract_salary" min="0" step="0.01"
                                value="{{ current_salary.contract_salary|default_if_none:'' }}"
                                placeholder="Not recorded">
+                        <div class="salary-ref-hint" style="margin-top:4px">
+                            Gratuity and leave encashment are calculated on this figure. Without it a
+                            final settlement cannot be approved.
+                        </div>
                     </div>
                 </div>
             </div>
@@ -305,6 +349,30 @@
     margin-bottom: 8px; font-style: italic;
 }
 .salary-ref-cell { color: var(--text-secondary, #64748b); }
+/* Unsplit revision (whole gross as Basic). Amber for the same reason as the
+   missing contract basic below: nothing is wrong with today's pay, but a
+   statutory figure cannot be worked out until someone fills in the split. */
+.salary-unsplit-note {
+    background: #fffbeb; border: 1px solid #fcd34d; border-radius: 6px;
+    padding: 8px 10px; margin-bottom: 10px;
+    font-size: 0.72rem; line-height: 1.45; color: #92400e;
+}
+.salary-unsplit-note b { color: #78350f; }
+.salary-unsplit-tag {
+    display: inline-block; margin-left: 6px; padding: 1px 5px;
+    background: #fef3c7; color: #92400e; border: 1px solid #fcd34d;
+    border-radius: 4px; font-size: 0.6rem; font-weight: 600; white-space: nowrap;
+}
+/* Missing contract basic. Amber rather than red: nothing is wrong today, but a
+   settlement cannot be completed until it is filled in. */
+.salary-ref-missing {
+    background: #fffbeb; border-color: #fcd34d; border-style: solid;
+}
+.salary-ref-missing .salary-ref-value {
+    font-family: inherit; font-weight: 600; font-style: italic; color: #b45309;
+}
+.salary-ref-missing .salary-ref-hint { color: #92400e; font-style: normal; }
+.salary-ref-missing .salary-ref-hint b { color: #78350f; }
 
 /* ── Salary Structure — Current Gross Hero ──────────────────────────── */
 .salary-gross-wrap {

@@ -25,7 +25,7 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from attendance.models import (
     Employee, RemoteEmployee, Holiday,
     LeaveRequest, MonthlySummary, RemoteMonthlySummary, AnnualLeave,
-    AttendanceRecord, RemoteCallRecord,
+    AttendanceRecord, RemoteCallRecord, MANUAL_HALF_DAY_Q,
 )
 from collections import defaultdict as _defaultdict
 from attendance.views.utils import (
@@ -54,7 +54,7 @@ from .models import (
 from .services_deduction_rules import check_proposed as check_proposed_deduction
 from .services import get_effective_salary_structure
 from .services import convert_employee_deduction_currency
-from .services import employed_in_month
+from .services import employed_in_month, leavers_with_open_carryover
 
 FOREIGN_CURRENCIES = ('INR', 'NPR')  # non-AED currencies with dashboard-level differentiation
 
@@ -330,21 +330,24 @@ def approved_leave_dates(emp, emp_type, start, end, holiday_dates=None):
     Sundays and public holidays are left out because they are already
     non-working: counting them would credit a day nobody was going to lose.
 
-    Returns an empty set for remote employees. `LeaveRequest.employee` is a FK
-    to `Employee` only — the model has no remote link, so a remote employee
-    CANNOT hold an approved leave request. That is a gap in the models, not a
-    result of this function, and it is reported by the payroll row rather than
-    passed off as "no leave".
+    Remote employees are included. `LeaveRequest` used to be a FK to
+    `Employee` alone, so a remote employee could not hold an approved leave
+    request at all and this returned an empty set for them; the model now
+    carries a `remote_employee` FK and both kinds are read here, so the same
+    approval means the same thing whichever table the person sits in.
     """
-    if emp_type != 'inhouse':
-        return set()
     if holiday_dates is None:
         holiday_dates = set(Holiday.objects.filter(
             date__gte=start, date__lte=end).values_list('date', flat=True))
+    person_filter = ({'employee': emp} if emp_type == 'inhouse'
+                     else {'remote_employee': emp})
     out = set()
+    # Full-day leave only — a half-day leave does not excuse the day; see
+    # `half_day_leave_dates`.
     for lr in LeaveRequest.objects.filter(
-        employee=emp, status='approved',
+        status='approved', is_half_day=False,
         start_date__lte=end, end_date__gte=start,
+        **person_filter,
     ):
         day, last = max(lr.start_date, start), min(lr.end_date, end)
         while day <= last:
@@ -352,6 +355,30 @@ def approved_leave_dates(emp, emp_type, start, end, holiday_dates=None):
                 out.add(day)
             day += datetime.timedelta(days=1)
     return out
+
+
+def half_day_leave_dates(emp, emp_type, start, end, holiday_dates=None):
+    """Working dates in [start, end] covered by an APPROVED half-day leave.
+
+    The leave pays for half the day; the other half must be worked. Each pay
+    path credits 0.5 of a day for every such date that was not already
+    credited as a FULL day by attendance — so worked half + leave half = one
+    full day, and no attendance at all costs half a day instead of a whole
+    one. Never more than one day of credit for one date.
+    """
+    if holiday_dates is None:
+        holiday_dates = set(Holiday.objects.filter(
+            date__gte=start, date__lte=end).values_list('date', flat=True))
+    person_filter = ({'employee': emp} if emp_type == 'inhouse'
+                     else {'remote_employee': emp})
+    return {
+        d for d in LeaveRequest.objects.filter(
+            status='approved', is_half_day=True,
+            start_date__gte=start, start_date__lte=end,
+            **person_filter,
+        ).values_list('start_date', flat=True)
+        if d.weekday() != 6 and d not in holiday_dates
+    }
 
 
 def employment_window(emp, start, end):
@@ -466,6 +493,8 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
         # Same helper the sales path now uses, so the two cannot drift.
         _approved_leave_dates = approved_leave_dates(
             emp, 'inhouse', month_start, month_end, _holiday_dates)
+        _half_leave_dates = half_day_leave_dates(
+            emp, 'inhouse', month_start, month_end, _holiday_dates)
         _recs = {r.date: r for r in AttendanceRecord.objects.filter(
             employee=emp, date__gte=month_start, date__lte=month_end
         )}
@@ -482,7 +511,26 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
                 _c += datetime.timedelta(days=1)
                 continue
             _r = _recs.get(_c)
-            if _r and (_r.first_in or _r.is_work_from_home):
+            if _c in _half_leave_dates and _c not in _approved_leave_dates:
+                # Approved half-day leave: any attendance makes it a full day;
+                # none makes it a half day rather than an absence. Same rule
+                # as services_summary.compute and the calendar. A day an admin
+                # also ticked Paid Leave is excused in full, as the calendar
+                # shows it.
+                if _r and (_r.first_in or _r.is_work_from_home
+                           or _r.is_manual_half_day or _r.is_paid_leave):
+                    full_days += 1
+                else:
+                    half_days += 1
+            elif _r and _r.is_manual_half_day:
+                # Marked by hand as a half day (Training Day scores the
+                # same). Ahead of every other test:
+                # WFH, the fixed-salary shortcut and the after-noon punch rule
+                # all read the day off its evidence, and this is that evidence
+                # being overridden on purpose. Same precedence as the calendar
+                # report and services_summary.compute.
+                half_days += 1
+            elif _r and (_r.first_in or _r.is_work_from_home):
                 if _r.is_work_from_home or emp.is_fixed_salary:
                     full_days += 1
                 elif _r.first_in > datetime.time(12, 0):
@@ -513,8 +561,12 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
         # Fixed salary: punch-in alone = present, no late/half-day penalty —
         # same rule the live report and the cross-month branch above apply.
         if emp.is_fixed_salary:
-            half_days = 0
-            full_days = summary['working_days']
+            # ...except a half day someone marked by hand, which is an
+            # instruction rather than an inference from punch times and so
+            # survives the exemption (same precedence as the cross-month
+            # branch above and the calendar report).
+            half_days = summary.get('manual_half_days', 0) or 0
+            full_days = summary['working_days'] - half_days
         else:
             half_days = summary['half_days'] or 0
             full_days = summary['working_days'] - half_days
@@ -588,6 +640,8 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
     # changes source.
     _salary_structure = get_effective_salary_structure(emp, month_end)
     has_salary_structure = _salary_structure is not None
+    _components_estimated = bool(
+        _salary_structure is not None and _salary_structure.components_estimated)
     if _salary_structure:
         basic_salary = float(_salary_structure.basic)
         housing_allowance = float(_salary_structure.housing)
@@ -727,6 +781,15 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
         'phone_allowance': phone_allowance,
         'other_allowance_amt': other_allowance_amt,
         'has_salary_structure': has_salary_structure,
+        # True when the structure exists but books the whole gross as basic
+        # because no breakdown was captured — see SalaryStructure.known_basic.
+        # `is_estimated` carries the same fact under the name the section
+        # tables already render a badge from; these rows never pass through
+        # _attach_gross_breakdown, so setting it only there would flag the
+        # row everywhere except the tables people actually read.
+        'components_estimated': _components_estimated,
+        'is_estimated': _components_estimated,
+        'estimated_reason': UNSPLIT_BASIC_NOTE if _components_estimated else '',
         'full_days': full_days,
         'half_days': half_days,
         'effective_work_days': round(effective_work_days, 1),
@@ -756,6 +819,21 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
     }
 
 
+#: Why a displayed component split is not itemized fact. Two different
+#: reasons, one badge ("estimated"), and the text travels on the row so the
+#: six template sites that render the badge do not each carry their own copy
+#: of an explanation that can drift from the code that earned it.
+UNSPLIT_BASIC_NOTE = (
+    'The whole gross is shown as Basic because no component breakdown was ever '
+    'entered for this employee (the salary was set from the Employee Management '
+    "grid). Enter the real split on the profile's Salary card."
+)
+REMOTE_SPLIT_NOTE = (
+    'Remote employees have no formal salary structure on file \u2014 this is an '
+    'estimated 40% Basic / 60% Other split, not itemized payroll data.'
+)
+
+
 def _attach_gross_breakdown(row, period_end):
     """Populate Basic/Housing/Transport/Phone/Other on a payroll row dict
     (Phase E5). In-house employees use their real approved SalaryStructure —
@@ -781,7 +859,14 @@ def _attach_gross_breakdown(row, period_end):
             row['phone_allowance'] = 0.0
             row['other_allowance_amt'] = float(structure.other_allowance) + float(structure.phone)
             row['has_salary_structure'] = True
-            row['is_estimated'] = False
+            # A structure whose components were never itemized (the whole gross
+            # booked as basic by a grid salary edit) is displayed as it stands —
+            # the figures do sum to the gross actually paid — but it is not
+            # presented as itemized fact. Same badge the remote 40/60 estimate
+            # uses, because it is the same claim: this split is not on file.
+            row['is_estimated'] = bool(structure.components_estimated)
+            row['estimated_reason'] = (
+                UNSPLIT_BASIC_NOTE if structure.components_estimated else '')
         else:
             row['basic_salary'] = 0.0
             row['housing_allowance'] = 0.0
@@ -790,6 +875,7 @@ def _attach_gross_breakdown(row, period_end):
             row['other_allowance_amt'] = 0.0
             row['has_salary_structure'] = False
             row['is_estimated'] = False
+            row['estimated_reason'] = ''
         return
     if salary:
         row['basic_salary'] = round(salary * 0.40, 2)
@@ -799,6 +885,7 @@ def _attach_gross_breakdown(row, period_end):
         row['other_allowance_amt'] = round(salary * 0.60, 2)
         row['has_salary_structure'] = True
         row['is_estimated'] = True
+        row['estimated_reason'] = REMOTE_SPLIT_NOTE
     else:
         row['basic_salary'] = 0.0
         row['housing_allowance'] = 0.0
@@ -807,6 +894,7 @@ def _attach_gross_breakdown(row, period_end):
         row['other_allowance_amt'] = 0.0
         row['has_salary_structure'] = False
         row['is_estimated'] = False
+        row['estimated_reason'] = ''
 
 
 def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None, total_holidays=0, period_start=None, period_end=None):
@@ -860,6 +948,7 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
 
         _ms = period_start or datetime.date(year, month, 1)
         _me = period_end or datetime.date(year, month, days_in_month)
+        _approved_leave = approved_leave_dates(emp, emp_type, _ms, _me)
         if emp_type == 'inhouse':
             # Dates, not a count: the approved-leave subtraction below has to
             # know WHICH days were already credited, or a day that is both
@@ -869,17 +958,38 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             ).filter(
                 Q(first_in__isnull=False) | Q(is_work_from_home=True) | Q(is_paid_leave=True)
             ).values_list('date', flat=True))
-            present_days = len(_present_dates)
-        else:
-            _present_dates = set()
-            call_records = RemoteCallRecord.objects.filter(
+            # A day marked by hand as a half day is credited as half. The
+            # fixed-salary rule below ("any punch is a full day") is an
+            # inference from the punch record; this is someone overriding it,
+            # and left alone the marking would have paid the day in full.
+            # Unioned in first so a marked day with no punch at all still
+            # counts as half present rather than a full absence.
+            _half_dates = set(AttendanceRecord.objects.filter(
                 employee=emp, date__gte=_ms, date__lte=_me,
-            ).only('answered_calls', 'no_answered', 'busy', 'failed')
-            present_days = sum(
-                1 for r in call_records
-                if (r.answered_calls or 0) + (r.no_answered or 0)
-                   + (r.busy or 0) + (r.failed or 0) > 0
-            )
+            ).filter(MANUAL_HALF_DAY_Q).values_list('date', flat=True))
+            _present_dates |= _half_dates
+            present_days = len(_present_dates) - (0.5 * len(_half_dates) if _half_dates else 0)
+        else:
+            # Dates for the same reason as the in-house branch above: a day
+            # with call activity that also sits inside an approved leave span
+            # must be credited once, not once as present and again as leave.
+            call_records = RemoteCallRecord.objects.from_joining().filter(
+                employee=emp, date__gte=_ms, date__lte=_me,
+            ).only('date', 'answered_calls', 'total_talk_duration', 'manual_status')
+            # Same rule as the in-house hand-marked half day above: the
+            # fixed-salary "any connected call is a full day" is an inference,
+            # and HR's mark overrides it. A marked absence is already out via
+            # counts_as_worked. Approved leave outranks a half mark, which can
+            # predate the approval: such a day is paid as leave below.
+            _marked_half = {
+                r.date for r in call_records
+                if r.manual_status == RemoteCallRecord.MANUAL_HALF_DAY
+            }
+            _half_dates = _marked_half - _approved_leave
+            _present_dates = {
+                r.date for r in call_records if r.counts_as_worked
+            } - (_marked_half & _approved_leave)
+            present_days = len(_present_dates) - (0.5 * len(_half_dates) if _half_dates else 0)
         bridge_sunday_count = len(get_bridge_sunday_days(emp, _ms, _me))
 
         # An APPROVED leave request must land exactly where an admin-marked
@@ -894,8 +1004,13 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
         # they are non-working and were never going to be lost. Subtracting
         # `_present_dates` drops days that were ALSO punched, so no day is
         # credited twice.
-        _approved_leave = approved_leave_dates(emp, emp_type, _ms, _me)
         paid_leave_days_honoured = float(len(_approved_leave - _present_dates))
+        # Half-day leave: half a day of credit for each such date not already
+        # a FULL present day (a hand-marked half day is only half present).
+        _full_present = _present_dates - _half_dates
+        paid_leave_days_honoured += 0.5 * len(
+            half_day_leave_dates(emp, emp_type, _ms, _me)
+            - _full_present - _approved_leave)
         # Calendar-marked paid leave is ALREADY inside `_present_dates` on this
         # path — the present_days query counts is_paid_leave as present. So it is
         # reported, never subtracted again.
@@ -983,7 +1098,16 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             v2 = _get_sales_performance_test_row(emp, _ms, _me, _days, total_holidays, year=year, month=month)
             base_salary = v2['net_payroll_test']
             deduction = round(v2['salary'] - base_salary, 2)
-            net_payroll = round(base_salary + incentives - reductions, 2)
+            # Commission is earned only on accounts achieved ABOVE the target,
+            # and only once the target is met — the first `threshold` accounts
+            # are what buys the full salary under the target override, so
+            # paying the tiered rate on them too would pay for them twice.
+            # `commission` therefore carries the amount actually paid, and the
+            # full tiered figure is kept separately as `commission_earned` for
+            # display, so the dashboard, payslip and paid snapshot cannot
+            # disagree about what the employee received.
+            commission_paid = v2['overflow_commission']
+            net_payroll = round(base_salary + commission_paid + incentives - reductions, 2)
             return {
                 'employee': emp,
                 'employee_type': emp_type,
@@ -1001,13 +1125,16 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
                 'new_joiner_days': v2['new_joiner_days'],
                 'grace_denials': v2['grace_denials'],
                 'target_achieved': v2['target_achieved'],
+                'total_submissions': v2['total_submissions'],
+                'overflow_accounts': v2['overflow_accounts'],
                 'absent_days': v2['leave_days'],
                 'deduction': deduction,
                 'annual_leave_compensation': 0.0,
                 'annual_leave_days': 0,
                 'base_salary': base_salary,
                 'bank_counts_list': bank_counts_list,
-                'commission': round(commission, 2),
+                'commission': round(commission_paid, 2),
+                'commission_earned': round(commission, 2),
                 'incentives': round(incentives, 2),
                 'reductions': round(reductions, 2),
                 'net_payroll': net_payroll,
@@ -1021,28 +1148,49 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
         _ms = period_start or datetime.date(year, month, 1)
         _me = period_end or datetime.date(year, month, days_in_month)
         bridge_sunday_count = len(get_bridge_sunday_days(emp, _ms, _me))
+        _approved_leave = approved_leave_dates(emp, emp_type, _ms, _me)
         if emp_type == 'inhouse':
-            present_days = AttendanceRecord.objects.filter(
+            _recs = AttendanceRecord.objects.filter(
                 employee=emp, date__gte=_ms, date__lte=_me,
-            ).filter(
+            )
+            # Hand-marked half days are counted as half below via
+            # effective_present, and are kept out of present_days so the same
+            # day is not also credited in full for having a punch on it.
+            _half_dates = set(_recs.filter(MANUAL_HALF_DAY_Q)
+                              .values_list('date', flat=True))
+            _present_dates = set(_recs.filter(
                 Q(first_in__isnull=False) | Q(is_work_from_home=True)
-            ).count()
-            half_days = 0
+            ).exclude(MANUAL_HALF_DAY_Q).values_list('date', flat=True))
+            half_days = len(_half_dates)
+            present_days = len(_present_dates)
+            _credited_dates = _present_dates | _half_dates
+            _full_dates = _present_dates
         else:
             holiday_dates = set(
                 Holiday.objects.filter(
                     date__gte=_ms, date__lte=_me
                 ).values_list('date', flat=True)
             )
-            call_records = RemoteCallRecord.objects.filter(
+            call_records = RemoteCallRecord.objects.from_joining().filter(
                 employee=emp, date__gte=_ms, date__lte=_me,
-            ).only('date', 'total_talk_duration')
+            ).only('date', 'total_talk_duration', 'manual_status')
             special_periods = get_active_special_periods_for_month(_ms, _me)
             present_days = 0
             half_days = 0
+            _credited_dates = set()
+            _full_dates = set()
             for r in call_records:
                 wd = r.date.weekday()
                 if wd == 6 or r.date in holiday_dates:
+                    continue
+                # A day HR marked by hand is not scored from talk time at all.
+                # Approved leave outranks a half mark, which can predate the
+                # approval: such a day is paid as leave below.
+                if r.manual_status:
+                    if (r.manual_status == RemoteCallRecord.MANUAL_HALF_DAY
+                            and r.date not in _approved_leave):
+                        half_days += 1
+                        _credited_dates.add(r.date)
                     continue
                 if not r.total_talk_duration:
                     continue
@@ -1063,8 +1211,11 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
                     half_min, present_min = t.get('weekday', RemoteCallRecord.DEFAULT_THRESHOLDS['weekday'])
                 if minutes >= present_min:
                     present_days += 1
+                    _credited_dates.add(r.date)
+                    _full_dates.add(r.date)
                 elif minutes >= half_min:
                     half_days += 1
+                    _credited_dates.add(r.date)
 
         al_compensation, al_days, al_extra_deduction = _sales_annual_leave_compensation(
             emp, emp_type, year, month, _ms, _me, daily_rate,
@@ -1076,8 +1227,20 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
         # deducted — while the same approval on an Admin employee was paid in
         # full. Same approval, two answers, decided by which section the
         # person happened to sit in.
-        _approved_leave = approved_leave_dates(emp, emp_type, _ms, _me)
-        paid_leave_days_honoured = float(len(_approved_leave))
+        #
+        # Subtracting the days already credited by attendance is the same rule
+        # the fixed-salary branch applies: a day that was both worked and
+        # inside an approved leave span is one day, and crediting it twice
+        # would cancel an unrelated absence somewhere else in the month.
+        paid_leave_days_honoured = float(len(_approved_leave - _credited_dates))
+        # Half-day leave: half a day of credit for each such date that was not
+        # already a FULL day — tops a worked half up to a full day, and leaves
+        # an unworked one at half.
+        _half_leave = half_day_leave_dates(emp, emp_type, _ms, _me)
+        paid_leave_days_honoured += 0.5 * len(_half_leave - _full_dates - _approved_leave)
+        # Deliberately NOT added to _approved_leave: half a day of leave in a
+        # month with no attendance at all must not unlock the whole month's
+        # Sundays and holidays (the guard below).
         effective_present = present_days + (half_days * 0.5)
         if effective_present == 0 and al_compensation == 0 and not _approved_leave:
             # No attendance, no paid leave of any kind: deduct the entire
@@ -1112,7 +1275,16 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             'annual_leave_days': al_days,
             'base_salary': base_salary,
             'bank_counts_list': bank_counts_list,
-            'commission': round(commission, 2),
+            # Salaried sales employees earn commission only on accounts above
+            # target. This path has no target model at all — it is the
+            # pre-July-2026 remote calculation and the AED in-house one — so
+            # nothing can be above it. net_payroll here never included
+            # commission and still doesn't; reporting 0 rather than the
+            # notional tiered figure is what stops the payslip listing
+            # commission as earnings and then cancelling it inside
+            # `total_deductions = total_earnings - net_salary`.
+            'commission': 0.0,
+            'commission_earned': round(commission, 2),
             'incentives': round(incentives, 2),
             'reductions': round(reductions, 2),
             'net_payroll': net_payroll,
@@ -1126,7 +1298,10 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
         'is_fixed_salary': False,
         'currency': emp.currency,
         'bank_counts_list': bank_counts_list,
+        # No salary, so there is no target override buying the first accounts:
+        # the whole tiered figure is earned and paid.
         'commission': round(commission, 2),
+        'commission_earned': round(commission, 2),
         'incentives': round(incentives, 2),
         'reductions': round(reductions, 2),
         'net_payroll': round(net_payroll, 2),
@@ -1225,17 +1400,32 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
     # never drift apart.
     result = compute_sales_performance_v2_days(emp, period_start, period_end, holiday_dates)
 
+    # Sundays/holidays are only paid for days the employee was actually
+    # employed — otherwise they weren't on payroll yet (or any more) and the
+    # day shouldn't be compensated, mirroring how weekdays outside the
+    # employment window already fall through to unpaid 'leave'.
+    #
+    # This guarded on joining_date alone until a leaver was paid for the
+    # Sunday and the public holiday that fell after her last day: a weekday
+    # after leaving has no call record and scores 'leave' (0 pay) on its own,
+    # so the asymmetry was invisible on every day except a non-working one.
+    # employment_window() is the same helper the fixed-salary path uses, and
+    # keeps the "blank joining_date pays the whole period" rule identical.
+    _employed = employment_window(emp, period_start, period_end)
+
     total_pay = 0.0
     for day, info in result['days'].items():
         regime = info['regime']
         classification = info['classification']
         tvm = info['tvm']
-        if regime == 'non_working':
-            # Sundays/holidays are only paid if they fall on or after the
-            # employee's joining date — otherwise the employee wasn't on
-            # payroll yet and the day shouldn't be compensated, mirroring how
-            # pre-joining weekdays already fall through to unpaid 'leave'.
-            if not emp.joining_date or day >= emp.joining_date:
+        if regime == 'paid_leave':
+            # Approved leave: paid in full, the same as on every other path —
+            # but only for days the employee was actually on payroll, matching
+            # the non-working-day guard below.
+            if _employed and _employed[0] <= day <= _employed[1]:
+                total_pay += daily_wage
+        elif regime == 'non_working':
+            if _employed and _employed[0] <= day <= _employed[1]:
                 al_pct = info.get('annual_leave_salary_pct')
                 if al_pct is not None:
                     # Sunday/holiday inside an AnnualLeave span: follow the
@@ -1245,9 +1435,20 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
                 else:
                     total_pay += daily_wage
         elif regime == 'friday_saturday':
+            # 'half' only arises here from HR's hand mark — the regime itself
+            # is all-or-nothing.
             if classification == 'full':
                 total_pay += daily_wage
-        elif regime == 'new_joiner':
+            elif classification == 'half':
+                total_pay += half_day_pay
+        elif regime == 'half_leave' and not (
+                _employed and _employed[0] <= day <= _employed[1]):
+            # A half-day leave outside the employment window pays nothing,
+            # same guard as the paid_leave branch above.
+            pass
+        elif regime in ('new_joiner', 'half_leave'):
+            # half_leave: an approved half-day leave — 'full' when the other
+            # half was worked, 'half' (the leave's half) when it was not.
             if classification == 'full':
                 total_pay += daily_wage
             elif classification == 'half':
@@ -1262,7 +1463,18 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
 
     # Target override: foreign-currency employees (INR, NPR, ...) who hit their
     # currency's account target for the month get full salary regardless of attendance.
+    #
+    # The target itself buys the full salary, so the first `threshold` accounts
+    # earn no commission on top — their value is already the salary the employee
+    # keeps despite attendance. Commission is earned only on what is achieved
+    # ABOVE the target, at the flat overflow rate, and only once the target is
+    # met at all. `overflow_commission` is what the payroll row adds to net pay;
+    # it is NOT folded into net_payroll_test, which stays the pure Method 2
+    # attendance figure the caller subtracts from salary to derive a deduction.
     target_achieved = False
+    total_submissions = 0
+    overflow_accounts = 0
+    overflow_commission = 0.0
     if emp.currency != 'AED' and year is not None and month is not None:
         threshold, _overflow_rate = _get_tier_settings(emp.currency)
         total_submissions = BankSubmission.objects.filter(
@@ -1271,6 +1483,8 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
         if total_submissions >= threshold:
             target_achieved = True
             total_pay = salary
+            overflow_accounts = total_submissions - threshold
+            overflow_commission = float(overflow_accounts * _overflow_rate)
 
     return {
         'employee': emp,
@@ -1279,6 +1493,7 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
         'salary': round(salary, 2),
         'daily_rate': round(daily_wage, 2),
         'leave_days': result['leave_days'],
+        'paid_leave_days': result['paid_leave_days'],
         'half_days': result['half_days'],
         'proportional_days': result['proportional_days'],
         'full_days': result['full_days'],
@@ -1286,6 +1501,9 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
         'new_joiner_days': result['new_joiner_days'],
         'grace_denials': result['grace_denials'],
         'target_achieved': target_achieved,
+        'total_submissions': total_submissions,
+        'overflow_accounts': overflow_accounts,
+        'overflow_commission': round(overflow_commission, 2),
         'net_payroll_test': round(total_pay, 2),
     }
 
@@ -1587,6 +1805,17 @@ def freeze_payroll(request):
     _payroll_inhouse = list(Employee.objects.filter(
         is_active=True, department__in=['Admin', 'Sales']
     ).order_by('department', 'name'))
+    # Leavers still owing a carryover stay on the deductions/summary roster
+    # until settled — same rule as payroll_dashboard, so freezing a month does
+    # not make their balance vanish. See services.leavers_with_open_carryover.
+    _payroll_inhouse += [e for e in leavers_with_open_carryover(Employee.objects.all(), year, month)
+                         if e.id not in {x.id for x in _payroll_inhouse}]
+    _ded_remote_employees = list(remote_employees)
+    _co_remote_qs = leavers_with_open_carryover(RemoteEmployee.objects.all(), year, month)
+    if all_inhouse_tcr_ids:
+        _co_remote_qs = _co_remote_qs.exclude(tcr_id__in=all_inhouse_tcr_ids)
+    _ded_remote_employees += [e for e in _co_remote_qs
+                              if e.id not in {x.id for x in _ded_remote_employees}]
     _payroll_inhouse_ids = {e.id for e in _payroll_inhouse}
     _payroll_inhouse_names = {e.name: e.id for e in _payroll_inhouse}
     _inhouse_dupe_ids = _defaultdict(list)
@@ -1595,8 +1824,8 @@ def freeze_payroll(request):
         if main_id:
             _inhouse_dupe_ids[main_id].append(_emp.id)
 
-    _remote_ids = {e.id for e in remote_employees}
-    _remote_names = {e.name: e.id for e in remote_employees}
+    _remote_ids = {e.id for e in _ded_remote_employees}
+    _remote_names = {e.name: e.id for e in _ded_remote_employees}
     _remote_dupe_ids = _defaultdict(list)
     for _emp in RemoteEmployee.objects.filter(is_active=True).exclude(id__in=_remote_ids):
         main_id = _remote_names.get(_emp.name)
@@ -1638,7 +1867,7 @@ def freeze_payroll(request):
         row.update({'total_deductions': total_ded, 'total_additions': total_add, 'net': round(total_add - total_ded, 2), 'carryover_in': carryover_in})
         section3_rows.append(row)
 
-    for emp in remote_employees:
+    for emp in _ded_remote_employees:
         cat = {c: 0.0 for c in _ALL_CATS}
         for ded_entry in active_by_emp.get(('remote', emp.id), []):
             cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
@@ -1716,7 +1945,7 @@ def freeze_payroll(request):
             'final_salary': final_salary,
         })
 
-    for emp in remote_employees:
+    for emp in _ded_remote_employees:
         key = ('remote', emp.id)
         p = payroll_by_emp.get(key)
         d = ded_by_emp.get(key)
@@ -1888,6 +2117,12 @@ def banks_api(request):
         return JsonResponse({'success': False, 'error': 'A bank with this name already exists'}, status=400)
 
     try:
+        if Decimal(str(per_account_charge)) < 0:
+            return JsonResponse({'success': False, 'error': 'AED charge cannot be negative'}, status=400)
+    except (ArithmeticError, ValueError, TypeError):
+        return JsonResponse({'success': False, 'error': 'Invalid AED charge'}, status=400)
+
+    try:
         inr_charge = Decimal(str(inr_per_account_charge)) if inr_per_account_charge not in (None, '', 0, '0') else None
         npr_charge = Decimal(str(npr_per_account_charge)) if npr_per_account_charge not in (None, '', 0, '0') else None
         bank = Bank.objects.create(
@@ -1936,6 +2171,11 @@ def bank_detail_api(request, bank_id):
         # Check uniqueness excluding self
         if Bank.objects.filter(name__iexact=name).exclude(id=bank_id).exists():
             return JsonResponse({'success': False, 'error': 'Another bank with this name already exists'}, status=400)
+        try:
+            if Decimal(str(per_account_charge)) < 0:
+                return JsonResponse({'success': False, 'error': 'AED charge cannot be negative'}, status=400)
+        except (ArithmeticError, ValueError, TypeError):
+            return JsonResponse({'success': False, 'error': 'Invalid AED charge'}, status=400)
         try:
             bank.name = name
             bank.per_account_charge = Decimal(str(per_account_charge))
@@ -2161,6 +2401,31 @@ def save_submissions(request):
 # API: In-house Employee Adjustments
 # ============================================
 
+# Adjustments are closed to new entries (bhoopal, 2 Sep 2026). Reductions went
+# first (D21, 27 Aug 2026) and incentives follow, for the same reason: an
+# adjustment is money on the payslip that the Deductions & Additions ledger
+# never sees. It carries no category, no limit and no month-by-month trail, so
+# a payroll total and the ledger meant to explain it could disagree with
+# nothing to say which was right.
+#
+# Everything already recorded stays exactly as it is — still read back by the
+# two GET endpoints below, still summed into every payroll month it belongs to
+# by `services_payroll_engine`. Only the writes are closed, and the routes are
+# kept rather than deleted so a stale browser tab gets this sentence instead of
+# a 404 it cannot act on.
+_ADJUSTMENTS_RETIRED = (
+    "Adjustments are closed to new entries — record it under Deductions & "
+    "Additions as an 'Other Addition', where it gets a category, a limit and a "
+    "month-by-month trail."
+)
+
+
+def _adjustment_write_retired():
+    """The one answer every adjustment write gets now. 410, because the
+    capability is gone rather than the request being malformed."""
+    return JsonResponse({'success': False, 'error': _ADJUSTMENTS_RETIRED}, status=410)
+
+
 @login_required
 @user_passes_test(section_required('payroll'), login_url='/report/')
 def get_adjustments(request, employee_id):
@@ -2179,13 +2444,20 @@ def get_adjustments(request, employee_id):
     adjustments = PayrollAdjustment.objects.filter(
         employee=employee, year=year, month=month
     )
-    data = [{
-        'id': adj.id,
-        'type': adj.adjustment_type,
-        'amount': float(adj.amount),
-        'reason': adj.reason,
-        'created_at': adj.created_at.strftime('%Y-%m-%d %H:%M'),
-    } for adj in adjustments]
+    # `lock_reason` is sent whether or not it applies, so the modal can explain
+    # a missing delete button rather than silently not drawing one.
+    data = []
+    for adj in adjustments:
+        blocked = adjustment_delete_block(adj)
+        data.append({
+            'id': adj.id,
+            'type': adj.adjustment_type,
+            'amount': float(adj.amount),
+            'reason': adj.reason,
+            'created_at': adj.created_at.strftime('%Y-%m-%d %H:%M'),
+            'can_delete': blocked is None,
+            'lock_reason': blocked or '',
+        })
 
     return JsonResponse({
         'success': True,
@@ -2198,63 +2470,9 @@ def get_adjustments(request, employee_id):
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(["POST"])
 def add_adjustment(request):
-    """Add a new adjustment for an in-house employee."""
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
-
-    employee_id = data.get('employee_id')
-    year = data.get('year')
-    month = data.get('month')
-    adjustment_type = data.get('type')
-    amount = data.get('amount')
-    reason = data.get('reason', '')
-
-    if not all([employee_id, year, month, adjustment_type, amount]):
-        return JsonResponse({'success': False, 'error': 'Missing required fields'}, status=400)
-
-    # D21 (bhoopal, 27 Aug 2026): 'reduction' is retired. Existing rows keep
-    # displaying and summing; new deductions go through Deductions & Additions
-    # (DeductionEntry, category 'other') so they carry a type, a limit and a trail.
-    if adjustment_type == 'reduction':
-        return JsonResponse({'success': False,
-                             'error': "Reductions are retired — record it under Deductions & Additions as an 'Other' deduction."},
-                            status=400)
-    if adjustment_type != 'incentive':
-        return JsonResponse({'success': False, 'error': 'Invalid adjustment type'}, status=400)
-
-    try:
-        employee = Employee.objects.get(id=employee_id)
-    except Employee.DoesNotExist:
-        return JsonResponse({'success': False, 'error': 'Employee not found'}, status=404)
-
-    try:
-        adjustment = PayrollAdjustment.objects.create(
-            employee=employee,
-            year=int(year),
-            month=int(month),
-            adjustment_type=adjustment_type,
-            amount=Decimal(str(amount)),
-            reason=reason,
-        )
-    except (ValueError, TypeError) as e:
-        return JsonResponse({'success': False, 'error': f'Invalid data: {e}'}, status=400)
-
-    logger.info(
-        "Payroll adjustment added: %s %s %s by %s",
-        employee.name, adjustment_type, amount, request.user.username
-    )
-    return JsonResponse({
-        'success': True,
-        'message': 'Adjustment added successfully',
-        'adjustment': {
-            'id': adjustment.id,
-            'type': adjustment.adjustment_type,
-            'amount': float(adjustment.amount),
-            'reason': adjustment.reason,
-        },
-    })
+    """Retired — see the note above `_ADJUSTMENTS_RETIRED`."""
+    logger.info("Blocked retired adjustment write (in-house) by %s", request.user.username)
+    return _adjustment_write_retired()
 
 
 # ============================================
@@ -2279,13 +2497,20 @@ def get_remote_adjustments(request, employee_id):
     adjustments = PayrollAdjustment.objects.filter(
         remote_employee=employee, year=year, month=month
     )
-    data = [{
-        'id': adj.id,
-        'type': adj.adjustment_type,
-        'amount': float(adj.amount),
-        'reason': adj.reason,
-        'created_at': adj.created_at.strftime('%Y-%m-%d %H:%M'),
-    } for adj in adjustments]
+    # `lock_reason` is sent whether or not it applies, so the modal can explain
+    # a missing delete button rather than silently not drawing one.
+    data = []
+    for adj in adjustments:
+        blocked = adjustment_delete_block(adj)
+        data.append({
+            'id': adj.id,
+            'type': adj.adjustment_type,
+            'amount': float(adj.amount),
+            'reason': adj.reason,
+            'created_at': adj.created_at.strftime('%Y-%m-%d %H:%M'),
+            'can_delete': blocked is None,
+            'lock_reason': blocked or '',
+        })
 
     return JsonResponse({
         'success': True,
@@ -2298,63 +2523,9 @@ def get_remote_adjustments(request, employee_id):
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(["POST"])
 def add_remote_adjustment(request):
-    """Add a new adjustment for a remote employee."""
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
-
-    employee_id = data.get('employee_id')
-    year = data.get('year')
-    month = data.get('month')
-    adjustment_type = data.get('type')
-    amount = data.get('amount')
-    reason = data.get('reason', '')
-
-    if not all([employee_id, year, month, adjustment_type, amount]):
-        return JsonResponse({'success': False, 'error': 'Missing required fields'}, status=400)
-
-    # D21 (bhoopal, 27 Aug 2026): 'reduction' is retired. Existing rows keep
-    # displaying and summing; new deductions go through Deductions & Additions
-    # (DeductionEntry, category 'other') so they carry a type, a limit and a trail.
-    if adjustment_type == 'reduction':
-        return JsonResponse({'success': False,
-                             'error': "Reductions are retired — record it under Deductions & Additions as an 'Other' deduction."},
-                            status=400)
-    if adjustment_type != 'incentive':
-        return JsonResponse({'success': False, 'error': 'Invalid adjustment type'}, status=400)
-
-    try:
-        employee = RemoteEmployee.objects.get(id=employee_id)
-    except RemoteEmployee.DoesNotExist:
-        return JsonResponse({'success': False, 'error': 'Employee not found'}, status=404)
-
-    try:
-        adjustment = PayrollAdjustment.objects.create(
-            remote_employee=employee,
-            year=int(year),
-            month=int(month),
-            adjustment_type=adjustment_type,
-            amount=Decimal(str(amount)),
-            reason=reason,
-        )
-    except (ValueError, TypeError) as e:
-        return JsonResponse({'success': False, 'error': f'Invalid data: {e}'}, status=400)
-
-    logger.info(
-        "Remote payroll adjustment added: %s %s %s by %s",
-        employee.name, adjustment_type, amount, request.user.username
-    )
-    return JsonResponse({
-        'success': True,
-        'message': 'Adjustment added successfully',
-        'adjustment': {
-            'id': adjustment.id,
-            'type': adjustment.adjustment_type,
-            'amount': float(adjustment.amount),
-            'reason': adjustment.reason,
-        },
-    })
+    """Retired — see the note above `_ADJUSTMENTS_RETIRED`."""
+    logger.info("Blocked retired adjustment write (remote) by %s", request.user.username)
+    return _adjustment_write_retired()
 
 
 # ============================================
@@ -2631,22 +2802,88 @@ def payroll_employee_update(request, emp_type, employee_id):
     })
 
 
+def _adjustment_person(adj):
+    """(person, emp_type) for an adjustment, or (None, None) if neither FK is set."""
+    if adj.employee_id:
+        return adj.employee, 'inhouse'
+    if adj.remote_employee_id:
+        return adj.remote_employee, 'remote'
+    return None, None
+
+
+def adjustment_delete_block(adj):
+    """Why this adjustment may not be deleted, or None if it may be.
+
+    Adding adjustments is retired, so deleting is the one write still open —
+    and only where nothing has been settled against the figure yet. Once a
+    month is frozen or the employee has been paid for it, the adjustment is
+    part of an explanation that has already gone out, and removing it would
+    leave the total it fed standing with nothing behind it. That is the exact
+    one-way erasure the retirement was guarding against; a paid month is
+    corrected with a new entry under Deductions & Additions, not by deleting
+    history.
+    """
+    if FrozenPayrollMonth.objects.filter(year=adj.year, month=adj.month).exists():
+        return (f'{MONTH_NAMES[adj.month]} {adj.year} is frozen. '
+                'Unfreeze the month first if this really needs to be removed.')
+    person, emp_type = _adjustment_person(adj)
+    if person is None:
+        return None
+    fk = {'employee': person} if emp_type == 'inhouse' else {'remote_employee': person}
+    if PaidSalaryRecord.objects.filter(year=adj.year, month=adj.month, **fk).exists():
+        return (f'{person.name} has already been marked paid for '
+                f'{MONTH_NAMES[adj.month]} {adj.year}. The paid figure counted this '
+                'adjustment, so it stays on record — correct it with an entry under '
+                'Deductions & Additions instead.')
+    return None
+
+
 @login_required
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(["POST"])
 def delete_adjustment(request, adjustment_id):
-    """Delete an adjustment (works for both in-house and remote)."""
+    """Delete one legacy adjustment — the only adjustment write still open.
+
+    Adds stay retired. Delete was closed alongside them so the record could not
+    become one-way erasable, but that left no way to take back a mistyped entry
+    at all. It is open again, narrowed to months nothing has been settled
+    against yet (see adjustment_delete_block) and audited, since deleting the
+    row removes the only other trace of it.
+    """
     try:
-        adjustment = PayrollAdjustment.objects.get(id=adjustment_id)
+        adj = PayrollAdjustment.objects.get(id=adjustment_id)
     except PayrollAdjustment.DoesNotExist:
         return JsonResponse({'success': False, 'error': 'Adjustment not found'}, status=404)
 
-    logger.info(
-        "Payroll adjustment deleted: id=%s by %s",
-        adjustment_id, request.user.username
+    blocked = adjustment_delete_block(adj)
+    if blocked:
+        logger.info("Blocked adjustment delete: id=%s by %s — %s",
+                    adjustment_id, request.user.username, blocked)
+        return JsonResponse({'success': False, 'error': blocked, 'locked': True}, status=409)
+
+    person, _emp_type = _adjustment_person(adj)
+    from attendance.audit import log_audit
+    from attendance.models import AuditLog
+    # Logged before the delete: this row is about to be the only record that
+    # the adjustment ever existed.
+    log_audit(
+        actor=request.user.username,
+        action=AuditLog.ACTION_DELETE,
+        instance=adj,
+        changes={
+            'amount': [str(adj.amount), None],
+            'adjustment_type': [adj.adjustment_type, None],
+            'reason': [adj.reason, None],
+        },
+        note=(f'Legacy adjustment deleted for {person.name if person else "?"} — '
+              f'{adj.adjustment_type} {adj.amount} '
+              f'({MONTH_NAMES[adj.month]} {adj.year})'),
     )
-    adjustment.delete()
-    return JsonResponse({'success': True, 'message': 'Adjustment deleted'})
+    logger.info("PayrollAdjustment deleted: id=%s (%s %s, %s/%s) by %s",
+                adjustment_id, adj.adjustment_type, adj.amount,
+                adj.month, adj.year, request.user.username)
+    adj.delete()
+    return JsonResponse({'success': True})
 
 
 # ============================================
@@ -2689,10 +2926,15 @@ def add_deduction(request):
                 'error': f'{dtype.name} is no longer available for new entries.',
             }, status=400)
         if not dtype.allow_manual_entry:
+            # Deliberately generic. Types are off the menu for two different
+            # reasons - payroll derives some (leave, late), another module
+            # writes others (paid holidays, loans), and one is simply not
+            # recorded this way any more (visa status change, now raised on
+            # the Loans page) - and the old wording asserted the first reason
+            # for all of them, which was untrue for most.
             return JsonResponse({
                 'success': False,
-                'error': f'{dtype.name} is calculated by payroll and cannot be '
-                         f'entered by hand.',
+                'error': f'{dtype.name} is not available for manual entry.',
             }, status=400)
         if not dtype.allow_split_months and int(split_months or 1) > 1:
             return JsonResponse({
@@ -3378,6 +3620,20 @@ def save_exchange_rate(request):
 # Test / Simplified Payroll Dashboard
 # ============================================
 
+def _snapshot_bank_counts(bank_submissions, banks):
+    """Per-bank counts from a paid snapshot, aligned to today's bank columns.
+
+    A snapshot records the banks that were active when the month was paid. The
+    dashboard draws one column per bank active *now*, so reading the snapshot
+    by position shifts every count once the bank list changes: AFS, added
+    after Jan-Sep 2026 were paid and sorting first, put each paid row's
+    MASHREQ count under AFS and left the row a cell short. Match by bank id
+    instead; a bank absent from the snapshot shows 0.
+    """
+    by_id = {bs.get('bank_id'): bs.get('count', 0) for bs in bank_submissions}
+    return [by_id.get(b.id, 0) for b in banks]
+
+
 @login_required
 @user_passes_test(section_required('payroll'), login_url='/report/')
 def payroll_dashboard(request):
@@ -3636,6 +3892,26 @@ def payroll_dashboard(request):
     if all_inhouse_tcr_ids:
         all_payroll_remote_qs = all_payroll_remote_qs.exclude(tcr_id__in=all_inhouse_tcr_ids)
     all_payroll_remote = list(all_payroll_remote_qs.order_by('name'))
+
+    # Leavers still owing a carryover stay on the Deductions/Summary roster
+    # until their final settlement exists — with no payroll row their net is 0,
+    # so the loop below shows the brought-forward figure, recovers nothing and
+    # re-books it into next month. Dropping them (which `employed_in_month`
+    # alone did) left the last carryover row pointing at a month that never
+    # displayed it. See payroll.services.leavers_with_open_carryover.
+    _carry_only_inhouse = list(leavers_with_open_carryover(
+        Employee.objects.all(), selected_year, selected_month).order_by('name'))
+    _carry_only_remote_qs = leavers_with_open_carryover(
+        RemoteEmployee.objects.all(), selected_year, selected_month)
+    if all_inhouse_tcr_ids:
+        _carry_only_remote_qs = _carry_only_remote_qs.exclude(tcr_id__in=all_inhouse_tcr_ids)
+    _carry_only_remote = list(_carry_only_remote_qs.order_by('name'))
+    carry_only_keys = ({('inhouse', e.id) for e in _carry_only_inhouse}
+                       | {('remote', e.id) for e in _carry_only_remote})
+    all_payroll_inhouse += [e for e in _carry_only_inhouse
+                            if e.id not in {x.id for x in all_payroll_inhouse}]
+    all_payroll_remote += [e for e in _carry_only_remote
+                           if e.id not in {x.id for x in all_payroll_remote}]
 
     incoming_carryovers = DeductionCarryover.objects.filter(
         to_year=selected_year, to_month=selected_month
@@ -4033,7 +4309,7 @@ def payroll_dashboard(request):
         if snap.get('present_days') is not None:
             row['present_days'] = snap['present_days']
         if snap.get('bank_submissions'):
-            row['bank_counts_list'] = [bs['count'] for bs in snap['bank_submissions']]
+            row['bank_counts_list'] = _snapshot_bank_counts(snap['bank_submissions'], banks)
         row['combined_deductions'] = round(snap.get('deduction', 0) + snap.get('reductions', 0), 2)
 
     for row in admin_inhouse_rows + admin_remote_rows + sales_fixed_rows + sales_perf_rows:
@@ -4183,10 +4459,13 @@ def payroll_dashboard(request):
                     'total': _r.get('salary', 0.0),
                     'has_structure': _r.get('has_salary_structure', False),
                     'is_estimated': _r.get('is_estimated', False),
+                    'estimated_reason': _r.get('estimated_reason', ''),
                 }
 
     for row in final_rows:
         _k = (row['employee_type'], row['employee'].id)
+        # Left with a balance open: no pay this month, only the carryover.
+        row['carry_only'] = _k in carry_only_keys
         row['category_label'] = _cat_label_by_emp.get(_k) or row.get('department') or '—'
         row['category_slug'] = _cat_label_by_emp.get(_k, '').lower().replace(': ', '-').replace(' ', '-') or 'other'
         row['gross'] = _gross_by_emp.get(_k)
@@ -4204,11 +4483,43 @@ def payroll_dashboard(request):
     # each employee, so it's directly comparable to what admins actually see
     # in the Final Summary tab, not just the pre-deductions commission figure.
     final_salary_by_emp = {(row['employee_type'], row['employee'].id): row['final_salary'] for row in final_rows}
+    # Bank submissions and commission are carried over from the live remote
+    # Sales:Performance row for the same employee, taken *after* the paid
+    # snapshot overlay above so an already-paid month shows the counts that
+    # were actually paid on rather than whatever BankSubmission holds today.
+    # The Method 2 formula ignores commission, but the tab is the only place a
+    # remote performance agent's per-bank counts are visible or editable.
+    live_perf_by_emp = {
+        (row['employee_type'], row['employee'].id): row
+        for row in sales_perf_rows if row['employee_type'] == 'remote'
+    }
     for test_row in sales_perf_test_rows:
         key = (test_row['employee_type'], test_row['employee'].id)
         if key in final_salary_by_emp:
             test_row['live_net_payroll'] = final_salary_by_emp[key]
         test_row['diff'] = round(test_row['net_payroll_test'] - test_row['live_net_payroll'], 2)
+        _live = live_perf_by_emp.get(key)
+        if _live:
+            test_row['bank_counts_list'] = _live.get('bank_counts_list') or []
+            test_row['live_commission'] = _live.get('commission', 0)
+        else:
+            test_row.setdefault('bank_counts_list', [])
+        # Payment status, carried from the same employee's live Sales:Performance
+        # row (already overlaid with the locked PaidSalaryRecord above). Method 2
+        # rows are not run through _overlay_section_row themselves and must not
+        # be: that overlay replaces attendance and net figures with the ones the
+        # OTHER calculation was paid on, which would quietly turn this
+        # comparison tab into a copy of the tab it exists to be compared
+        # against. Only the payment state is copied -- whether this person's
+        # month is paid is a fact about the month, not about either formula --
+        # so this tab marks paid employees like every other tab does while its
+        # own figures stay Method 2's.
+        for _pay_field, _default in (
+            ('is_paid', False), ('is_partial', False), ('pay_status', 'unpaid'),
+            ('amount_paid', 0.0), ('balance_due', 0.0),
+            ('paid_at', None), ('paid_by', ''),
+        ):
+            test_row[_pay_field] = (_live or {}).get(_pay_field, _default)
     sales_perf_test_totals = {
         'test_net_aed': round(sum(r['net_payroll_test'] for r in sales_perf_test_rows if r.get('currency', 'AED') == 'AED'), 2),
         'test_net_inr': round(sum(r['net_payroll_test'] for r in sales_perf_test_rows if r.get('currency') == 'INR'), 2),
@@ -4479,14 +4790,25 @@ def payroll_dashboard(request):
         Q(year__lt=selected_year) | Q(year=selected_year, month__lte=selected_month)
     ).order_by('year', 'month')
 
-    _paid_keys_all = set()
+    # A partially-paid month is money still owed, and it belongs in this report.
+    # The old test was membership of a set of paid keys, so the mere existence
+    # of a PaidSalaryRecord closed the month — a person paid half their salary
+    # vanished from the report entirely while the Summary tab's "Balance to pay"
+    # still counted them, and the two disagreed with no way to tell why.
+    #
+    # Two outstanding shapes are collected here and kept apart by `status`:
+    # an unpaid month contributes its whole `final_salary`, a partial one only
+    # its `balance_due`. They are never merged into one figure without a label,
+    # because a partial balance read as an untouched salary would overstate
+    # what the employee is owed and understate what they have received.
+    _paid_recs_all = {}
     for _rec in PaidSalaryRecord.objects.filter(
         Q(year__lt=selected_year) | Q(year=selected_year, month__lte=selected_month)
     ):
         if _rec.employee_id:
-            _paid_keys_all.add((_rec.year, _rec.month, 'inhouse', _rec.employee_id))
+            _paid_recs_all[(_rec.year, _rec.month, 'inhouse', _rec.employee_id)] = _rec
         elif _rec.remote_employee_id:
-            _paid_keys_all.add((_rec.year, _rec.month, 'remote', _rec.remote_employee_id))
+            _paid_recs_all[(_rec.year, _rec.month, 'remote', _rec.remote_employee_id)] = _rec
 
     _unpaid_entries = []
     _frozen_ym = set()
@@ -4499,37 +4821,63 @@ def payroll_dashboard(request):
             _etype = _fr.get('employee_type')
             if not _eid or not _etype:
                 continue
-            if (_fy, _fm, _etype, _eid) not in _paid_keys_all:
-                _unpaid_entries.append({
-                    'year': _fy,
-                    'month': _fm,
-                    'month_label': f"{_pmonth_abbr[_fm]} {_fy}",
-                    'employee_id': _eid,
-                    'employee_type': _etype,
-                    'employee_name': _fr.get('employee_name', ''),
-                    'department': _fr.get('employee_department', '') or 'Unknown',
-                    'location': _fr.get('employee_location', '') or 'Other',
-                    'currency': _fr.get('currency', 'AED'),
-                    'final_salary': float(_fr.get('final_salary', 0)),
-                })
+            _rec = _paid_recs_all.get((_fy, _fm, _etype, _eid))
+            if _rec is None:
+                _status = 'unpaid'
+                _owed = float(_fr.get('final_salary', 0))
+                _paid_amt = 0.0
+                _outstanding = _owed
+            elif _rec.is_partial:
+                # Read from the locked record, not the frozen snapshot row:
+                # `balance_due` is measured against the final_salary that was
+                # actually charged at payment time, and only the record has it.
+                _status = 'partial'
+                _owed = float(_rec.final_salary)
+                _paid_amt = float(_rec.effective_amount_paid)
+                _outstanding = float(_rec.balance_due)
+            else:
+                continue
+            _unpaid_entries.append({
+                'year': _fy,
+                'month': _fm,
+                'month_label': f"{_pmonth_abbr[_fm]} {_fy}",
+                'employee_id': _eid,
+                'employee_type': _etype,
+                'employee_name': _fr.get('employee_name', ''),
+                'department': _fr.get('employee_department', '') or 'Unknown',
+                'location': _fr.get('employee_location', '') or 'Other',
+                'currency': _fr.get('currency', 'AED'),
+                'status': _status,
+                'owed': _owed,
+                'amount_paid': _paid_amt,
+                'outstanding': _outstanding,
+            })
 
     # Current month if not yet frozen
     if (selected_year, selected_month) not in _frozen_ym:
         for _fr in final_rows:
-            if not _fr.get('is_paid'):
-                _emp = _fr['employee']
-                _unpaid_entries.append({
-                    'year': selected_year,
-                    'month': selected_month,
-                    'month_label': f"{_pmonth_abbr[selected_month]} {selected_year}",
-                    'employee_id': _emp.id,
-                    'employee_type': _fr['employee_type'],
-                    'employee_name': _emp.name,
-                    'department': getattr(_emp, 'department', '') or 'Unknown',
-                    'location': getattr(_emp, 'location', '') or 'Other',
-                    'currency': _fr['currency'],
-                    'final_salary': float(_fr.get('final_salary', 0)),
-                })
+            _status = _fr.get('pay_status', 'unpaid')
+            if _status == 'paid':
+                continue
+            _emp = _fr['employee']
+            _owed = float(_fr.get('final_salary', 0))
+            _outstanding = (_owed if _status == 'unpaid'
+                            else float(_fr.get('balance_due', 0) or 0))
+            _unpaid_entries.append({
+                'year': selected_year,
+                'month': selected_month,
+                'month_label': f"{_pmonth_abbr[selected_month]} {selected_year}",
+                'employee_id': _emp.id,
+                'employee_type': _fr['employee_type'],
+                'employee_name': _emp.name,
+                'department': getattr(_emp, 'department', '') or 'Unknown',
+                'location': getattr(_emp, 'location', '') or 'Other',
+                'currency': _fr['currency'],
+                'status': _status,
+                'owed': _owed,
+                'amount_paid': float(_fr.get('amount_paid', 0) or 0),
+                'outstanding': _outstanding,
+            })
 
     # Enrich with visa_provider from current DB state (snapshot doesn't store it)
     _up_inhouse_ids = {e['employee_id'] for e in _unpaid_entries if e['employee_type'] == 'inhouse'}
@@ -4547,12 +4895,23 @@ def payroll_dashboard(request):
         _ue['visa_provider'] = _vp
         _ue['visa_label'] = _visa_labels.get(_vp, 'Own Visa')
 
-    # Aggregate per employee across all their unpaid months
+    # Aggregate per employee across all their outstanding months.
+    #
+    # `total_*` is what the employee is still owed, which is what every figure
+    # on this report is about. The unpaid/partial split is carried alongside it
+    # rather than instead of it, so a row can say "this much is outstanding, of
+    # which this much is the remainder of a month already part-paid" without
+    # the two ever being added up twice.
+    _MONEY_FIELDS = ('total_aed', 'total_inr', 'total_npr',
+                     'full_aed', 'full_inr', 'full_npr',
+                     'partial_aed', 'partial_inr', 'partial_npr')
+    _CUR_SUFFIX = {'AED': 'aed', 'NPR': 'npr'}
+
     _emp_agg = {}
     for _ue in _unpaid_entries:
         _ekey = (_ue['employee_type'], _ue['employee_id'])
         if _ekey not in _emp_agg:
-            _emp_agg[_ekey] = {
+            _emp_agg[_ekey] = dict({
                 'employee_type': _ue['employee_type'],
                 'employee_id': _ue['employee_id'],
                 'employee_name': _ue['employee_name'],
@@ -4562,17 +4921,28 @@ def payroll_dashboard(request):
                 'visa_label': _ue['visa_label'],
                 'currency': _ue['currency'],
                 'months': [],
-                'total_aed': 0.0,
-                'total_inr': 0.0,
-                'total_npr': 0.0,
-            }
-        _emp_agg[_ekey]['months'].append(_ue['month_label'])
-        if _ue['currency'] == 'AED':
-            _emp_agg[_ekey]['total_aed'] = round(_emp_agg[_ekey]['total_aed'] + _ue['final_salary'], 2)
-        elif _ue['currency'] == 'NPR':
-            _emp_agg[_ekey]['total_npr'] = round(_emp_agg[_ekey]['total_npr'] + _ue['final_salary'], 2)
-        else:
-            _emp_agg[_ekey]['total_inr'] = round(_emp_agg[_ekey]['total_inr'] + _ue['final_salary'], 2)
+                'month_details': [],
+                'has_partial': False,
+                'partial_months': 0,
+            }, **{_f: 0.0 for _f in _MONEY_FIELDS})
+        _agg = _emp_agg[_ekey]
+        _is_part = _ue['status'] == 'partial'
+        _agg['months'].append(
+            _ue['month_label'] + (' (partial)' if _is_part else ''))
+        _agg['month_details'].append({
+            'label': _ue['month_label'],
+            'status': _ue['status'],
+            'owed': _ue['owed'],
+            'amount_paid': _ue['amount_paid'],
+            'outstanding': _ue['outstanding'],
+        })
+        if _is_part:
+            _agg['has_partial'] = True
+            _agg['partial_months'] += 1
+        _sfx = _CUR_SUFFIX.get(_ue['currency'], 'inr')
+        _agg['total_' + _sfx] = round(_agg['total_' + _sfx] + _ue['outstanding'], 2)
+        _bucket = 'partial_' if _is_part else 'full_'
+        _agg[_bucket + _sfx] = round(_agg[_bucket + _sfx] + _ue['outstanding'], 2)
 
     # Sort: department → name
     unpaid_employees = sorted(_emp_agg.values(), key=lambda r: (r['department'], r['employee_name']))
@@ -4583,11 +4953,14 @@ def payroll_dashboard(request):
             k = e.get(key_field) or 'Unknown'
             lbl = e.get(label_field, k) if label_field else k
             if k not in grps:
-                grps[k] = {'key': k, 'label': lbl, 'emp_count': 0, 'total_aed': 0.0, 'total_inr': 0.0, 'total_npr': 0.0, 'rows': []}
+                grps[k] = dict({'key': k, 'label': lbl, 'emp_count': 0,
+                                'partial_emp_count': 0, 'rows': []},
+                               **{_f: 0.0 for _f in _MONEY_FIELDS})
             grps[k]['emp_count'] += 1
-            grps[k]['total_aed'] = round(grps[k]['total_aed'] + e['total_aed'], 2)
-            grps[k]['total_inr'] = round(grps[k]['total_inr'] + e['total_inr'], 2)
-            grps[k]['total_npr'] = round(grps[k]['total_npr'] + e.get('total_npr', 0), 2)
+            if e.get('has_partial'):
+                grps[k]['partial_emp_count'] += 1
+            for _f in _MONEY_FIELDS:
+                grps[k][_f] = round(grps[k][_f] + e.get(_f, 0.0), 2)
             grps[k]['rows'].append(e)
         return sorted(grps.values(), key=lambda g: g['label'])
 
@@ -4599,8 +4972,13 @@ def payroll_dashboard(request):
     unpaid_total_aed = round(sum(e['total_aed'] for e in unpaid_employees), 2)
     unpaid_total_inr = round(sum(e['total_inr'] for e in unpaid_employees), 2)
     unpaid_total_npr = round(sum(e['total_npr'] for e in unpaid_employees), 2)
+    unpaid_partial_aed = round(sum(e['partial_aed'] for e in unpaid_employees), 2)
+    unpaid_partial_inr = round(sum(e['partial_inr'] for e in unpaid_employees), 2)
+    unpaid_partial_npr = round(sum(e['partial_npr'] for e in unpaid_employees), 2)
     unpaid_unique_employees = len(unpaid_employees)
     unpaid_entry_count = len(_unpaid_entries)
+    unpaid_full_month_count = sum(1 for _ue in _unpaid_entries if _ue['status'] == 'unpaid')
+    unpaid_partial_month_count = unpaid_entry_count - unpaid_full_month_count
 
     # Carryover schedule — all records, ordered newest-first
     carryover_schedule = []
@@ -5184,6 +5562,130 @@ def payroll_dashboard(request):
                     total_row=_emp_total_row('Total', _emp_rows),
                 ))
 
+        # ── Unpaid Salary Report (cumulative) ──
+        # Grouped exactly as the screen groups it: the sub-tab the operator was
+        # looking at travels here as `group`, so the printed document is the
+        # arrangement it was printed from rather than a fixed one. The three
+        # groupings are the same employees re-bucketed, so the grand total is
+        # identical whichever is chosen -- it is printed once, at the end.
+        #
+        # The money columns are OUTSTANDING: a month never paid contributes its
+        # whole salary, a part-paid month only its remaining balance. The
+        # partial slice is printed in its own column rather than left implicit,
+        # because on paper there is no tooltip to ask.
+        elif tab == 'unpaid':
+            _u_group_key = request.GET.get('group') or 'dept'
+            _u_group_sets = {
+                'dept': (unpaid_by_dept, 'Department'),
+                'visa': (unpaid_by_visa, 'Visa Provider'),
+                'location': (unpaid_by_location, 'Location'),
+            }
+            _u_groups, _u_group_label = _u_group_sets.get(
+                _u_group_key, _u_group_sets['dept'])
+            _report_title = (f'Unpaid Salary Report — amounts outstanding, '
+                             f'cumulative till {month_label} {selected_year}')
+
+            _u_cols = [
+                Col('Employee', weight=2.2), Col('Type', weight=1.0),
+                Col('Department', weight=1.4), Col('Visa', weight=1.2),
+                Col('Location', weight=1.2), Col('Pending Months', weight=2.8),
+                Col('AED', 'num', 1.3), Col('INR', 'num', 1.3),
+                Col('NPR', 'num', 1.3), Col('Of which partial', 'num', 1.4),
+            ]
+
+            # Each employee's figure sits in its own currency's column and the
+            # others show an em dash, as on screen -- an AED total is never
+            # read off an INR row, and the three are never added together.
+            def _u_money(emp, code):
+                if emp['currency'] != code:
+                    return text('—')
+                return num(emp[{'AED': 'total_aed', 'INR': 'total_inr',
+                                'NPR': 'total_npr'}[code]], neg=True)
+
+            # The partial figure is in whichever currency the row's populated
+            # money column already names, so it needs no symbol of its own --
+            # and an em dash rather than 0.00 when the employee has none, so a
+            # blank column never reads as a balance of zero on a real debt.
+            def _u_partial(emp):
+                _amt = (emp.get('partial_aed', 0.0) + emp.get('partial_inr', 0.0)
+                        + emp.get('partial_npr', 0.0))
+                return num(_amt, neg=True) if _amt else text('—')
+
+            def _u_row(emp):
+                return Row([
+                    text(emp['employee_name']),
+                    text('In-House' if emp['employee_type'] == 'inhouse' else 'Remote'),
+                    text(emp['department']), text(emp['visa_label']),
+                    text(emp['location']),
+                    text(', '.join(emp['months'])),
+                    _u_money(emp, 'AED'), _u_money(emp, 'INR'), _u_money(emp, 'NPR'),
+                    _u_partial(emp),
+                ])
+
+            # A group subtotal can hold more than one currency, so this cell is
+            # spelled out per currency rather than added up -- summing AED onto
+            # INR to fill a numeric column would invent a number that means
+            # nothing. Per-employee (above) there is only ever one currency.
+            def _u_partial_subtotal(g):
+                _parts = [f'{_code} {g["partial_" + _code.lower()]:,.2f}'
+                          for _code in ('AED', 'INR', 'NPR')
+                          if g['partial_' + _code.lower()]]
+                return text(' / '.join(_parts) if _parts else '—')
+
+            for _g in _u_groups:
+                _blocks.append(Block(
+                    heading=f"{_u_group_label}: {_g['label']}",
+                    accent='red',
+                    columns=_u_cols,
+                    rows=[_u_row(_e) for _e in _g['rows']],
+                    total_row=[
+                        text(f"Subtotal ({_g['emp_count']} employee"
+                             f"{'' if _g['emp_count'] == 1 else 's'})"),
+                        blank(), blank(), blank(), blank(), blank(),
+                        num(_g['total_aed'], neg=True),
+                        num(_g['total_inr'], neg=True),
+                        num(_g['total_npr'], neg=True),
+                        _u_partial_subtotal(_g),
+                    ],
+                ))
+
+            _blocks.append(Block(
+                heading=f'Grand total by {_u_group_label.lower()}',
+                accent='blue',
+                columns=[
+                    Col(_u_group_label, weight=2.4), Col('Employees', 'int', 1.0),
+                    Col('AED', 'num', 1.3), Col('INR', 'num', 1.3),
+                    Col('NPR', 'num', 1.3),
+                    Col('Partial AED', 'num', 1.3), Col('Partial INR', 'num', 1.3),
+                    Col('Partial NPR', 'num', 1.3),
+                ],
+                rows=[
+                    Row([text(_g['label']), integer(_g['emp_count']),
+                         num(_g['total_aed'], neg=True), num(_g['total_inr'], neg=True),
+                         num(_g['total_npr'], neg=True),
+                         num(_g['partial_aed'], neg=True), num(_g['partial_inr'], neg=True),
+                         num(_g['partial_npr'], neg=True)])
+                    for _g in _u_groups
+                ],
+                total_row=[
+                    text('Grand Total'), integer(unpaid_unique_employees),
+                    num(unpaid_total_aed, neg=True), num(unpaid_total_inr, neg=True),
+                    num(unpaid_total_npr, neg=True),
+                    num(unpaid_partial_aed, neg=True), num(unpaid_partial_inr, neg=True),
+                    num(unpaid_partial_npr, neg=True),
+                ],
+                note=(f'{unpaid_unique_employees} employee'
+                      f"{'' if unpaid_unique_employees == 1 else 's'}  ·  "
+                      f'{unpaid_full_month_count} unpaid month'
+                      f"{'' if unpaid_full_month_count == 1 else 's'}  ·  "
+                      f'{unpaid_partial_month_count} partially-paid month'
+                      f"{'' if unpaid_partial_month_count == 1 else 's'}  ·  "
+                      'figures are amounts still owed — unpaid months in full '
+                      'plus the remaining balance of part-paid months — '
+                      'cumulative across every frozen month up to and '
+                      'including this one'),
+            ))
+
         # ── Admin In-House ──
         elif tab == 'admin-inhouse':
             _report_title = f'Admin In-House — {month_label} {selected_year}'
@@ -5480,11 +5982,17 @@ def payroll_dashboard(request):
         if _out_format == 'print':
             logger.info("Payroll report print view: tab=%s %s/%s by %s",
                         tab, selected_month, selected_year, request.user.username)
-            _q = urlencode({'format': 'pdf', 'tab': tab,
-                            'month': selected_month, 'year': selected_year})
+            # Carry the whole query string over to the PDF link, only
+            # swapping the format. The spec is assembled from more than
+            # tab/month/year -- the per-employee table's filters and arrangement,
+            # the unpaid report's grouping -- so rebuilding the link from four
+            # fixed keys handed back a PDF of a different report than the page
+            # it was offered on.
+            _q = request.GET.copy()
+            _q['format'] = 'pdf'
             return render(request, 'payroll/report_print.html', {
                 'spec': _spec,
-                'pdf_url': f'?{_q}',
+                'pdf_url': f'?{_q.urlencode()}',
             })
 
         filename = f"Payroll_{month_label}_{selected_year}_{safe_tab}.pdf"
@@ -5538,6 +6046,18 @@ def payroll_dashboard(request):
         ],
         'sales_perf_test_rows': sales_perf_test_rows,
         'sales_perf_test_totals': sales_perf_test_totals,
+        'sales_perf_remote_bank_totals': [
+            sum(row['bank_counts_list'][i] if row.get('bank_counts_list') and i < len(row['bank_counts_list']) else 0
+                for row in sales_perf_test_rows)
+            for i in range(len(banks))
+        ],
+        # Per currency, like sales_perf_test_totals: these rows are paid in
+        # AED, INR and NPR, so one summed figure would add rupees to dirhams.
+        'sales_perf_remote_commission_totals': {
+            cur: round(sum(r.get('live_commission') or 0 for r in sales_perf_test_rows
+                           if r.get('currency', 'AED') == cur), 2)
+            for cur in ('AED', 'INR', 'NPR')
+        },
         'deduction_rows': deduction_rows,
         'all_deductions_list': all_deductions_list,
         'deduction_employees': deduction_employees,
@@ -5566,8 +6086,13 @@ def payroll_dashboard(request):
         'unpaid_total_aed': unpaid_total_aed,
         'unpaid_total_inr': unpaid_total_inr,
         'unpaid_total_npr': unpaid_total_npr,
+        'unpaid_partial_aed': unpaid_partial_aed,
+        'unpaid_partial_inr': unpaid_partial_inr,
+        'unpaid_partial_npr': unpaid_partial_npr,
         'unpaid_unique_employees': unpaid_unique_employees,
         'unpaid_entry_count': unpaid_entry_count,
+        'unpaid_full_month_count': unpaid_full_month_count,
+        'unpaid_partial_month_count': unpaid_partial_month_count,
         'inr_exchange_rate': inr_exchange_rate,
         'npr_exchange_rate': npr_exchange_rate,
         # Summary — Net Payroll split by currency + AED equivalent
@@ -5632,91 +6157,48 @@ def _payment_method_label(method, emp):
 
 def _sync_wps_shortfall_advance(emp, emp_type, year, month, final_salary,
                                 amount_paid, payment_method, actor):
-    """Phase E6 — WPS shortfall becomes a recoverable advance.
+    """A WPS shortfall is money still owed TO the employee — never an advance.
 
-    When an employee's WPS-registered salary is lower than their computed net
-    salary, the bank can only disburse the registered figure. The difference is
-    not a missing payment — the business still owes it — so it is booked as an
-    'advance' DeductionEntry starting the following month, where the existing
-    deduction/carryover machinery recovers it automatically. If that month also
-    cannot absorb it, the standing carryover logic rolls the balance forward on
-    its own; nothing extra is needed here.
+    When WPS disburses less than the computed final salary (typically the
+    registered figure, with an incentive or addition on top), the rest is
+    simply unpaid: it stays on the month as PaidSalaryRecord.balance_due and
+    is settled through Add Payment, exactly like a short Cash or Bank Transfer
+    payment.
 
-    Only WPS does this. A short Cash or Bank Transfer payment is a deliberate
-    part-payment decision, not a registration ceiling, so it simply leaves a
-    pending balance (see PaidSalaryRecord.balance_due).
-
-    Idempotent by design: mark_paid_salary uses update_or_create and can be
-    re-run on the same employee/month (e.g. correcting an amount). The entry is
-    therefore keyed by a deterministic marker in `note` and updated in place —
-    re-running never stacks duplicate advances, and correcting a payment upward
-    to the full amount removes the advance entirely.
+    Until 30 Sep 2026 this function booked the gap as an 'advance'
+    DeductionEntry in the following month. That deducted money the business
+    owed, so the employee lost it twice: once unpaid in month N, once deducted
+    in month N+1 (e.g. an AED 625 incentive for 8/2026 turned into a 625
+    deduction for 9/2026). It now only cleans up: any advance it auto-raised
+    for this month (identified by the `[wps-shortfall:YYYY-MM]` note marker) is
+    removed whenever the month's payment is saved again — unless the month it
+    was deducted in is already paid, because that deduction is then part of a
+    locked snapshot and removing it would make the ledger disagree with what
+    was actually paid. Those need a human decision, so they are only logged.
     """
     marker = f'[wps-shortfall:{year}-{month:02d}]'
     emp_filter = (
         {'employee': emp, 'remote_employee': None} if emp_type == 'inhouse'
         else {'remote_employee': emp, 'employee': None}
     )
-    existing = DeductionEntry.objects.filter(
+    for existing in DeductionEntry.objects.filter(
         category='advance', note__startswith=marker, **emp_filter
-    ).first()
-
-    shortfall = final_salary - amount_paid
-    if payment_method != 'wps' or shortfall <= 0:
-        # No shortfall (or no longer a WPS payment): retract any advance this
-        # same month previously raised, so a corrected payment doesn't leave a
-        # phantom deduction hanging over next month.
-        if existing:
-            existing.delete()
-            logger.info(
-                'WPS shortfall advance retracted for %s %s/%s (now settled in full)',
-                emp.name, month, year,
+    ):
+        if PaidSalaryRecord.objects.filter(
+            year=existing.start_year, month=existing.start_month, **emp_filter
+        ).exists():
+            logger.warning(
+                'Legacy WPS shortfall advance #%s for %s %s/%s left in place: '
+                'it was already deducted in paid month %s/%s',
+                existing.pk, emp.name, month, year,
+                existing.start_month, existing.start_year,
             )
-        return
-
-    # Recover starting the month after the one being paid.
-    _next_idx = year * 12 + (month - 1) + 1
-    _rec_year, _rec_month = divmod(_next_idx, 12)
-    _rec_month += 1
-
-    note_text = (
-        f'{marker} Auto-raised: WPS disbursed {amount_paid} of {final_salary} '
-        f'{emp.currency} for {month}/{year}. Shortfall recorded as an advance '
-        f'for recovery from {_rec_month}/{_rec_year} payroll.'
-    )
-
-    if existing:
-        existing.total_amount = shortfall
-        existing.start_year = _rec_year
-        existing.start_month = _rec_month
-        existing.note = note_text
-        existing.currency = emp.currency
-        existing.save(update_fields=[
-            'total_amount', 'start_year', 'start_month', 'note', 'currency',
-        ])
-    else:
-        DeductionEntry.objects.create(
-            category='advance',
-            total_amount=shortfall,
-            currency=emp.currency,
-            split_months=1,
-            start_year=_rec_year,
-            start_month=_rec_month,
-            note=note_text,
-            **emp_filter,
+            continue
+        logger.info(
+            'Legacy WPS shortfall advance #%s retracted for %s %s/%s by %s',
+            existing.pk, emp.name, month, year, actor or 'system',
         )
-
-    # Surface it on the employee's Notes & Timeline so the shortfall is visible
-    # where payroll staff actually look, not only in the deductions ledger.
-    PayrollNote.objects.create(
-        text=(
-            f'WPS shortfall {shortfall} {emp.currency} recorded as an advance — '
-            f'auto-recovery scheduled for {_rec_month}/{_rec_year}.'
-        ),
-        created_by=actor or 'system',
-        **emp_filter,
-    )
-
+        existing.delete()
 
 @login_required
 @user_passes_test(section_required('payroll'))

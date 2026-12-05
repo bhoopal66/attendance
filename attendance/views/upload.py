@@ -726,7 +726,9 @@ def upload_remote_call_stats(request):
                 request,
                 f'{len(new_employees)} new remote employee record(s) were auto-created: {names}. '
                 f'If these are existing employees with a new extension, use the '
-                f'Employee Directory to merge the duplicate records.'
+                f'Employee Directory to merge the duplicate records. If they are new joiners '
+                f'on a reused extension, set their joining date: until it is set, the '
+                f'previous holder\'s days show as theirs.'
             )
         return redirect('upload')
 
@@ -740,16 +742,244 @@ def upload_remote_call_stats(request):
         return redirect('upload')
 
 
+REMOTE_STAT_COUNT_FIELDS = ('answered_calls', 'no_answered', 'busy', 'failed', 'voicemail')
+REMOTE_STAT_DURATION_FIELDS = ('total_ring_duration', 'total_talk_duration')
+
+
+def _remote_csv_communication_type(file_obj):
+    """
+    Return the lower-cased 'Communication Type' from the metadata rows above the
+    header of a PBX Extension Call Activity export ('inbound' / 'outbound'), or ''
+    when the file carries no such row.
+    """
+    raw = file_obj.read()
+    if hasattr(file_obj, 'seek'):
+        file_obj.seek(0)
+    text = raw.decode('utf-8', errors='ignore') if isinstance(raw, bytes) else raw
+    for line in text.splitlines():
+        tokens = [t.strip().strip('"').lstrip('\ufeff') for t in line.split(',')]
+        if 'Extension' in tokens:
+            break
+        if len(tokens) >= 2 and tokens[0].lower() == 'communication type':
+            return tokens[1].strip().lower()
+    return ''
+
+
+def _parse_remote_monthly_rows(file_obj, selected_year):
+    """
+    Parse one monthly remote call CSV into
+    ``{(extension_id, date): {'name': ..., <count fields>, <duration fields>}}``.
+
+    Total rows and rows without an 'NNNN-Name' extension are skipped. Raises
+    ValueError when the file has no Date column.
+    """
+    df = _parse_remote_daily_csv(file_obj)
+    if 'Date' not in df.columns:
+        raise ValueError('Invalid file format. Monthly CSV must have a "Date" column.')
+
+    rows = {}
+    for _, row in df.iterrows():
+        date_str = str(row.get('Date', '')).strip()
+        extension_col = row.get('Extension', '')
+
+        # Skip total rows (daily totals and grand total)
+        if date_str.lower() == 'total':
+            continue
+        if str(extension_col).strip().lower() == 'total':
+            continue
+        if '-' not in str(extension_col):
+            continue
+
+        # Parse date: either "MM/DD/YYYY" (new export format, year included)
+        # or "Mar. 1" (old format, year appended from the selected month)
+        try:
+            if '/' in date_str:
+                record_date = datetime.strptime(date_str, "%m/%d/%Y").date()
+            else:
+                date_text = date_str.replace('.', '').strip()
+                record_date = datetime.strptime(f"{date_text} {selected_year}", "%b %d %Y").date()
+        except ValueError:
+            logger.warning("Could not parse date '%s', skipping row", date_str)
+            continue
+
+        parts = str(extension_col).split('-', 1)
+        extension_id = _clean_id(parts[0])
+        raw_name = parts[1] if len(parts) > 1 else 'Unknown'
+        name = _clean_name(raw_name) or 'Unknown'
+
+        if not extension_id:
+            logger.warning("Skipping monthly remote row with empty extension ID: %r", extension_col)
+            continue
+
+        rows[(extension_id, record_date)] = {
+            'name': name,
+            'answered_calls': int(row.get('Answered', 0) or 0),
+            'no_answered': int(row.get('No Answered', 0) or 0),
+            'busy': int(row.get('Busy', 0) or 0),
+            'failed': int(row.get('Failed', 0) or 0),
+            'voicemail': int(row.get('Voicemail', 0) or 0),
+            'total_ring_duration': parse_duration(row.get('Total Ring Duration', '')),
+            'total_talk_duration': parse_duration(row.get('Total Talk Duration', '')),
+        }
+    return rows
+
+
+def _combine_remote_monthly_rows(*row_sets):
+    """
+    Add per-(extension, date) call figures from several exports together — the
+    inbound and outbound reports each cover one direction, so the day's real
+    talk time is their sum. A key present in only one export keeps its figures.
+    """
+    combined = {}
+    for rows in row_sets:
+        for key, stats in rows.items():
+            if key not in combined:
+                combined[key] = dict(stats)
+                continue
+            acc = combined[key]
+            for f in REMOTE_STAT_COUNT_FIELDS + REMOTE_STAT_DURATION_FIELDS:
+                acc[f] = acc[f] + stats[f]
+    return combined
+
+
 @login_required
 @user_passes_test(section_required('upload'), login_url='/report/')
 def upload_remote_monthly(request):
-    """Handle CSV upload for monthly remote team call statistics (per-day breakdown)."""
-    if request.method != 'POST' or not request.FILES.get('remote_monthly_file'):
+    """
+    Handle the monthly remote call statistics upload (per-day breakdown).
+
+    Requires two CSVs from the PBX — the Inbound and the Outbound Extension Call
+    Activity report for the same month. Their call counts and ring/talk durations
+    are added together per extension per day before being stored, because each
+    report covers only one call direction.
+    """
+    if request.method != 'POST':
         return redirect('upload')
 
-    csv_file = request.FILES['remote_monthly_file']
-    selected_month_str = request.POST.get('remote_month')  # "YYYY-MM" format
+    inbound_file = request.FILES.get('remote_monthly_inbound_file')
+    outbound_file = request.FILES.get('remote_monthly_outbound_file')
+    if not inbound_file or not outbound_file:
+        messages.error(
+            request,
+            'Please select both files: the Inbound and the Outbound call activity report.'
+        )
+        return redirect('upload')
 
+    selected_month_str = request.POST.get('remote_month')  # "YYYY-MM" format
+    if not selected_month_str:
+        messages.error(request, 'Please select a month for monthly remote call statistics.')
+        return redirect('upload')
+
+    try:
+        _validate_file_extension(inbound_file.name, ALLOWED_REMOTE_EXTENSIONS)
+        _validate_file_extension(outbound_file.name, ALLOWED_REMOTE_EXTENSIONS)
+    except ValueError as e:
+        messages.error(request, str(e))
+        return redirect('upload')
+
+    # Each export states its direction in a 'Communication Type' metadata row.
+    # Adding two copies of the same direction would silently double everyone's
+    # talk time, so the pair must be exactly one Inbound and one Outbound.
+    for label, f, expected in (('Inbound', inbound_file, 'inbound'),
+                               ('Outbound', outbound_file, 'outbound')):
+        found = _remote_csv_communication_type(f)
+        if found != expected:
+            shown = f'Communication Type "{found.capitalize()}"' if found else 'no Communication Type'
+            messages.error(
+                request,
+                f'The file chosen as {label} ("{f.name}") has {shown}. '
+                f'Please download the {label} Extension Call Activity report for the '
+                f'month and select it in the {label} field.'
+            )
+            return redirect('upload')
+
+    try:
+        selected_year = int(selected_month_str.split('-')[0])
+
+        inbound_rows = _parse_remote_monthly_rows(inbound_file, selected_year)
+        outbound_rows = _parse_remote_monthly_rows(outbound_file, selected_year)
+        combined = _combine_remote_monthly_rows(outbound_rows, inbound_rows)
+
+        processed_count = 0
+        new_employees = []
+        dates_processed = set()
+
+        with transaction.atomic():
+            for (extension_id, record_date), stats in sorted(
+                    combined.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+                dates_processed.add(record_date)
+
+                employee, created = _lookup_or_create_remote_employee(extension_id, stats['name'])
+                if created:
+                    new_employees.append(stats['name'])
+
+                RemoteCallRecord.objects.update_or_create(
+                    employee=employee,
+                    date=record_date,
+                    defaults={f: stats[f] for f in REMOTE_STAT_COUNT_FIELDS + REMOTE_STAT_DURATION_FIELDS},
+                )
+                processed_count += 1
+
+        # Recalculate summaries for all months that had data
+        months_processed = {(d.year, d.month) for d in dates_processed}
+        for year, month in months_processed:
+            call_command('recalculate_summaries', year, month, remote=True, verbosity=0)
+
+        logger.info(
+            "Monthly remote upload completed: %d records across %d days for %s by %s "
+            "(inbound rows=%d, outbound rows=%d)",
+            processed_count, len(dates_processed), selected_month_str, request.user.username,
+            len(inbound_rows), len(outbound_rows),
+        )
+        messages.success(
+            request,
+            f'Monthly remote call statistics uploaded (Inbound + Outbound combined)! '
+            f'Processed {processed_count} records across {len(dates_processed)} days.'
+        )
+        if new_employees:
+            names = ', '.join(new_employees)
+            messages.warning(
+                request,
+                f'{len(new_employees)} new remote employee record(s) were auto-created: {names}. '
+                f'If these are existing employees with a new extension, use the '
+                f'Employee Directory to merge the duplicate records. If they are new joiners '
+                f'on a reused extension, set their joining date: until it is set, the '
+                f'previous holder\'s days show as theirs.'
+            )
+        return redirect('upload')
+
+    except ValueError as e:
+        logger.warning("Monthly remote upload validation error: %s", e)
+        messages.error(request, f'Error processing file: {e}')
+        return redirect('upload')
+    except Exception:
+        logger.exception("Unexpected error during monthly remote upload")
+        messages.error(request, 'An unexpected error occurred while processing the file.')
+        return redirect('upload')
+
+
+@login_required
+@user_passes_test(section_required('upload'), login_url='/report/')
+def upload_remote_monthly_single(request):
+    """
+    Monthly remote call upload from ONE PBX report that already covers every
+    call direction (Communication Type "All"), for extensions that have no
+    separate Inbound/Outbound reports.
+
+    Kept apart from ``upload_remote_monthly`` (the Inbound + Outbound pair) so
+    that path is untouched. An Inbound- or Outbound-only report is refused here:
+    it holds one direction's talk time, so storing it alone would under-count
+    the day.
+    """
+    if request.method != 'POST':
+        return redirect('upload')
+
+    csv_file = request.FILES.get('remote_monthly_single_file')
+    if not csv_file:
+        messages.error(request, 'Please select the call activity report to upload.')
+        return redirect('upload')
+
+    selected_month_str = request.POST.get('remote_single_month')  # "YYYY-MM"
     if not selected_month_str:
         messages.error(request, 'Please select a month for monthly remote call statistics.')
         return redirect('upload')
@@ -760,95 +990,50 @@ def upload_remote_monthly(request):
         messages.error(request, str(e))
         return redirect('upload')
 
+    found = _remote_csv_communication_type(csv_file)
+    if found not in ('all', ''):
+        messages.error(
+            request,
+            f'"{csv_file.name}" has Communication Type "{found.capitalize()}" — it holds only '
+            f'one call direction. Use the Monthly (Inbound + Outbound) upload for these '
+            f'employees, or download the report with Communication Type "All".'
+        )
+        return redirect('upload')
+
     try:
         selected_year = int(selected_month_str.split('-')[0])
-
-        df = _parse_remote_daily_csv(csv_file)
-
-        if 'Date' not in df.columns:
-            messages.error(request, 'Invalid file format. Monthly CSV must have a "Date" column.')
-            return redirect('upload')
+        rows = _parse_remote_monthly_rows(csv_file, selected_year)
 
         processed_count = 0
         new_employees = []
         dates_processed = set()
 
         with transaction.atomic():
-            for _, row in df.iterrows():
-                date_str = str(row.get('Date', '')).strip()
-                extension_col = row.get('Extension', '')
-
-                # Skip total rows (daily totals and grand total)
-                if date_str.lower() == 'total':
-                    continue
-                if str(extension_col).strip().lower() == 'total':
-                    continue
-                if '-' not in str(extension_col):
-                    continue
-
-                # Parse date: either "MM/DD/YYYY" (new export format, year included)
-                # or "Mar. 1" (old format, year appended from the selected month)
-                try:
-                    if '/' in date_str:
-                        record_date = datetime.strptime(date_str, "%m/%d/%Y").date()
-                    else:
-                        date_text = date_str.replace('.', '').strip()
-                        record_date = datetime.strptime(f"{date_text} {selected_year}", "%b %d %Y").date()
-                except ValueError:
-                    logger.warning("Could not parse date '%s', skipping row", date_str)
-                    continue
-
+            for (extension_id, record_date), stats in sorted(
+                    rows.items(), key=lambda kv: (kv[0][1], kv[0][0])):
                 dates_processed.add(record_date)
 
-                parts = str(extension_col).split('-', 1)
-                extension_id = _clean_id(parts[0])
-                raw_name = parts[1] if len(parts) > 1 else 'Unknown'
-                name = _clean_name(raw_name) or 'Unknown'
-
-                if not extension_id:
-                    logger.warning("Skipping monthly remote row with empty extension ID: %r", extension_col)
-                    continue
-
-                employee, created = _lookup_or_create_remote_employee(extension_id, name)
+                employee, created = _lookup_or_create_remote_employee(extension_id, stats['name'])
                 if created:
-                    new_employees.append(name)
-
-                answered = int(row.get('Answered', 0) or 0)
-                no_answered = int(row.get('No Answered', 0) or 0)
-                busy = int(row.get('Busy', 0) or 0)
-                failed = int(row.get('Failed', 0) or 0)
-                voicemail = int(row.get('Voicemail', 0) or 0)
-
-                ring_duration = parse_duration(row.get('Total Ring Duration', ''))
-                talk_duration = parse_duration(row.get('Total Talk Duration', ''))
+                    new_employees.append(stats['name'])
 
                 RemoteCallRecord.objects.update_or_create(
                     employee=employee,
                     date=record_date,
-                    defaults={
-                        'answered_calls': answered,
-                        'no_answered': no_answered,
-                        'busy': busy,
-                        'failed': failed,
-                        'voicemail': voicemail,
-                        'total_ring_duration': ring_duration,
-                        'total_talk_duration': talk_duration,
-                    }
+                    defaults={f: stats[f] for f in REMOTE_STAT_COUNT_FIELDS + REMOTE_STAT_DURATION_FIELDS},
                 )
                 processed_count += 1
 
-        # Recalculate summaries for all months that had data
-        months_processed = {(d.year, d.month) for d in dates_processed}
-        for year, month in months_processed:
+        for year, month in {(d.year, d.month) for d in dates_processed}:
             call_command('recalculate_summaries', year, month, remote=True, verbosity=0)
 
         logger.info(
-            "Monthly remote upload completed: %d records across %d days for %s by %s",
-            processed_count, len(dates_processed), selected_month_str, request.user.username
+            "Monthly remote single-report upload completed: %d records across %d days for %s by %s",
+            processed_count, len(dates_processed), selected_month_str, request.user.username,
         )
         messages.success(
             request,
-            f'Monthly remote call statistics uploaded! '
+            f'Monthly remote call statistics uploaded (single report)! '
             f'Processed {processed_count} records across {len(dates_processed)} days.'
         )
         if new_employees:
@@ -857,16 +1042,18 @@ def upload_remote_monthly(request):
                 request,
                 f'{len(new_employees)} new remote employee record(s) were auto-created: {names}. '
                 f'If these are existing employees with a new extension, use the '
-                f'Employee Directory to merge the duplicate records.'
+                f'Employee Directory to merge the duplicate records. If they are new joiners '
+                f'on a reused extension, set their joining date: until it is set, the '
+                f'previous holder\'s days show as theirs.'
             )
         return redirect('upload')
 
     except ValueError as e:
-        logger.warning("Monthly remote upload validation error: %s", e)
+        logger.warning("Monthly remote single-report upload validation error: %s", e)
         messages.error(request, f'Error processing file: {e}')
         return redirect('upload')
     except Exception:
-        logger.exception("Unexpected error during monthly remote upload")
+        logger.exception("Unexpected error during monthly remote single-report upload")
         messages.error(request, 'An unexpected error occurred while processing the file.')
         return redirect('upload')
 

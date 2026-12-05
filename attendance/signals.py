@@ -139,6 +139,9 @@ def register():
     def _leave_request_changed(sender, instance, **kwargs):
         # Fires on submit and on approve/reject alike: only approved requests
         # count as paid leave, so both the grant and its withdrawal matter.
+        # A remote employee's request has employee_id None and _mark returns
+        # early — deliberate: MonthlySummary is an in-house cache, and remote
+        # figures are computed live rather than read from a stored row.
         _mark(instance.employee_id, instance.start_date, instance.end_date)
 
     @receiver(post_save, sender=Holiday, weak=False, dispatch_uid='summary_hol_save')

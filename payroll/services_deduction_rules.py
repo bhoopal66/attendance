@@ -55,7 +55,17 @@ def basis_amount(employee, employee_type, basis, as_of_date):
         if st is None:
             return None, 'no approved salary structure on file for this date'
         if basis == DeductionRule.BASIS_BASIC:
-            return Decimal(st.basic), None
+            # Not `st.basic`: on a row where the whole gross was booked as
+            # basic for want of a breakdown, that would silently turn a
+            # percentage-of-basic ceiling into a percentage-of-gross one —
+            # about 2.5x more permissive than the rule its author wrote. The
+            # same 'unevaluated' answer this function already gives for remote
+            # employees applies, and for the same reason.
+            known = st.known_basic
+            if known is None:
+                return None, ('the salary structure on file records a gross with no '
+                              'component breakdown, so basic pay is unknown')
+            return Decimal(known), None
         gross = (Decimal(st.basic) + Decimal(st.housing) + Decimal(st.transport)
                  + Decimal(st.phone) + Decimal(st.other_allowance))
         return gross, None

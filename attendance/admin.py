@@ -134,8 +134,8 @@ class EmployeeAdmin(admin.ModelAdmin):
 
 @admin.register(AttendanceRecord)
 class AttendanceRecordAdmin(admin.ModelAdmin):
-    list_display = ('employee', 'date', 'first_in', 'last_out', 'work_duration')
-    list_filter = ('date', 'employee')
+    list_display = ('employee', 'date', 'first_in', 'last_out', 'work_duration', 'is_half_day', 'is_training_day')
+    list_filter = ('date', 'is_half_day', 'is_training_day', 'employee')
     search_fields = ('employee__name', 'employee__person_id')
     ordering = ('-date', 'employee__name')
     date_hierarchy = 'date'
@@ -209,7 +209,9 @@ class RemoteCallRecordAdmin(admin.ModelAdmin):
     search_fields = ('employee__name', 'employee__extension_id')
     ordering = ('-date', 'employee__name')
     date_hierarchy = 'date'
-    readonly_fields = ('attendance_status',)  # Auto-calculated
+    # attendance_status is auto-calculated; manual_status is set only from the
+    # day editor, which refuses invalid days and audits the change.
+    readonly_fields = ('attendance_status', 'manual_status')
 
 
 @admin.register(RemoteMonthlySummary)
@@ -271,19 +273,21 @@ class EarlyLeaveRequestAdmin(admin.ModelAdmin):
 
 @admin.register(LeaveRequest)
 class LeaveRequestAdmin(admin.ModelAdmin):
-    list_display = ('employee', 'leave_type', 'start_date', 'end_date', 'requested_days', 'approved_days', 'status', 'created_at')
-    list_filter = ('status', 'leave_type', 'created_at')
-    search_fields = ('employee__name', 'employee__person_id', 'reason')
+    list_display = ('get_employee_name', 'leave_type', 'start_date', 'end_date', 'is_half_day', 'requested_days', 'approved_days', 'status', 'created_at')
+    list_filter = ('status', 'leave_type', 'is_half_day', 'created_at')
+    search_fields = ('employee__name', 'employee__person_id',
+                     'remote_employee__name', 'remote_employee__extension_id', 'reason')
     ordering = ('-created_at',)
     date_hierarchy = 'start_date'
     readonly_fields = ('created_at', 'reviewed_at', 'requested_days')
     
     fieldsets = (
         ('Employee', {
-            'fields': ('employee',)
+            'fields': ('employee', 'remote_employee'),
+            'description': 'Exactly one of these — in-house or remote.',
         }),
         ('Leave Details', {
-            'fields': ('leave_type', 'start_date', 'end_date', 'requested_days', 'reason', 'document')
+            'fields': ('leave_type', 'start_date', 'end_date', 'is_half_day', 'half_day_session', 'requested_days', 'reason', 'document')
         }),
         ('Approval', {
             'fields': ('status', 'approved_days', 'admin_notes', 'reviewed_at')

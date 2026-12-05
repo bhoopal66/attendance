@@ -21,8 +21,9 @@ from .utils import (
     get_bulk_approved_leave_days, get_bulk_employee_shifts,
     get_active_special_periods_for_month, get_common_report_context,
     get_holiday_data, get_remote_thresholds_from_period, get_saturday_shift,
-    get_selected_month_year,
+    get_selected_month_year, remote_half_leave_worked,
     remote_employee_uses_performance_v2, compute_sales_performance_v2_days,
+    sales_performance_v2_targets,
 )
 
 logger = logging.getLogger('attendance')
@@ -31,9 +32,17 @@ logger = logging.getLogger('attendance')
 def _compute_inhouse_calendar(employee, days_in_month, selected_year, selected_month,
                               holiday_dates, current_day, emp_shift_start, emp_shift_end,
                               sat_shift_start, sat_shift_end, approved_leave_days,
-                              special_periods=None, today_on_duty_request=None):
-    """Compute calendar data and summary for an in-house employee."""
+                              special_periods=None, today_on_duty_request=None,
+                              half_leave_days=None):
+    """Compute calendar data and summary for an in-house employee.
+
+    `half_leave_days` is the set of day numbers covered by an approved
+    half-day leave: attendance on such a day makes it a full day (no late or
+    half-day penalty); none makes it a half day rather than an absence. Same
+    rule as services_summary.compute and payroll.
+    """
     records_dict = {r.date.day: r for r in employee.filtered_records}
+    half_leave_days = half_leave_days or set()
 
     calendar_data = {}
     late_count = 0
@@ -106,6 +115,63 @@ def _compute_inhouse_calendar(employee, days_in_month, selected_year, selected_m
                 paid_leave_count += 1
         elif is_sunday or is_holiday_date:
             status = 'holiday'
+        elif day in half_leave_days:
+            worked = bool(record and (
+                record.first_in or record.is_work_from_home
+                or record.is_manual_half_day
+            ))
+            if worked or day < current_day:
+                actual_working_days_count += 1
+                if not worked:
+                    half_day_count += 1
+            calendar_data[day] = {
+                'record': record,
+                'status': 'half_leave',
+                'shift_start': shift_start_hm,
+                'shift_end': shift_end_hm,
+                'is_wfh': False,
+                'is_sunday': is_sunday,
+                'is_saturday': is_saturday,
+                'is_half_day': False,
+                'is_training': False,
+                'is_late': False,
+                'is_grace': False,
+                'is_holiday': is_holiday_date,
+                'is_paid_leave': False,
+                'is_half_leave': True,
+                'half_leave_unworked': not worked and day < current_day,
+                'is_incomplete': False,
+                'on_duty_request': None,
+            }
+            continue
+        elif record and record.is_manual_half_day:
+            # Marked by hand as a half day, or as a training day — the same
+            # half-day score under a different label, shown in its own colour
+            # so the two can be told apart on screen. Deliberately ahead of
+            # the WFH and fixed-salary branches below: those infer the day
+            # from evidence, this is someone overriding that evidence on
+            # purpose. The punch times (if any) are still shown, but they no
+            # longer score the day and cannot make it late as well.
+            actual_working_days_count += 1
+            half_day_count += 1
+            calendar_data[day] = {
+                'record': record,
+                'status': 'training' if record.is_training_day else 'yellow',
+                'shift_start': shift_start_hm,
+                'shift_end': shift_end_hm,
+                'is_wfh': False,
+                'is_sunday': is_sunday,
+                'is_saturday': is_saturday,
+                'is_half_day': True,
+                'is_training': record.is_training_day,
+                'is_late': False,
+                'is_grace': False,
+                'is_holiday': is_holiday_date,
+                'is_paid_leave': is_paid_leave,
+                'is_incomplete': False,
+                'on_duty_request': None,
+            }
+            continue
         elif record and record.is_work_from_home:
             # WFH override: always counts as full day present
             actual_working_days_count += 1
@@ -118,6 +184,7 @@ def _compute_inhouse_calendar(employee, days_in_month, selected_year, selected_m
                 'is_sunday': is_sunday,
                 'is_saturday': is_saturday,
                 'is_half_day': False,
+                'is_training': False,
                 'is_late': False,
                 'is_grace': False,
                 'is_holiday': is_holiday_date,
@@ -148,6 +215,7 @@ def _compute_inhouse_calendar(employee, days_in_month, selected_year, selected_m
                     'is_sunday': is_sunday,
                     'is_saturday': is_saturday,
                     'is_half_day': False,
+                    'is_training': False,
                     'is_late': False,
                     'is_grace': False,
                     'is_holiday': is_holiday_date,
@@ -227,6 +295,7 @@ def _compute_inhouse_calendar(employee, days_in_month, selected_year, selected_m
             'is_sunday': is_sunday,
             'is_saturday': is_saturday,
             'is_half_day': is_half_day,
+            'is_training': False,
             'is_late': is_late,
             'is_grace': is_grace,
             'is_holiday': is_holiday_date,
@@ -243,8 +312,41 @@ def _compute_inhouse_calendar(employee, days_in_month, selected_year, selected_m
     }
 
 
+def _remote_quick_mark(employee, date_obj, v2_day, special_periods):
+    """What the remote day editor's Present button must type into the form.
+
+    Half Day and Absent are stored marks (RemoteCallRecord.manual_status), but
+    Present is still reached through the call figures, so the button fills in
+    the talk minutes that score a full day. The numbers come from here rather
+    than from the browser so they cannot drift from the rules that score it.
+
+    Returns {'present_minutes', 'present_calls'}.
+    """
+    if employee.is_fixed_salary:
+        # One connected call (answered, or any talk time) is a full day for
+        # fixed-salary staff, and talk time is not consulted.
+        return {'present_minutes': None, 'present_calls': 1}
+
+    if v2_day is not None:
+        full_min, _half_min = sales_performance_v2_targets(v2_day.get('regime'))
+        return {'present_minutes': full_min, 'present_calls': 0}
+
+    active_period = next(
+        (p for p in (special_periods or []) if p.start_date <= date_obj <= p.end_date),
+        None
+    )
+    thresholds = get_remote_thresholds_from_period(active_period) if active_period else None
+    weekday = date_obj.weekday()
+    key = 'saturday' if weekday == 5 else ('friday' if weekday == 4 else 'weekday')
+    _half_min, present_min = (thresholds or {}).get(
+        key, RemoteCallRecord.DEFAULT_THRESHOLDS[key]
+    )
+    return {'present_minutes': present_min, 'present_calls': 0}
+
+
 def _compute_remote_calendar(employee, days_in_month, selected_year, selected_month,
-                             holiday_dates, current_day, special_periods=None):
+                             holiday_dates, current_day, special_periods=None,
+                             approved_leave_days=None, half_leave_days=None):
     """Compute calendar data and summary for a remote employee.
 
     Sales:Performance remote employees (attendance-based, not fixed-salary,
@@ -252,14 +354,22 @@ def _compute_remote_calendar(employee, days_in_month, selected_year, selected_mo
     talktime-proportional model use compute_sales_performance_v2_days for
     day classification, so the calendar always matches what payroll actually
     paid — see payroll._get_sales_performance_test_row for the full rule spec.
+
+    `approved_leave_days` is the set of day numbers covered by an approved
+    `LeaveRequest`. It is checked before anything else, exactly as on the
+    in-house path: the day was granted, so it is not scored against the
+    employee's talktime.
     """
     records_dict = {r.date.day: r for r in employee.filtered_records}
+    approved_leave_days = approved_leave_days or set()
+    half_leave_days = half_leave_days or set()
 
     calendar_data = {}
     present_count = 0
     half_day_count = 0
     proportional_count = 0
     absent_count = 0
+    paid_leave_count = 0
     total_talk_seconds = 0
 
     v2_days = None
@@ -281,6 +391,7 @@ def _compute_remote_calendar(employee, days_in_month, selected_year, selected_mo
         talk_minutes = 0
         answered_calls = 0
         grace_denial_reason = None
+        worked = False
 
         if record:
             if record.total_talk_duration:
@@ -288,7 +399,32 @@ def _compute_remote_calendar(employee, days_in_month, selected_year, selected_mo
                 total_talk_seconds += record.total_talk_duration.total_seconds()
             answered_calls = record.answered_calls
 
-        if v2_days is not None:
+        before_joining = employee.predates_joining(date_obj)
+
+        if before_joining:
+            pass  # Not employed yet: blank, neither present nor absent.
+        elif day in approved_leave_days:
+            status = 'paid_leave'
+            # Sundays and holidays inside the span are already non-working, so
+            # they are not counted again — the same rule the in-house calendar
+            # applies above.
+            if not is_sunday and not is_holiday_date:
+                paid_leave_count += 1
+        elif day in half_leave_days and not is_sunday and not is_holiday_date:
+            # Half-day leave: reaching the day's half-day threshold makes it a
+            # full day, anything less is the half the leave covers. Method 2
+            # days carry the classification payroll pays on.
+            v2_info = v2_days.get(date_obj) if v2_days is not None else None
+            if v2_info is not None:
+                worked = v2_info['classification'] == 'full'
+            else:
+                worked = remote_half_leave_worked(employee, record, date_obj, special_periods)
+            if worked:
+                present_count += 1
+            elif record or day < current_day:
+                half_day_count += 1
+            status = 'half_leave'
+        elif v2_days is not None:
             day_info = v2_days.get(date_obj)
             if day_info and day_info['classification'] == 'non_working':
                 status = 'holiday'
@@ -343,9 +479,19 @@ def _compute_remote_calendar(employee, days_in_month, selected_year, selected_mo
             'is_sunday': is_sunday,
             'is_saturday': is_saturday,
             'is_holiday': is_holiday_date,
+            'before_joining': before_joining,
             'talk_minutes': talk_minutes,
             'answered_calls': answered_calls,
+            'manual_status': record.manual_status if record else None,
+            'is_half_leave': status == 'half_leave',
+            'half_leave_unworked': (status == 'half_leave' and not worked
+                                    and (bool(record) or day < current_day)),
             'grace_denial_reason': grace_denial_reason,
+            'quick_mark': _remote_quick_mark(
+                employee, date_obj,
+                v2_days.get(date_obj) if v2_days is not None else None,
+                special_periods,
+            ),
         }
 
     return calendar_data, {
@@ -353,6 +499,7 @@ def _compute_remote_calendar(employee, days_in_month, selected_year, selected_mo
         'half_days': half_day_count,
         'proportional_days': proportional_count,
         'absent_days': absent_count,
+        'paid_leave_days': paid_leave_count,
         'total_talk_hours': round(total_talk_seconds / 3600, 1),
     }
 
@@ -417,6 +564,8 @@ def attendance_report(request):
 
     bulk_shifts = get_bulk_employee_shifts(inhouse_employees, month_start)
     bulk_leave_days = get_bulk_approved_leave_days(inhouse_employees, month_start, month_end)
+    bulk_half_leave_days = get_bulk_approved_leave_days(
+        inhouse_employees, month_start, month_end, half_day=True)
     bulk_annual_leave_non_working = get_bulk_annual_leave_non_working_days(
         inhouse_employees, month_start, month_end, holiday_dates
     )
@@ -458,6 +607,7 @@ def attendance_report(request):
             sat_shift_start, sat_shift_end, approved_leave_days,
             special_periods=special_periods,
             today_on_duty_request=today_on_duty_map.get(employee.id),
+            half_leave_days=bulk_half_leave_days[employee.id],
         )
 
         actual_working = stats['actual_working_days']
@@ -482,7 +632,7 @@ def attendance_report(request):
         }
 
     # ── Remote employees ────────────────────────────────────────────────
-    remote_records_qs = RemoteCallRecord.objects.filter(
+    remote_records_qs = RemoteCallRecord.objects.from_joining().filter(
         date__year=selected_year,
         date__month=selected_month
     ).order_by('date')
@@ -496,16 +646,23 @@ def attendance_report(request):
         remote_qs = remote_qs.filter(name__icontains=search_query)
 
     remote_employees = []
-    for employee in remote_qs.order_by('name'):
-        if employee.tcr_id and employee.tcr_id in linked_tcr_ids:
-            # Represented by the linked in-house row instead — its fingerprint calendar
-            # takes priority over the (now redundant) call-data calendar.
-            continue
-
+    remote_list = [
+        e for e in remote_qs.order_by('name')
+        if not (e.tcr_id and e.tcr_id in linked_tcr_ids)
+    ]
+    remote_leave_days = get_bulk_approved_leave_days(remote_list, month_start, month_end)
+    remote_half_leave_days = get_bulk_approved_leave_days(
+        remote_list, month_start, month_end, half_day=True)
+    for employee in remote_list:
+        # Employees represented by a linked in-house row were dropped above —
+        # that row's fingerprint calendar takes priority over the (now
+        # redundant) call-data one.
         employee.type = 'remote'
         employee.calendar_data, stats = _compute_remote_calendar(
             employee, days_in_month, selected_year, selected_month,
             holiday_dates, current_day, special_periods=special_periods,
+            approved_leave_days=remote_leave_days.get(employee.id, set()),
+            half_leave_days=remote_half_leave_days.get(employee.id, set()),
         )
         employee.summary = stats
         remote_employees.append(employee)

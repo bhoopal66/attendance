@@ -49,7 +49,7 @@ matching how Performance is already read-only here.
                 <tbody>
                 {% for r in leave_requests %}
                     <tr>
-                        <td>{{ r.get_leave_type_display }}</td>
+                        <td>{{ r.get_leave_type_display }}{% if r.is_half_day %} <small>(½ day · {{ r.get_half_day_session_display }})</small>{% endif %}</td>
                         <td>{{ r.start_date|date:"d M Y" }}</td>
                         <td>{{ r.end_date|date:"d M Y" }}</td>
                         <td>
@@ -63,15 +63,8 @@ matching how Performance is already read-only here.
                 </tbody>
             </table>
         </div>
-        {% elif leave_requests_supported %}
-        <p class="info-empty">No leave requests recorded.</p>
         {% else %}
-        {# "None recorded" would read as "they never asked for leave". The truth
-           is that LeaveRequest is raised from the employee portal, which remote
-           staff do not use, so it cannot hold theirs at all. #}
-        <p class="info-empty">Leave requests are submitted through the employee portal,
-        which remote employees do not use — this system holds none for them.
-        Their leave is recorded as Annual Leave and appears in the ledger above.</p>
+        <p class="info-empty">No leave requests recorded.</p>
         {% endif %}
     </div>
 </div>

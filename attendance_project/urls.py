@@ -4,8 +4,8 @@ from django.contrib import admin
 from django.urls import include, path
 
 # Customize Django Admin
-admin.site.site_header = "TCR Attendance Admin"
-admin.site.site_title = "TCR Attendance"
+admin.site.site_header = "Taamul People Admin"
+admin.site.site_title = "Taamul People"
 admin.site.index_title = "Administration"
 
 urlpatterns = [

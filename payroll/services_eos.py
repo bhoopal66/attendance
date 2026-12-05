@@ -343,17 +343,34 @@ def register(status=None, year=None, employee_type=None, overdue_days=None):
         pays = list(fs.payments.all())
         paid = sum((p.amount for p in pays), Decimal("0"))
         last_pay = pays[-1].payment_date if pays else None
+        # Outstanding and overpayment come from eos_rules.payment_position, the
+        # same function the detail page uses — never recomputed here. The
+        # register used to inline `max(0, paid - net)`, which silently assumed a
+        # settlement is always net-positive. On a net-NEGATIVE settlement (the
+        # employee owes the company, e.g. nothing but an unrecovered carryover)
+        # that reads 0 - (-1688.57) = 1688.57 and reported an untouched, unpaid,
+        # cancelled settlement as "overpaid by 1,688.57" — while the detail page
+        # for the same row correctly showed nothing owed either way.
+        try:
+            pos = R.payment_position(fs.net_amount, tuple(p.amount for p in pays))
+            outstanding, overpaid_by = pos.outstanding, pos.overpaid_by
+        except ValueError:
+            # A non-positive stored payment amount: bad data rather than a
+            # calculation this function can complete. Report nothing owed in
+            # either direction rather than inventing a figure from it.
+            logger.warning("settlement %s has a non-positive payment amount", fs.pk)
+            outstanding, overpaid_by = Decimal("0"), Decimal("0")
         row = {
             "settlement": fs, "person": fs.person, "is_remote": fs.is_remote,
             "resignation_date": fs.resignation_date, "settlement_date": fs.resignation_date,
             "approved_at": fs.approved_at, "net": fs.net_amount, "paid": paid,
-            "outstanding": max(Decimal("0"), fs.net_amount - paid), "status": fs.status,
+            "outstanding": outstanding, "status": fs.status,
             "payments": pays, "vouchers": [p.voucher_number for p in pays],
             "last_payment_date": last_pay,
             "days_to_last_payment": (last_pay - fs.resignation_date).days if last_pay else None,
             "days_open": (today - fs.resignation_date).days if fs.status in ("approved", "partly_paid", "reopened") else None,
             "close_eligible_from": fs.close_eligible_from, "can_close": fs.can_close,
-            "overpaid_by": max(Decimal("0"), paid - fs.net_amount),
+            "overpaid_by": overpaid_by,
             "window_closes": None,
         }
         from datetime import timedelta

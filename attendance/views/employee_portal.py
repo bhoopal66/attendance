@@ -17,10 +17,10 @@ from ..models import (
 from .utils import (
     MONTH_CHOICES, MONTH_NAMES, WEEKDAY_HEADERS, YEAR_RANGE,
     build_calendar_grid, get_active_special_periods_for_month,
-    get_approved_leave_days,
+    get_approved_leave_days, get_half_day_leave_dates,
     get_employee_shift_for_date, get_holiday_data,
     get_remote_thresholds_from_period, get_saturday_shift,
-    get_selected_month_year,
+    get_selected_month_year, remote_half_leave_worked,
     remote_employee_uses_performance_v2, compute_sales_performance_v2_days,
 )
 
@@ -129,6 +129,7 @@ def _build_inhouse_portal_data(employee, selected_year, selected_month, cal_data
     records_dict = {r.date.day: r for r in records}
 
     approved_leave_days = get_approved_leave_days(employee, month_start, month_end)
+    half_leave_days = {d.day for d in get_half_day_leave_dates(employee, month_start, month_end)}
     shift_start, shift_end = get_employee_shift_for_date(employee, month_start)
     sat_shift_start, sat_shift_end = get_saturday_shift()
 
@@ -161,6 +162,22 @@ def _build_inhouse_portal_data(employee, selected_year, selected_month, cal_data
                 'record': None, 'status': 'holiday',
                 'is_sunday': is_sunday, 'is_holiday': is_holiday
             }
+        elif day in half_leave_days:
+            # Approved half-day leave: attendance makes it a full day, no
+            # attendance makes it a half day — same rule as the admin report
+            # and payroll.
+            worked = bool(record and (record.first_in or record.is_work_from_home
+                                      or record.is_manual_half_day))
+            summary['paid_leave_days'] += 0.5
+            if worked:
+                summary['full_days'] += 1
+            elif day < current_day:
+                summary['half_days'] += 1
+            calendar_data[day] = {
+                'record': record, 'status': 'half_leave',
+                'is_sunday': False, 'is_holiday': False,
+                'half_leave_unworked': not worked and day < current_day,
+            }
         elif record:
             total_secs = record.work_duration.total_seconds() if record.work_duration else 0
             is_saturday = weekday == 5
@@ -190,7 +207,14 @@ def _build_inhouse_portal_data(employee, selected_year, selected_month, cal_data
                      record.last_out.minute < shift_end.minute)
                 )
 
-            if total_secs == 0:
+            if record.is_manual_half_day:
+                # Marked by hand as a half day, or as a training day (the same
+                # half day of work, shown in its own colour) — overrides the
+                # punch times, and is not also counted as late, matching the
+                # admin report.
+                status = 'training' if record.is_training_day else 'yellow'
+                summary['half_days'] += 1
+            elif total_secs == 0:
                 status = 'absent'
                 summary['leave_days'] += 1
             elif arrived_after_noon:
@@ -252,17 +276,23 @@ def _build_remote_portal_data(employee, selected_year, selected_month, cal_data,
     day classification, so the portal calendar always matches what payroll
     actually paid — see payroll._get_sales_performance_test_row for the rules.
     """
+    month_start = cal_data['month_start']
+    month_end = cal_data['month_end']
     days_in_month = cal_data['days_in_month']
 
-    records = RemoteCallRecord.objects.filter(
+    records = RemoteCallRecord.objects.from_joining().filter(
         employee=employee,
         date__year=selected_year,
         date__month=selected_month
     )
     records_dict = {r.date.day: r for r in records}
 
+    approved_leave_days = get_approved_leave_days(employee, month_start, month_end)
+    half_leave_days = {d.day for d in get_half_day_leave_dates(employee, month_start, month_end)}
+
     calendar_data = {}
-    summary = {'present_days': 0, 'half_days': 0, 'proportional_days': 0, 'absent_days': 0, 'total_talk_hours': 0, 'holidays': 0}
+    summary = {'present_days': 0, 'half_days': 0, 'proportional_days': 0, 'absent_days': 0,
+               'total_talk_hours': 0, 'holidays': 0, 'paid_leave_days': 0}
     total_talk_seconds = 0
 
     v2_days = None
@@ -276,11 +306,51 @@ def _build_remote_portal_data(employee, selected_year, selected_month, cal_data,
         weekday = date.weekday()
         is_sunday = weekday == 6
         is_holiday = date in holiday_dates
+        is_paid_leave = day in approved_leave_days
 
-        if (is_sunday or is_holiday) and day <= current_day:
+        if employee.predates_joining(date):
+            continue  # Not employed yet: blank, neither present nor absent.
+
+        if (is_sunday or is_holiday) and day <= current_day and not is_paid_leave:
             summary['holidays'] += 1
 
         record = records_dict.get(day)
+
+        # An approved leave day outranks whatever the call records say, the
+        # same way it does for in-house staff — the employee was granted the
+        # day, so it is not scored against their talktime.
+        if is_paid_leave:
+            calendar_data[day] = {
+                'record': None, 'status': 'paid_leave',
+                'is_sunday': is_sunday, 'is_holiday': is_holiday
+            }
+            summary['paid_leave_days'] += 1
+            continue
+
+        if day in half_leave_days and not is_sunday and not is_holiday:
+            # Approved half-day leave: reaching the half-day talk threshold
+            # makes it a full day, anything less is the half the leave covers.
+            talk_minutes = int(record.total_talk_duration.total_seconds() / 60) if (record and record.total_talk_duration) else 0
+            if record and record.total_talk_duration:
+                total_talk_seconds += record.total_talk_duration.total_seconds()
+            v2_info = v2_days.get(date) if v2_days is not None else None
+            if v2_info is not None:
+                worked = v2_info['classification'] == 'full'
+            else:
+                worked = remote_half_leave_worked(employee, record, date, special_periods)
+            summary['paid_leave_days'] += 0.5
+            if worked:
+                summary['present_days'] += 1
+            elif record or day < current_day:
+                summary['half_days'] += 1
+            calendar_data[day] = {
+                'record': record, 'status': 'half_leave',
+                'is_sunday': False, 'is_holiday': False,
+                'talk_minutes': talk_minutes,
+                'answered_calls': record.answered_calls if record else 0,
+                'half_leave_unworked': not worked and (bool(record) or day < current_day),
+            }
+            continue
 
         if v2_days is not None:
             day_info = v2_days.get(date)
@@ -453,6 +523,16 @@ def submit_early_leave_request(request):
     employee_id = request.session.get('employee_id')
     employee_type = request.session.get('employee_type')
 
+    # On-duty is an in-house concept: it exists to reconcile a field visit
+    # against the biometric punch record, which remote staff have none of.
+    # The portal hides the option for them; this refuses the post as well, so
+    # the endpoint cannot create a record no screen would ever show.
+    if employee_type != 'inhouse':
+        return JsonResponse({
+            'success': False,
+            'error': 'On-duty requests are only available for in-house employees'
+        })
+
     leaving_time_str = request.POST.get('leaving_time')
     return_time_str = request.POST.get('return_time')
     destination = request.POST.get('destination', '').strip()
@@ -482,11 +562,7 @@ def submit_early_leave_request(request):
             status='pending'
         )
 
-        if employee_type == 'inhouse':
-            early_leave.employee_id = employee_id
-        else:
-            early_leave.remote_employee_id = employee_id
-
+        early_leave.employee_id = employee_id
         early_leave.save()
         logger.info("Early leave request submitted by employee_id=%s", employee_id)
         return JsonResponse({'success': True, 'message': 'Request submitted successfully'})
@@ -506,18 +582,23 @@ def submit_leave_request(request):
     employee_id = request.session.get('employee_id')
     employee_type = request.session.get('employee_type')
 
-    if employee_type != 'inhouse':
-        return JsonResponse({'success': False, 'error': 'Leave requests are only available for in-house employees'})
-
     leave_type = request.POST.get('leave_type', '').strip()
     start_date_str = request.POST.get('start_date', '').strip()
     end_date_str = request.POST.get('end_date', '').strip()
     reason = request.POST.get('reason', '').strip()
     document = request.FILES.get('document')
+    is_half_day = request.POST.get('duration') == 'half_day'
+    half_day_session = request.POST.get('half_day_session', '').strip() if is_half_day else ''
 
     valid_leave_types = ('sick', 'medical', 'annual', 'casual')
     if leave_type not in valid_leave_types:
         return JsonResponse({'success': False, 'error': 'Please select a valid leave type'})
+
+    if is_half_day:
+        # A half-day leave is one day; the form sends only a start date.
+        end_date_str = start_date_str
+        if half_day_session not in dict(LeaveRequest.HALF_DAY_SESSION_CHOICES):
+            return JsonResponse({'success': False, 'error': 'Please choose which half of the day you are taking off'})
 
     if not start_date_str or not end_date_str:
         return JsonResponse({'success': False, 'error': 'Please select start and end dates'})
@@ -537,24 +618,48 @@ def submit_leave_request(request):
     if end_date < start_date:
         return JsonResponse({'success': False, 'error': 'End date cannot be before start date'})
 
+    if is_half_day:
+        if start_date.weekday() == 6:
+            return JsonResponse({'success': False, 'error': 'A half-day leave cannot be taken on a Sunday'})
+        if Holiday.objects.filter(date=start_date).exists():
+            return JsonResponse({'success': False, 'error': 'A half-day leave cannot be taken on a holiday'})
+        # One leave per day: a second request on the same date would either
+        # be swallowed by the first or, as two halves, not add up to a full
+        # day anywhere it is scored.
+        person_filter = ({'employee_id': employee_id} if employee_type == 'inhouse'
+                         else {'remote_employee_id': employee_id})
+        if LeaveRequest.objects.filter(
+            status__in=('pending', 'approved'),
+            start_date__lte=start_date, end_date__gte=start_date,
+            **person_filter,
+        ).exists():
+            return JsonResponse({'success': False, 'error': 'You already have a leave request covering this date. For a full day off, apply for a full-day leave instead.'})
+
     requested_days = (end_date - start_date).days + 1
 
     try:
         leave_request = LeaveRequest(
-            employee_id=employee_id,
             leave_type=leave_type,
             start_date=start_date,
             end_date=end_date,
             reason=reason,
             requested_days=requested_days,
+            is_half_day=is_half_day,
+            half_day_session=half_day_session,
             status='pending'
         )
+
+        if employee_type == 'inhouse':
+            leave_request.employee_id = employee_id
+        else:
+            leave_request.remote_employee_id = employee_id
 
         if document:
             leave_request.document = document
 
         leave_request.save()
-        logger.info("Leave request submitted by employee_id=%s: %s", employee_id, leave_type)
+        logger.info("Leave request submitted by %s employee_id=%s: %s",
+                    employee_type, employee_id, leave_type)
         return JsonResponse({'success': True, 'message': 'Leave request submitted successfully'})
     except Exception:
         logger.exception("Error submitting leave request for employee_id=%s", employee_id)
@@ -602,27 +707,32 @@ def get_my_requests(request):
         'created_at': req.created_at.strftime('%Y-%m-%d %H:%M'),
     } for req in on_duty_page]
 
-    # Get leave requests (in-house only)
+    # Get leave requests
     leave_requests = []
     leave_has_more = False
     if employee_type == 'inhouse':
         leave_qs = LeaveRequest.objects.filter(employee_id=employee_id)
-        total_leave = leave_qs.count()
-        leave_page = leave_qs.order_by('-created_at')[leave_offset:leave_offset + limit]
-        leave_has_more = (leave_offset + limit) < total_leave
+    else:
+        leave_qs = LeaveRequest.objects.filter(remote_employee_id=employee_id)
+    total_leave = leave_qs.count()
+    leave_page = leave_qs.order_by('-created_at')[leave_offset:leave_offset + limit]
+    leave_has_more = (leave_offset + limit) < total_leave
 
-        leave_requests = [{
-            'id': leave.id,
-            'leave_type': leave.get_leave_type_display(),
-            'start_date': leave.start_date.strftime('%Y-%m-%d'),
-            'end_date': leave.end_date.strftime('%Y-%m-%d'),
-            'requested_days': leave.requested_days,
-            'approved_days': leave.approved_days,
-            'reason': leave.reason[:100] + '...' if len(leave.reason) > 100 else leave.reason,
-            'status': leave.status,
-            'admin_notes': leave.admin_notes if leave.status == 'rejected' else '',
-            'created_at': leave.created_at.strftime('%Y-%m-%d %H:%M'),
-        } for leave in leave_page]
+    leave_requests = [{
+        'id': leave.id,
+        'leave_type': leave.get_leave_type_display(),
+        'start_date': leave.start_date.strftime('%Y-%m-%d'),
+        'end_date': leave.end_date.strftime('%Y-%m-%d'),
+        'requested_days': leave.requested_days,
+        'approved_days': leave.approved_days,
+        'is_half_day': leave.is_half_day,
+        'half_day_session': leave.get_half_day_session_display() if leave.is_half_day else '',
+        'duration_display': leave.duration_display,
+        'reason': leave.reason[:100] + '...' if len(leave.reason) > 100 else leave.reason,
+        'status': leave.status,
+        'admin_notes': leave.admin_notes if leave.status == 'rejected' else '',
+        'created_at': leave.created_at.strftime('%Y-%m-%d %H:%M'),
+    } for leave in leave_page]
 
     return JsonResponse({
         'on_duty': on_duty_requests,

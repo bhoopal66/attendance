@@ -269,12 +269,9 @@ def _render_profile(request, employee):
 
     # Itemized leave: the ledger (every movement) plus request history (status/approver).
     leave_ledger = LeaveLedgerEntry.objects.filter(**scope).order_by('-entry_date', '-id')
-    # LeaveRequest is in-house only — it is raised from the employee portal,
-    # which remote staff do not use. An empty list plus an explicit note is
-    # honest; silently rendering "no leave requests" would read as "they never
-    # asked for leave" rather than "this system cannot hold theirs".
-    leave_requests = (employee.leave_requests.order_by('-start_date')
-                      if is_inhouse else [])
+    # Both kinds raise leave from the employee portal, and `LeaveRequest`
+    # carries both FKs, so the same related name works either way.
+    leave_requests = employee.leave_requests.order_by('-start_date')
 
     # Warnings — full history, newest first.
     from ..services_warnings import warning_history
@@ -363,7 +360,6 @@ def _render_profile(request, employee):
         'visa_sponsor_type_choices': EmployeeVisa.SPONSOR_TYPE_CHOICES,
         'leave_ledger':           leave_ledger,
         'leave_requests':         leave_requests,
-        'leave_requests_supported': is_inhouse,
         'warnings':               warnings,
         'warning_severity_choices': EmployeeWarning.SEVERITY_CHOICES,
         'warning_category_choices': EmployeeWarning.CATEGORY_CHOICES,
@@ -455,6 +451,8 @@ def _save_contact(request, emp):
     emp.phone                   = _get(request, 'phone') or None
     emp.emergency_contact_name  = _get(request, 'emergency_contact_name') or None
     emp.emergency_contact_phone = _get(request, 'emergency_contact_phone') or None
+    emp.uae_address             = _get(request, 'uae_address') or None
+    emp.home_country_address    = _get(request, 'home_country_address') or None
 
 
 def _save_identity(request, emp):

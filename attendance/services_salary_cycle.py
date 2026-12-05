@@ -30,11 +30,16 @@ which day of the month a change happens to land on.
 
 THE ONE SUPPORTED WAY TO CHANGE A CYCLE
 ----------------------------------------
-`set_employee_cycle_override()` / `set_default_cycle()`. Both create (or
-correct, via upsert) one dated row and keep the legacy field in sync with
-whatever is now the most-recent entry, so every other part of the codebase
-that still reads the field directly keeps showing the right "current"
-value.
+`set_employee_cycle_override()` / `set_group_cycle()` / `set_default_cycle()`
+(and the matching `delete_latest_*`). Each creates (or corrects, via upsert)
+one dated row, then calls `resync_legacy_cycle_field(s)()` to point the
+legacy field at whatever now *resolves* for the affected employees — not at
+the newest row, which a later entry from a broader tier can outrank. Every
+other part of the codebase that still reads the field directly therefore
+keeps showing the right "current" value, and — the reason this matters more
+than tidiness — the edit forms that resubmit that field on every save stop
+looking like they are requesting a cycle change. See
+`resync_legacy_cycle_field` for the incident that made this a rule.
 """
 import calendar
 import datetime
@@ -259,6 +264,117 @@ def resolve_cycle_start_day(employee, year, month):
     return timeline[_segment_index_at(timeline, ref_date)][1]
 
 
+def current_cycle_start_day(employee, as_of=None, timeline=None):
+    """The cycle day governing this employee *on a given day* (today by default).
+
+    Distinct from `resolve_cycle_start_day(employee, year, month)`, which
+    answers "which shape governs that whole calendar bucket" by looking at
+    the month's LAST day. For "what does this employee's cycle read right
+    now" — which is what the legacy `salary_cycle_start_day` field is meant
+    to hold, and what every edit screen displays — the reference point is
+    today, so an entry dated later this month does not read as already in
+    force.
+    """
+    if timeline is None:
+        timeline = _merged_timeline(employee)
+    ref_date = as_of or datetime.date.today()
+    return timeline[_segment_index_at(timeline, ref_date)][1]
+
+
+# ------------------------------------------------- legacy-field resync
+
+def resync_legacy_cycle_field(employee, as_of=None, timeline=None):
+    """Point `employee.salary_cycle_start_day` at what the timeline resolves.
+
+    WHY THIS IS NOT COSMETIC. The legacy field is still the "current value"
+    every edit screen displays — and, because those forms resubmit every
+    field they render, the value they send back on any save. The real answer
+    comes from the merged timeline. Once the two drift apart, saving an
+    employee form for an unrelated reason resubmits the displayed (stale)
+    day, which no longer matches what resolves, so it reads as a deliberate
+    cycle change and writes a dated override nobody asked for — attributed
+    to whoever pressed Save, dated that day, with no note.
+
+    That is exactly how a run of phantom "full month from <today>" entries
+    appeared in Sept 2026: a group default (day 21) was added, which moved
+    what resolved for a set of employees without touching their fields, and
+    deleting a personal override used to leave the field on the deleted
+    row's day. Every mutation that can move what resolves for someone
+    therefore has to bring the field along with it.
+
+    Returns True if the field was actually changed.
+    """
+    day = current_cycle_start_day(employee, as_of=as_of, timeline=timeline)
+    if employee.salary_cycle_start_day != day:
+        employee.salary_cycle_start_day = day
+        employee.save(update_fields=['salary_cycle_start_day'])
+        return True
+    return False
+
+
+def resync_legacy_cycle_fields(employees=None, group_key=None, as_of=None):
+    """`resync_legacy_cycle_field` for many employees, in a few queries.
+
+    With no arguments, resyncs every active employee of both kinds — what a
+    company-default change calls for. Pass `group_key` to limit it to one
+    payroll group's current membership, or `employees` to name them
+    explicitly. Returns the number of employees whose field moved.
+    """
+    from attendance.models import Employee, RemoteEmployee, SalaryCycleDefault, SalaryCycleGroupDefault, SalaryCycleHistory
+    from payroll.services_payroll_engine import classify_employees_bulk
+
+    if employees is None:
+        employees = list(Employee.objects.filter(is_active=True)) + \
+                    list(RemoteEmployee.objects.filter(is_active=True))
+    else:
+        employees = list(employees)
+    if not employees:
+        return 0
+
+    default_rows = list(SalaryCycleDefault.objects.order_by('effective_date'))
+
+    group_rows_by_key = {}
+    for row in SalaryCycleGroupDefault.objects.order_by('effective_date'):
+        group_rows_by_key.setdefault(row.group, []).append(row)
+
+    # Keyed by (kind, pk), never pk alone: an Employee and a RemoteEmployee
+    # can share a primary key, and merging the two would resolve one person's
+    # cycle from another person's rows. `classify_employees_bulk()` returns a
+    # pk-keyed dict, so it is called once per kind for the same reason.
+    def _key(emp):
+        return ('remote' if isinstance(emp, RemoteEmployee) else 'inhouse', emp.pk)
+
+    group_by_key = {}
+    history_by_key = {}
+    for bucket, kind, filter_field in (
+            ([e for e in employees if not isinstance(e, RemoteEmployee)], 'inhouse', 'employee_id'),
+            ([e for e in employees if isinstance(e, RemoteEmployee)], 'remote', 'remote_employee_id')):
+        if not bucket:
+            continue
+        for pk, group in classify_employees_bulk(bucket).items():
+            group_by_key[(kind, pk)] = group
+        rows = (SalaryCycleHistory.objects
+                .filter(**{f'{filter_field}__in': [e.pk for e in bucket]})
+                .order_by('effective_date'))
+        for row in rows:
+            history_by_key.setdefault((kind, getattr(row, filter_field)), []).append(row)
+
+    changed = 0
+    for emp in employees:
+        emp_group = group_by_key.get(_key(emp))
+        if group_key is not None and emp_group != group_key:
+            continue
+        timeline = _merged_timeline(
+            emp,
+            history_rows=history_by_key.get(_key(emp), []),
+            default_rows=default_rows,
+            group_rows=group_rows_by_key.get(emp_group, []) if emp_group else [],
+        )
+        if resync_legacy_cycle_field(emp, as_of=as_of, timeline=timeline):
+            changed += 1
+    return changed
+
+
 def _natural_period_end(timeline, year, month):
     """The (possibly-clipped) period END for calendar bucket (year, month),
     and the cycle_start_day whose shape produced it.
@@ -440,12 +556,28 @@ def set_employee_cycle_override(employee, cycle_start_day, effective_date, actor
 
     existing_row = SalaryCycleHistory.objects.filter(
         effective_date=eff_date, **_person_filter(employee)).first()
-    if (allow_noop_skip and existing_row is None and not (note or '').strip()
-            and day == resolve_cycle_start_day(employee, eff_date.year, eff_date.month)):
+    if allow_noop_skip and existing_row is None and not (note or '').strip():
         # Nothing would actually change — e.g. a form resubmitted its current
         # value untouched. Recording a no-op row would clutter the timeline
         # for a save that never intended to touch the pay cycle at all.
-        return None
+        #
+        # TWO ways to be that echo, and both have to count. Matching what
+        # resolves is the obvious one. Matching the legacy field is the one
+        # that bit us: every edit form displays that field and resubmits it
+        # on any save, so when it has drifted from what resolves (see
+        # `resync_legacy_cycle_field`), an untouched dropdown looks like a
+        # deliberate change and silently writes an override dated today,
+        # attributed to whoever pressed Save. A form cannot express intent it
+        # was never shown, so a value equal to what it displayed is never
+        # treated as a change here.
+        echoes_displayed_value = day == (employee.salary_cycle_start_day or DEFAULT_CYCLE_START_DAY)
+        matches_resolved = day == resolve_cycle_start_day(employee, eff_date.year, eff_date.month)
+        if echoes_displayed_value or matches_resolved:
+            # A genuinely deliberate change to the day already shown — HR
+            # pinning a personal override at the same day the group happens
+            # to give them — goes through the dedicated "add entry" action,
+            # which passes allow_noop_skip=False and is unaffected by this.
+            return None
 
     warning = None
     if _is_locked_period(employee, eff_date):
@@ -463,10 +595,9 @@ def set_employee_cycle_override(employee, cycle_start_day, effective_date, actor
     obj.save()
     obj.warning = warning
 
-    latest = employee_cycle_timeline(employee)
-    if latest and latest[0].pk == obj.pk:
-        employee.salary_cycle_start_day = day
-        employee.save(update_fields=['salary_cycle_start_day'])
+    # Not "day" and not "the newest row's day": what actually governs this
+    # employee today, which a later group or company entry can still win.
+    resync_legacy_cycle_field(employee)
 
     try:
         from attendance.models import AuditLog
@@ -506,6 +637,12 @@ def set_default_cycle(cycle_start_day, effective_date, actor='', note=''):
     obj.full_clean()
     obj.save()
     obj.warning = warning
+
+    # A company-wide change moves what resolves for anyone with no later
+    # group/personal entry, so their displayed "current cycle" has to follow
+    # it — otherwise the next unrelated save of their record writes a
+    # phantom override. See `resync_legacy_cycle_field`.
+    resync_legacy_cycle_fields()
 
     try:
         from attendance.models import AuditLog
@@ -551,6 +688,10 @@ def set_group_cycle(group_key, cycle_start_day, effective_date, actor='', note='
     obj.save()
     obj.warning = warning
 
+    # Same reason as in `set_default_cycle` — this group's current members
+    # need their displayed "current cycle" to follow the group.
+    resync_legacy_cycle_fields(group_key=group_key)
+
     try:
         from attendance.models import AuditLog
         log_audit(actor=actor or 'system',
@@ -577,6 +718,8 @@ def delete_latest_group_default(group_key, entry_id, actor=''):
     row = timeline[0]
     row.delete()
 
+    resync_legacy_cycle_fields(group_key=group_key)
+
     try:
         from attendance.models import AuditLog
         log_audit(actor=actor or 'system', action=AuditLog.ACTION_DELETE,
@@ -600,12 +743,13 @@ def delete_latest_employee_override(employee, history_id, actor=''):
     row = timeline[0]
     row.delete()
 
-    remaining = employee_cycle_timeline(employee)
-    if remaining:
-        employee.salary_cycle_start_day = remaining[0].cycle_start_day
-        employee.save(update_fields=['salary_cycle_start_day'])
-    # If nothing is left, the legacy field value stands as-is — it already
-    # reflects whatever was last explicitly set before history existed.
+    # Resolve the field from the whole timeline, not from this employee's
+    # remaining rows. Leaving the field on the deleted row's day (what this
+    # used to do when nothing was left) stranded it at a value the group or
+    # company default had long since superseded — and a stranded field is
+    # what makes the next unrelated save write a phantom override. See
+    # `resync_legacy_cycle_field`.
+    resync_legacy_cycle_field(employee)
 
     try:
         from attendance.models import AuditLog
@@ -629,6 +773,8 @@ def delete_latest_default(default_id, actor=''):
 
     row = timeline[0]
     row.delete()
+
+    resync_legacy_cycle_fields()
 
     try:
         from attendance.models import AuditLog

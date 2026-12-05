@@ -1,4 +1,9 @@
-/* Employee Portal Login — Enterprise Style */
+/* Employee Portal Login — blue identity (administrator login is dark + orange) */
+
+:root {
+    --login-accent: #1D4ED8;
+    --login-accent-dark: #93C5FD;
+}
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -13,7 +18,7 @@ body {
 .brand-panel {
     width: 400px;
     min-height: 100vh;
-    background: #0F172A;
+    background: linear-gradient(160deg, #1E3A8A 0%, #1D4ED8 100%);
     display: flex;
     flex-direction: column;
     padding: 36px 40px;
@@ -60,9 +65,9 @@ body {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: rgba(29, 78, 216, 0.15);
-    border: 1px solid rgba(59, 130, 246, 0.3);
-    color: #93C5FD;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    color: #FFFFFF;
     font-size: 0.6875rem;
     font-weight: 600;
     text-transform: uppercase;
@@ -76,7 +81,7 @@ body {
 .brand-badge-dot {
     width: 6px;
     height: 6px;
-    background: #3B82F6;
+    background: #BFDBFE;
     border-radius: 50%;
     flex-shrink: 0;
 }
@@ -91,14 +96,14 @@ body {
 }
 
 .brand-headline-accent {
-    background: linear-gradient(135deg, #93C5FD, #60A5FA);
+    background: linear-gradient(135deg, #DBEAFE, #93C5FD);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
 }
 
 .brand-description {
-    color: rgba(255, 255, 255, 0.68);
+    color: rgba(255, 255, 255, 0.85);
     font-size: 0.875rem;
     line-height: 1.7;
     margin-bottom: 2rem;
@@ -116,20 +121,20 @@ body {
     align-items: center;
     gap: 10px;
     font-size: 0.8125rem;
-    color: rgba(255, 255, 255, 0.55);
+    color: rgba(255, 255, 255, 0.8);
 }
 
 .feature-dot {
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: #3B82F6;
+    background: #BFDBFE;
     flex-shrink: 0;
 }
 
 .brand-footer {
     font-size: 0.75rem;
-    color: rgba(255, 255, 255, 0.55);
+    color: rgba(255, 255, 255, 0.8);
 }
 
 /* ── Form Panel ── */
@@ -320,28 +325,6 @@ body {
     font-weight: 500;
 }
 
-.admin-link {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    padding: 0.75rem 1rem;
-    border: 1.5px solid #E2E8F0;
-    border-radius: 10px;
-    font-size: 0.8125rem;
-    font-weight: 600;
-    color: #64748B;
-    text-decoration: none;
-    background: white;
-    transition: all 0.15s ease;
-}
-
-.admin-link:hover {
-    border-color: #1D4ED8;
-    color: #1D4ED8;
-    background: #DBEAFE;
-}
-
 @media (max-width: 860px) {
     .brand-panel { display: none; }
     .form-panel { margin-left: 0; }
@@ -450,18 +433,6 @@ body {
 [data-theme="dark"] .divider-text {
     background: #0B1220;
     color: #6B7A94;
-}
-
-[data-theme="dark"] .admin-link {
-    background: #121A2E;
-    border-color: #26324A;
-    color: #93A0B8;
-}
-
-[data-theme="dark"] .admin-link:hover {
-    background: rgba(29, 78, 216, 0.18);
-    border-color: #2563EB;
-    color: #93C5FD;
 }
 
 [data-theme="dark"] .error-alert {

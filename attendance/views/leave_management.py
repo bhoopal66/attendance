@@ -22,12 +22,9 @@ def leave_management(request):
     """Admin page to view and manage leave requests."""
     status_filter = request.GET.get('status', 'pending')
 
-    if status_filter == 'all':
-        leave_requests = LeaveRequest.objects.all().select_related('employee')
-    else:
-        leave_requests = LeaveRequest.objects.filter(
-            status=status_filter
-        ).select_related('employee')
+    leave_requests = LeaveRequest.objects.select_related('employee', 'remote_employee')
+    if status_filter != 'all':
+        leave_requests = leave_requests.filter(status=status_filter)
 
     pending_count = LeaveRequest.objects.filter(status='pending').count()
     approved_count = LeaveRequest.objects.filter(status='approved').count()
@@ -68,6 +65,9 @@ def approve_leave(request, leave_id):
             from datetime import datetime
             new_start = datetime.strptime(start_date_str, '%Y-%m-%d').date()
             new_end = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+            if leave_request.is_half_day:
+                # A half-day leave stays on one day; only the date can move.
+                new_end = new_start
             if new_start <= new_end:
                 leave_request.start_date = new_start
                 leave_request.end_date = new_end
@@ -89,13 +89,13 @@ def approve_leave(request, leave_id):
     leave_request.save()
 
     logger.info(
-        "Leave approved: id=%s (%d days) by %s",
-        leave_id, approved_days, request.user.username
+        "Leave approved: id=%s (%s) by %s",
+        leave_id, leave_request.duration_display, request.user.username
     )
 
     return JsonResponse({
         'success': True,
-        'message': f'Leave approved for {approved_days} day(s)'
+        'message': f'Leave approved for {leave_request.duration_display}'
     })
 
 

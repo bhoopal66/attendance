@@ -20,6 +20,14 @@
                 <span class="info-value">{{ employee.phone|default:'<span class="info-empty">—</span>' }}</span>
             </div>
             <div class="info-row">
+                <span class="info-label">UAE Address</span>
+                <span class="info-value">{% if employee.uae_address %}{{ employee.uae_address|linebreaksbr }}{% else %}<span class="info-empty">&mdash;</span>{% endif %}</span>
+            </div>
+            <div class="info-row">
+                <span class="info-label">Home Country Address</span>
+                <span class="info-value">{% if employee.home_country_address %}{{ employee.home_country_address|linebreaksbr }}{% else %}<span class="info-empty">&mdash;</span>{% endif %}</span>
+            </div>
+            <div class="info-row">
                 <span class="info-label">Emergency Name</span>
                 <span class="info-value">{% if employee.emergency_contact_name %}{{ employee.emergency_contact_name }}{% else %}<span class="info-empty">—</span>{% endif %}</span>
             </div>
@@ -41,6 +49,16 @@
                 <div class="form-row">
                     <label>Phone</label>
                     <input type="text" name="phone" value="{{ employee.phone|default:'' }}" placeholder="+971 50 000 0000">
+                </div>
+            </div>
+            <div class="form-row-2">
+                <div class="form-row">
+                    <label>UAE Address</label>
+                    <textarea name="uae_address" rows="3" placeholder="Flat / building, street, area, emirate">{{ employee.uae_address|default:'' }}</textarea>
+                </div>
+                <div class="form-row">
+                    <label>Home Country Address</label>
+                    <textarea name="home_country_address" rows="3" placeholder="House, street, city, state, country, postcode">{{ employee.home_country_address|default:'' }}</textarea>
                 </div>
             </div>
             <div class="form-row-2">
