@@ -58,7 +58,10 @@
     font-size: 0.8rem; background: #fff; color: #334155;
 }
 .btn { padding: 8px 16px; border: none; border-radius: 8px; cursor: pointer; font-size: 0.875rem; font-weight: 500; }
-.btn-primary { background: #1D4ED8; color: #fff; }
+.btn-primary { background: var(--primary-color, #F97316); color: #fff; }
+.btn-primary:hover { background: var(--primary-hover, #EA6C00); }
+.btn:focus-visible, .tab-btn:focus-visible, .subtab-btn:focus-visible, .btn-print-rep:focus-visible,
+.ded-viewtab:focus-visible { outline: 2px solid #F97316; outline-offset: 2px; }
 .btn-primary:hover { background: #1E40AF; }
 .btn-secondary { background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; }
 .btn-secondary:hover { background: #e2e8f0; }
@@ -94,7 +97,7 @@
 .badge-fixed { background: #dcfce7; color: #15803d; }
 .badge-perf { background: #fff7ed; color: #c2410c; }
 .section-total {
-    font-size: 0.875rem; font-weight: 600; color: #1D4ED8;
+    font-size: 0.875rem; font-weight: 600; color: #C2410C;
 }
 /* Report action. One button per table: Print opens the report view, which
    both prints and offers the locked PDF download — so a separate PDF button
@@ -107,9 +110,9 @@
     white-space: nowrap;
 }
 .btn-print-rep {
-    background: #eff6ff; color: #1d4ed8; border: 1px solid #93c5fd;
+    background: #FFF7ED; color: #C2410C; border: 1px solid #FDBA74;
 }
-.btn-print-rep:hover { background: #dbeafe; border-color: #60a5fa; }
+.btn-print-rep:hover { background: #FFEDD5; border-color: #FB923C; }
 
 /* ---- Tables ---- */
 .table-wrap { overflow: auto; max-height: 68vh; }
@@ -305,7 +308,7 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
     box-shadow: 0 1px 2px rgba(15,23,42,0.04);
 }
 .emp-search-wrap input::placeholder { color: #64748b; }
-.emp-search-wrap input:focus { outline: none; border-color: #1D4ED8; background: #fff; box-shadow: 0 0 0 3px rgba(29,78,216,0.1); }
+.emp-search-wrap input:focus { outline: none; border-color: #F97316; background: #fff; box-shadow: 0 0 0 3px rgba(249,115,22,0.18); }
 .emp-search-wrap svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: #64748b; pointer-events: none; }
 .emp-search-wrap.emp-search-inline { margin-left: 0; }
 .emp-search-wrap.emp-search-inline input { width: 170px; }
@@ -339,16 +342,16 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
     color: #64748b; padding: 6px 14px; border-radius: 8px; cursor: pointer;
     display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
 }
-.ded-viewtab.active { background: #fff; color: #1D4ED8; box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
+.ded-viewtab.active { background: #fff; color: #C2410C; box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
 
 .btn-chip-xs { font-size: 0.68rem; padding: 3px 8px; }
 
 /* Sort affordance on the two tables' headers */
 .ded-sortable { cursor: pointer; user-select: none; }
-.ded-sortable:hover { color: #1D4ED8; }
+.ded-sortable:hover { color: #C2410C; }
 .ded-sortable::after { content: ' \2195'; font-size: 0.85em; opacity: 0.3; }
-.ded-sortable.sort-asc::after { content: ' \2191'; opacity: 1; color: #1D4ED8; }
-.ded-sortable.sort-desc::after { content: ' \2193'; opacity: 1; color: #1D4ED8; }
+.ded-sortable.sort-asc::after { content: ' \2191'; opacity: 1; color: #C2410C; }
+.ded-sortable.sort-desc::after { content: ' \2193'; opacity: 1; color: #C2410C; }
 
 .ded-emp-name { font-weight: 600; color: #0f172a; }
 /* Rows that actually move this month's pay. The first cell is sticky with its
@@ -616,7 +619,7 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
     width: 100%; padding: 9px 12px; border: 1px solid #e2e8f0; border-radius: 8px;
     font-size: 0.875rem; box-sizing: border-box;
 }
-.form-control:focus { outline: none; border-color: #1D4ED8; box-shadow: 0 0 0 3px rgba(29,78,216,0.1); }
+.form-control:focus { outline: none; border-color: #F97316; box-shadow: 0 0 0 3px rgba(249,115,22,0.18); }
 .form-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
 .modal-close { cursor: pointer; color: #94a3b8; font-size: 1.2rem; }
 
@@ -689,13 +692,13 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
     white-space: nowrap; transition: all 0.15s; flex-shrink: 0;
 }
 .tab-btn:hover { color: #0f172a; background: rgba(255,255,255,0.6); }
-.tab-btn.active { background: #fff; color: #1D4ED8; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+.tab-btn.active { background: #fff; color: #C2410C; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
 .tab-btn .tab-count {
     display: inline-block; font-size: 0.68rem; font-weight: 700;
-    background: #DBEAFE; color: #1D4ED8; border-radius: 10px;
+    background: #FFEDD5; color: #C2410C; border-radius: 10px;
     padding: 0 6px; margin-left: 4px; vertical-align: middle;
 }
-.tab-btn.active .tab-count { background: #1D4ED8; color: #fff; }
+.tab-btn.active .tab-count { background: #F97316; color: #fff; }
 .tab-panel { display: none; }
 .tab-panel.active { display: block; }
 
@@ -1116,13 +1119,13 @@ tr.e6-partial-row { background: #fffcf5; }
     border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap;
 }
 .subtab-btn:hover { color: #0f172a; }
-.subtab-btn.active { color: #1D4ED8; border-bottom-color: #1D4ED8; }
+.subtab-btn.active { color: #C2410C; border-bottom-color: #F97316; }
 .subtab-btn .tab-count {
     display: inline-block; font-size: 0.66rem; font-weight: 700;
-    background: #DBEAFE; color: #1D4ED8; border-radius: 10px;
+    background: #FFEDD5; color: #C2410C; border-radius: 10px;
     padding: 0 6px; margin-left: 4px; vertical-align: middle;
 }
-.subtab-btn.active .tab-count { background: #1D4ED8; color: #fff; }
+.subtab-btn.active .tab-count { background: #F97316; color: #fff; }
 .summary-subtab { display: none; }
 .summary-subtab.active { display: block; }
 
@@ -4380,7 +4383,7 @@ function confirmDialog(title, message, { okLabel = 'Confirm', danger = true } = 
     okBtn.textContent = okLabel;
     okBtn.className = 'btn ' + (danger ? 'btn-danger' : 'btn-primary');
     document.getElementById('confirmModalIcon').style.background = danger ? '#fee2e2' : '#dbeafe';
-    document.getElementById('confirmModalIcon').style.color = danger ? '#dc2626' : '#1D4ED8';
+    document.getElementById('confirmModalIcon').style.color = danger ? '#dc2626' : '#C2410C';
     openModal('confirmModal');
     return new Promise(resolve => { _confirmModalResolver = resolve; });
 }
@@ -5527,7 +5530,7 @@ function openPaidDetail(empId, empType) {
     const row = (label, val, cls='') =>
         `<tr><td style="padding:5px 8px;color:#64748b;white-space:nowrap;">${label}</td><td class="num ${cls}" style="padding:5px 8px;text-align:right;font-family:monospace;">${val}</td></tr>`;
     const sep = label =>
-        `<tr><td colspan="2" style="padding:8px 8px 4px;font-weight:700;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.5px;color:#1D4ED8;border-top:1px solid #f1f5f9;">${label}</td></tr>`;
+        `<tr><td colspan="2" style="padding:8px 8px 4px;font-weight:700;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.5px;color:#C2410C;border-top:1px solid #f1f5f9;">${label}</td></tr>`;
 
     let bankRows = '';
     if (s.bank_submissions) {
