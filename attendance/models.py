@@ -3548,3 +3548,59 @@ class EmployeeAsset(PersonScopedModel):
 
     def __str__(self):
         return f'{self.person} — {self.get_asset_type_display()} ({self.get_status_display()})'
+
+
+class AttendanceMarkRequest(models.Model):
+    """A hand mark waiting for a super admin's approval (bhoopal, 6 Dec 2026).
+
+    A hand mark (in-house Half Day / Training, remote Half Day / Absent)
+    overrides the automatic result and changes pay, so one made by anyone
+    other than a super admin is held here and changes nothing until a super
+    admin approves it. A super admin's own mark applies at once and
+    supersedes any pending request for that day.
+    """
+    STATUS_PENDING = 'pending'
+    STATUS_APPROVED = 'approved'
+    STATUS_REJECTED = 'rejected'
+    STATUS_SUPERSEDED = 'superseded'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'Pending'), (STATUS_APPROVED, 'Approved'),
+        (STATUS_REJECTED, 'Rejected'), (STATUS_SUPERSEDED, 'Superseded'),
+    ]
+    MARK_NONE = 'none'
+    MARK_HALF_DAY = 'half_day'
+    MARK_TRAINING = 'training'
+    MARK_ABSENT = 'absent'
+    MARK_CHOICES = [
+        (MARK_NONE, 'No mark (automatic)'), (MARK_HALF_DAY, 'Half Day'),
+        (MARK_TRAINING, 'Training'), (MARK_ABSENT, 'Absent'),
+    ]
+
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, null=True, blank=True,
+                                 related_name='mark_requests')
+    remote_employee = models.ForeignKey(RemoteEmployee, on_delete=models.CASCADE, null=True, blank=True,
+                                        related_name='mark_requests')
+    date = models.DateField()
+    previous_mark = models.CharField(max_length=10, choices=MARK_CHOICES, default=MARK_NONE)
+    requested_mark = models.CharField(max_length=10, choices=MARK_CHOICES)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    requested_by = models.CharField(max_length=150)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.CharField(max_length=150, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_reason = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ['-requested_at']
+
+    def clean(self):
+        if bool(self.employee_id) == bool(self.remote_employee_id):
+            raise ValidationError('Set exactly one of employee / remote_employee.')
+
+    @property
+    def person(self):
+        return self.employee or self.remote_employee
+
+    @property
+    def is_inhouse(self):
+        return self.employee_id is not None

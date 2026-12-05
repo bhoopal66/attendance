@@ -263,7 +263,7 @@
                 {% endif %}
 
                 <!-- ── 7. Administration ────────────── -->
-                {% if 'on_duty_requests' in nav_sections or 'banks' in nav_sections or 'management' in nav_sections or 'audit_log' in nav_sections or user.profile.is_it_admin %}
+                {% if 'on_duty_requests' in nav_sections or 'banks' in nav_sections or 'management' in nav_sections or 'audit_log' in nav_sections or user.profile.is_it_admin or nav_is_super_admin %}
                 <div class="nav-divider"></div>
                 <div class="nav-section">
                     <span class="nav-section-label">Administration</span>
@@ -277,6 +277,15 @@
                         </svg>
                         <span class="sidebar-item-text">On-Duty Requests</span>
                         <span class="notification-badge" id="pendingBadge" {% if nav_pending_count == 0 %}style="display:none;"{% endif %}>{{ nav_pending_count }}</span>
+                    </a>
+                    {% endif %}
+                    {% if nav_is_super_admin %}
+                    <a href="{% url 'mark_approvals' %}"
+                        class="sidebar-item {% if request.resolver_match.url_name == 'mark_approvals' %}active{% endif %}"
+                        title="Attendance Mark Approvals" style="position:relative;">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                        <span class="sidebar-item-text">Mark Approvals</span>
+                        <span class="notification-badge" {% if nav_mark_pending_count == 0 %}style="display:none;"{% endif %}>{{ nav_mark_pending_count }}</span>
                     </a>
                     {% endif %}
                     {% if 'banks' in nav_sections %}
@@ -384,6 +393,12 @@
 
             <!-- Page Content -->
             <div class="main-inner">
+                {% if nav_mark_pending_count and request.resolver_match.url_name != 'mark_approvals' %}
+                <div role="status" style="margin:12px 20px 0;padding:10px 14px;border-radius:10px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:0.85rem;">
+                    {{ nav_mark_pending_count }} hand-marked attendance day{{ nav_mark_pending_count|pluralize }} waiting for your approval.
+                    <a href="{% url 'mark_approvals' %}" style="font-weight:700;color:#9a3412;">Review now</a>
+                </div>
+                {% endif %}
                 {% block content %}{% endblock %}
             </div>
 
