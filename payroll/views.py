@@ -630,6 +630,27 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
         )
         absent_days = max(0, absent_days - _unemployed_working_total)
 
+        # A day an admin marked PAID LEAVE on the calendar is excused, not an
+        # absence. services_summary.compute() (shared with the attendance
+        # reports) only knows LeaveRequest approvals, so it counts such a day
+        # in leave_days and this branch used to charge it. The cross-month
+        # branch above and every sales path never did. The dashboard papered
+        # over the gap by adding the day back on top of net_payroll, which
+        # Mark as Paid and Freeze never did, so the dashboard showed more than
+        # was paid - and on the cross-month path, where nothing had been
+        # charged, it added the day a second time. Strip it here instead, so
+        # net_payroll is the same figure on every path and nothing downstream
+        # adds anything back. Days compute() already excused are left alone:
+        # an approved full-day leave (paid_leave_count) and an approved half
+        # day (counted as worked when the day is marked).
+        _marked_absent = (
+            marked_paid_leave_dates(emp, 'inhouse', month_start, month_end, _holiday_dates)
+            - approved_leave_dates(emp, 'inhouse', month_start, month_end, _holiday_dates)
+            - half_day_leave_dates(emp, 'inhouse', month_start, month_end, _holiday_dates)
+            - _unemployed_for_strip
+        )
+        absent_days = max(0, absent_days - len(_marked_absent))
+
     salary = float(emp.salary) if emp.salary else 0.0
 
     # Phase 5 fix: use the employee's real approved SalaryStructure breakdown
@@ -4082,17 +4103,10 @@ def payroll_dashboard(request):
         total_ded = d['total_deductions'] if d else 0.0
         total_add = d['total_additions'] if d else 0.0
         carryover_in = d['carryover_in'] if d else 0.0
-        # A day marked PAID LEAVE was CHARGED as a non-worked day, exactly like a
-        # public holiday. The holiday is handed back through a paid-holiday
-        # DeductionEntry addition; paid leave was the only one of the two taken
-        # away and never returned. It is added here.
-        #
-        # Derived from the attendance calendar rather than stored as a
-        # DeductionEntry, because the marking on the calendar IS the
-        # declaration. A stored row would be a second copy of the same fact,
-        # free to drift from it and free to be created twice by a re-run.
+        # Calendar-marked paid leave is already priced into net_payroll on
+        # every path (see _get_inhouse_payroll_row). Shown, never added: Mark
+        # as Paid and Freeze don't add it either.
         marked_pl = _marked_paid_leave_value(p)
-        total_add = round(total_add + marked_pl, 2)
         final_salary = round(payroll_net - total_ded + total_add, 2)
         if not is_frozen and key not in _paid_emp_keys:
             if final_salary < 0:
@@ -4121,15 +4135,7 @@ def payroll_dashboard(request):
         # total_ded are included, plus carryover_in, so the modal always
         # reconciles exactly to the total shown in the table.
         _ded_for_total = d.get('ded_for_total', _DED_COLS) if d else _DED_COLS
-        # A COPY, then the derived amount folded into the existing `paid_leave`
-        # addition column so the money appears where an operator looks for it.
-        # Copied because `d['categories']` belongs to the deductions module, and
-        # writing into it would make this figure indistinguishable from a booked
-        # DeductionEntry to everything downstream.
         _categories = dict(d['categories']) if d else {}
-        if marked_pl:
-            _categories['paid_leave'] = round(
-                float(_categories.get('paid_leave') or 0.0) + marked_pl, 2)
         ded_breakdown_json = json.dumps({
             'items': {c: _categories.get(c, 0.0) for c in _ded_for_total if _categories.get(c, 0.0)},
             'carryover_in': carryover_in,
@@ -4179,17 +4185,10 @@ def payroll_dashboard(request):
         total_ded = d['total_deductions'] if d else 0.0
         total_add = d['total_additions'] if d else 0.0
         carryover_in = d['carryover_in'] if d else 0.0
-        # A day marked PAID LEAVE was CHARGED as a non-worked day, exactly like a
-        # public holiday. The holiday is handed back through a paid-holiday
-        # DeductionEntry addition; paid leave was the only one of the two taken
-        # away and never returned. It is added here.
-        #
-        # Derived from the attendance calendar rather than stored as a
-        # DeductionEntry, because the marking on the calendar IS the
-        # declaration. A stored row would be a second copy of the same fact,
-        # free to drift from it and free to be created twice by a re-run.
+        # Calendar-marked paid leave is already priced into net_payroll on
+        # every path (see _get_inhouse_payroll_row). Shown, never added: Mark
+        # as Paid and Freeze don't add it either.
         marked_pl = _marked_paid_leave_value(p)
-        total_add = round(total_add + marked_pl, 2)
         final_salary = round(payroll_net - total_ded + total_add, 2)
         if not is_frozen and key not in _paid_emp_keys:
             if final_salary < 0:
@@ -4214,15 +4213,7 @@ def payroll_dashboard(request):
         if final_salary == 0.0 and round(payroll_net - total_ded + total_add, 2) < 0:
             carryover_out = round(abs(payroll_net - total_ded + total_add), 2)
         _ded_for_total = d.get('ded_for_total', _DED_COLS) if d else _DED_COLS
-        # A COPY, then the derived amount folded into the existing `paid_leave`
-        # addition column so the money appears where an operator looks for it.
-        # Copied because `d['categories']` belongs to the deductions module, and
-        # writing into it would make this figure indistinguishable from a booked
-        # DeductionEntry to everything downstream.
         _categories = dict(d['categories']) if d else {}
-        if marked_pl:
-            _categories['paid_leave'] = round(
-                float(_categories.get('paid_leave') or 0.0) + marked_pl, 2)
         ded_breakdown_json = json.dumps({
             'items': {c: _categories.get(c, 0.0) for c in _ded_for_total if _categories.get(c, 0.0)},
             'carryover_in': carryover_in,
