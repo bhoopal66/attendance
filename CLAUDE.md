@@ -57,6 +57,7 @@ python manage.py check_gross_reconciliation --year 2026 --month 7
 python manage.py attendance_scaling_audit          # who is exempt from attendance scaling
 python manage.py leave_balance_report              # --as-of, --divisor, --days-per-year, --csv
 python manage.py reconcile_carryovers              # DeductionCarryover vs locked snapshot; --apply to write
+python manage.py people_report --as-of 2026-11-30 --months 12 --out /tmp/people.md  # headcount/attrition/diversity/org health; read-only, aggregates only, groups <5 suppressed
 
 # Seeds (dry-run by default, --apply to write)
 python manage.py seed_gratuity_rule --apply        # statutory gratuity rule version (D13)
