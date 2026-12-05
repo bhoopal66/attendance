@@ -212,6 +212,12 @@
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                         <span class="sidebar-item-text">Headcount</span>
                     </a>
+                    <a href="{% url 'payroll_by_department' %}"
+                        class="sidebar-item {% if request.resolver_match.url_name == 'payroll_by_department' %}active{% endif %}"
+                        title="Payroll by Department">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v4m0 0H7a2 2 0 00-2 2v2m7-4h5a2 2 0 012 2v2M5 11v2m14-2v2M3 15h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4z"/></svg>
+                        <span class="sidebar-item-text">By Department</span>
+                    </a>
                     <a href="{% url 'pay_cycle_management' %}"
                         class="sidebar-item {% if request.resolver_match.url_name == 'pay_cycle_management' %}active{% endif %}"
                         title="Pay Cycle Management">

@@ -16,7 +16,7 @@ from django.contrib.auth.hashers import make_password
 from django.views.decorators.http import require_http_methods
 
 from ..models import (
-    AttendanceRecord, EarlyLeaveRequest, Employee, EmployeeIDAlias,
+    AttendanceRecord, Department, EarlyLeaveRequest, Employee, EmployeeIDAlias,
     LeaveRequest, MonthlySummary, RemoteCallRecord, RemoteEmployee,
     RemoteEmployeeIDAlias, RemoteMonthlySummary, ShiftHistory,
 )
@@ -38,7 +38,7 @@ ALLOWED_UPDATE_FIELDS = {
     # remote sales onboarding fields (RemoteEmployee only)
     'warning_count', 'last_warning_date',
 }
-ALLOWED_BULK_FIELDS = {'department', 'location', 'team', 'is_active'}
+ALLOWED_BULK_FIELDS = {'department', 'location', 'team', 'is_active', 'org_department', 'country_of_work'}
 
 
 def _stale_pay_fields(emp, data):
@@ -87,6 +87,9 @@ def _serialize_employee(emp, emp_type, remote_by_tcr=None, inhouse_by_tcr=None):
         'email': emp.email or '',
         'phone': emp.phone or '',
         'department': emp.department or '',
+        'org_department': emp.org_department.name if emp.org_department_id else '',
+        'country_of_work': emp.country_of_work or '',
+        'country_label': emp.get_country_of_work_display() if emp.country_of_work else '',
         'location': emp.location or '',
         'team': emp.team or '',
         'is_active': emp.is_active,
@@ -136,8 +139,8 @@ def _serialize_employee(emp, emp_type, remote_by_tcr=None, inhouse_by_tcr=None):
 @user_passes_test(section_required('employees'), login_url='/report/')
 def employee_management(request):
     """Display all employees (in-house and remote) in a unified management page."""
-    inhouse_employees = list(Employee.objects.all().order_by('name'))
-    remote_employees = list(RemoteEmployee.objects.all().order_by('name'))
+    inhouse_employees = list(Employee.objects.select_related('org_department').order_by('name'))
+    remote_employees = list(RemoteEmployee.objects.select_related('org_department').order_by('name'))
 
     # Build tcr_id lookup maps to avoid per-employee queries
     remote_by_tcr = {e.tcr_id: e for e in remote_employees if e.tcr_id}
@@ -174,6 +177,8 @@ def employee_management(request):
         'inhouse_count': len(inhouse_employees),
         'remote_count': len(remote_employees),
         'can_delete': is_super_admin(request.user),
+        'org_departments': Department.objects.filter(is_active=True).order_by('name'),
+        'country_choices': Employee.COUNTRY_CHOICES,
     }
 
     return render(request, 'attendance/employee_management.html', context)
@@ -517,6 +522,17 @@ def bulk_update_employees(request):
     if not safe_updates:
         return JsonResponse({'success': False, 'error': 'No valid fields to update'})
 
+    # Org department / country: validated once, up front, so a bad value
+    # fails the whole request instead of half the selection.
+    org_dept = None
+    if 'org_department' in safe_updates and safe_updates['org_department']:
+        org_dept = Department.objects.filter(id=safe_updates['org_department']).first()
+        if org_dept is None:
+            return JsonResponse({'success': False, 'error': 'Unknown department'}, status=400)
+    country = (safe_updates.get('country_of_work') or '').upper()
+    if country and country not in dict(Employee.COUNTRY_CHOICES):
+        return JsonResponse({'success': False, 'error': 'Unknown country'}, status=400)
+
     updated_count = 0
     for emp_info in employee_ids:
         emp = _get_employee_by_type(emp_info.get('id'), emp_info.get('type'))
@@ -528,6 +544,10 @@ def bulk_update_employees(request):
                 setattr(emp, field, value or None)
             elif field == 'is_active':
                 emp.is_active = value
+            elif field == 'org_department':
+                emp.org_department = org_dept
+            elif field == 'country_of_work':
+                emp.country_of_work = country
 
         emp.save()
         updated_count += 1

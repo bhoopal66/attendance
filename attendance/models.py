@@ -127,6 +127,37 @@ class BaseEmployee(models.Model):
         max_length=100, null=True, blank=True,
         help_text="Office location (e.g., 'Dubai HQ', 'Abu Dhabi Branch')"
     )
+    # Organisational department (HR, Accounting, IT, ...), from the Department
+    # master. Deliberately separate from `department` above, which only takes
+    # Sales/Admin because it also chooses the payroll calculation
+    # (services_payroll_engine.classify_employee_section). Setting this never
+    # changes how anyone is paid.
+    org_department = models.ForeignKey(
+        'Department', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='%(class)s_members',
+        help_text="Department on the org chart (HR, Accounting, IT, ...). Does not affect pay.",
+    )
+    COUNTRY_CHOICES = [
+        ('AE', 'United Arab Emirates'),
+        ('IN', 'India'),
+        ('NP', 'Nepal'),
+        ('PK', 'Pakistan'),
+        ('PH', 'Philippines'),
+        ('LK', 'Sri Lanka'),
+        ('BD', 'Bangladesh'),
+        ('EG', 'Egypt'),
+        ('SA', 'Saudi Arabia'),
+        ('OM', 'Oman'),
+        ('QA', 'Qatar'),
+        ('BH', 'Bahrain'),
+        ('KW', 'Kuwait'),
+        ('GB', 'United Kingdom'),
+        ('OT', 'Other'),
+    ]
+    country_of_work = models.CharField(
+        max_length=2, choices=COUNTRY_CHOICES, blank=True, default='',
+        help_text="Country the person works in. Blank = not recorded yet.",
+    )
     team = models.CharField(
         max_length=100, null=True, blank=True,
         help_text="Team name (e.g., 'Sales', 'Engineering', 'Support')"

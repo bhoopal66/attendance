@@ -823,10 +823,14 @@ select.em-input:focus { background-color: #fff; }
                 <option value="location">Update Location</option>
                 <option value="team">Update Team</option>
                 <option value="is_active">Change Status</option>
+                <option value="org_department">Set Org Department</option>
+                <option value="country_of_work">Set Country of Work</option>
             </select>
             <input type="text"   id="bulkValue"       class="bulk-input"   placeholder="Enter value…"  style="display:none">
             <select             id="bulkDeptValue"    class="bulk-select"  style="display:none"><option value="">-- Select --</option><option value="Sales">Sales</option><option value="Admin">Admin</option></select>
             <select             id="bulkStatusValue"  class="bulk-select"  style="display:none"><option value="true">Active</option><option value="false">Inactive</option></select>
+            <select             id="bulkOrgDeptValue" class="bulk-select"  style="display:none" aria-label="Org department"><option value="">-- None --</option>{% for d in org_departments %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select>
+            <select             id="bulkCountryValue" class="bulk-select"  style="display:none" aria-label="Country of work"><option value="">-- Not recorded --</option>{% for code, label in country_choices %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select>
             <button class="btn-bulk-apply" onclick="applyBulkUpdate()">Apply</button>
             <button class="btn-bulk-merge"  id="mergeBtn"  onclick="openMergeModal()" style="display:none">Merge</button>
             <button class="btn-bulk-link"   id="linkBtn"   onclick="openLinkModal()"  style="display:none"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="flex-shrink:0"><path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg> Link</button>
@@ -884,7 +888,7 @@ select.em-input:focus { background-color: #fff; }
                         </div>
                     </td>
                     <td>
-                        {% if emp.department %}<span class="dept-tag">{{ emp.department }}</span>{% else %}<span class="text-muted">—</span>{% endif %}
+                        {% if emp.department %}<span class="dept-tag">{{ emp.department }}</span>{% else %}<span class="text-muted">—</span>{% endif %}{% if emp.org_department or emp.country_label %}<div class="org-sub" style="font-size:0.72rem;color:var(--text-secondary);margin-top:3px;">{% if emp.org_department %}{{ emp.org_department }}{% endif %}{% if emp.org_department and emp.country_label %} · {% endif %}{{ emp.country_label }}</div>{% endif %}
                     </td>
                     <td>
                         <div class="contact-cell">
@@ -959,7 +963,7 @@ select.em-input:focus { background-color: #fff; }
                         </div>
                     </td>
                     <td>
-                        {% if emp.department %}<span class="dept-tag">{{ emp.department }}</span>{% else %}<span class="text-muted">—</span>{% endif %}
+                        {% if emp.department %}<span class="dept-tag">{{ emp.department }}</span>{% else %}<span class="text-muted">—</span>{% endif %}{% if emp.org_department or emp.country_label %}<div class="org-sub" style="font-size:0.72rem;color:var(--text-secondary);margin-top:3px;">{% if emp.org_department %}{{ emp.org_department }}{% endif %}{% if emp.org_department and emp.country_label %} · {% endif %}{{ emp.country_label }}</div>{% endif %}
                     </td>
                     <td>
                         <div class="contact-cell">
@@ -1761,7 +1765,9 @@ document.querySelectorAll('.row-checkbox').forEach(cb => {
 
 function onBulkFieldChange() {
     const field = document.getElementById('bulkField').value;
-    document.getElementById('bulkValue').style.display      = (field && field !== 'department' && field !== 'is_active') ? '' : 'none';
+    document.getElementById('bulkValue').style.display      = (field && !['department', 'is_active', 'org_department', 'country_of_work'].includes(field)) ? '' : 'none';
+    document.getElementById('bulkOrgDeptValue').style.display = (field === 'org_department') ? '' : 'none';
+    document.getElementById('bulkCountryValue').style.display = (field === 'country_of_work') ? '' : 'none';
     document.getElementById('bulkDeptValue').style.display  = (field === 'department') ? '' : 'none';
     document.getElementById('bulkStatusValue').style.display = (field === 'is_active') ? '' : 'none';
 }
@@ -1773,6 +1779,8 @@ async function applyBulkUpdate() {
     let value;
     if (field === 'department')   value = document.getElementById('bulkDeptValue').value;
     else if (field === 'is_active') value = document.getElementById('bulkStatusValue').value === 'true';
+    else if (field === 'org_department') value = document.getElementById('bulkOrgDeptValue').value;
+    else if (field === 'country_of_work') value = document.getElementById('bulkCountryValue').value;
     else                           value = document.getElementById('bulkValue').value;
 
     const selected = [];
