@@ -15,6 +15,7 @@ from ..models import (
     AttendanceRecord, EarlyLeaveRequest, Employee, RemoteCallRecord, RemoteEmployee,
 )
 from .utils import (
+    admin_only,
     MONTH_NAMES, SATURDAY_WORK_DURATION_SECONDS,
     build_calendar_grid, count_holidays_in_range,
     get_bulk_annual_leave_non_working_days,
@@ -505,6 +506,7 @@ def _compute_remote_calendar(employee, days_in_month, selected_year, selected_mo
 
 
 @login_required
+@admin_only
 def attendance_report(request):
     """
     Unified attendance report for in-house + remote employees.
@@ -695,6 +697,7 @@ def attendance_report(request):
 
 
 @login_required
+@admin_only
 def remote_attendance_report(request):
     """Deprecated: the remote report is now merged into attendance_report. Redirect there,
     preserving the query string, so existing bookmarks/links keep working."""

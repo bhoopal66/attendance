@@ -35,6 +35,26 @@ def superuser_required(user):
     return user.is_superuser
 
 
+def admin_only(view):
+    """Allow a view to administrators (superusers) only.
+
+    Attendance reports and downloads were behind ``login_required`` alone, so
+    any staff login could open and download every employee's attendance.
+    bhoopal decided (6 Dec 2026) these are admin-only. A non-admin gets a
+    no-access page with status 403 rather than a redirect: every other
+    denied page redirects to /report/, so redirecting from here would loop.
+    """
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_superuser:
+            from django.shortcuts import render
+            logger.info('Attendance report refused for non-admin %s: %s',
+                        request.user.username, request.path)
+            return render(request, 'attendance/no_access.html', status=403)
+        return view(request, *args, **kwargs)
+    return wrapper
+
+
 def it_admin_required(user):
     """Check if user is a superuser flagged as IT Admin. Used with @user_passes_test.
 

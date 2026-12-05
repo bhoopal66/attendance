@@ -21,6 +21,7 @@ from ..models import (
     RemoteCallRecord, RemoteEmployee, MANUAL_HALF_DAY_Q,
 )
 from .utils import (
+    admin_only,
     MONTH_NAMES, get_active_special_periods_for_month,
     get_bulk_approved_leave_days, get_employee_shift_for_date,
     get_half_day_leave_dates, get_holiday_data, remote_half_leave_worked,
@@ -151,6 +152,7 @@ def _get_approved_leave_dates(employee, month_start, month_end):
 
 
 @login_required
+@admin_only
 def download_report(request):
     """Generate and download XLSX report for the selected month."""
     selected_month, selected_year = get_selected_month_year(request)
@@ -240,6 +242,7 @@ def download_report(request):
 
 
 @login_required
+@admin_only
 def download_employee_report(request, employee_id):
     """Generate and download XLSX report for a single employee for the selected month."""
     employee = get_object_or_404(Employee, id=employee_id)
@@ -468,6 +471,7 @@ def download_employee_report(request, employee_id):
 
 
 @login_required
+@admin_only
 def download_remote_report(request):
     """Generate and download XLSX report for remote team.
 
@@ -544,6 +548,7 @@ def download_remote_report(request):
 
 
 @login_required
+@admin_only
 def download_remote_employee_report(request, employee_id):
     """Generate and download XLSX report for a single remote employee."""
     employee = get_object_or_404(RemoteEmployee, id=employee_id)
@@ -798,6 +803,7 @@ def _talktime_target(date, special_periods):
 
 
 @login_required
+@admin_only
 def download_remote_talktime_report(request, employee_id):
     """Daily talk time vs target for one remote employee, as a locked PDF.
 
