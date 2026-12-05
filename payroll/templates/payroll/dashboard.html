@@ -3026,7 +3026,7 @@ three shapes.
                                 <span class="cat-dot cat-swatch-sales-perf-remote" title="Sales Perf Remote"></span>
                                 <span class="emp-cell-name">{{ row.employee.name }}</span>
                                 <span class="curr-{{ row.currency|lower }}">{{ row.currency }}</span>
-                                {% if row.target_achieved %}<span class="section-badge badge-perf" title="Hit 4-account target — paid full salary regardless of attendance">Target Hit</span>{% endif %}
+                                {% if row.target_achieved %}<span class="section-badge badge-perf" title="{% if row.target_detail %}Target hit ({{ row.target_detail.rule }}){% for n in row.target_detail.notes %}. {{ n }}{% endfor %}{% else %}Hit 4-account target{% endif %} — paid full salary regardless of attendance">Target Hit</span>{% elif row.target_detail %}<span class="muted" style="font-size:0.65rem;" title="Target not met: {{ row.target_detail.rule }}. Approvals counted {{ row.target_detail.counted_approvals }}, submissions {{ row.target_detail.submissions }}{% for n in row.target_detail.notes %}. {{ n }}{% endfor %}">Month {{ row.target_detail.service_month }}</span>{% endif %}
                             </div>
                         </td>
                         {% if row.has_salary_structure %}
@@ -5125,18 +5125,33 @@ function openBankModal(empId, empType, empName) {
         .then(r => r.json())
         .then(data => {
             const submissionsMap = {};
-            (data.banks || []).forEach(s => { submissionsMap[s.bank_id] = s.submission_count; });
+            const approvedMap = {};
+            (data.banks || []).forEach(s => {
+                submissionsMap[s.bank_id] = s.submission_count;
+                approvedMap[s.bank_id] = s.approved_count || 0;
+            });
 
-            list.innerHTML = BANKS.map(b => `
+            const header = `
+                <div style="display:flex;justify-content:flex-end;gap:8px;padding:4px 0;font-size:0.75rem;color:#94a3b8;font-weight:600;">
+                    <span style="width:90px;text-align:center;">Submitted</span>
+                    <span style="width:90px;text-align:center;">Approved</span>
+                </div>`;
+            list.innerHTML = BANKS.length ? header + BANKS.map(b => `
                 <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #f1f5f9;">
                     <div>
                         <div style="font-weight:600;font-size:0.875rem;">${b.name}</div>
                         <div style="font-size:0.75rem;color:#94a3b8;">AED ${b.rate}/account${b.inr_rate ? ` · INR ${b.inr_rate}/account` : ''}</div>
                     </div>
-                    <input type="number" class="form-control" style="width:90px;text-align:center;"
-                           data-bank-id="${b.id}" value="${submissionsMap[b.id] || 0}" min="0">
+                    <div style="display:flex;gap:8px;">
+                        <input type="number" class="form-control" style="width:90px;text-align:center;"
+                               aria-label="${b.name} submitted"
+                               data-bank-id="${b.id}" value="${submissionsMap[b.id] || 0}" min="0">
+                        <input type="number" class="form-control" style="width:90px;text-align:center;"
+                               aria-label="${b.name} approved"
+                               data-approved-bank-id="${b.id}" value="${approvedMap[b.id] || 0}" min="0">
+                    </div>
                 </div>
-            `).join('') || '<div style="color:#94a3b8;">No active banks configured.</div>';
+            `).join('') : '<div style="color:#94a3b8;">No active banks configured.</div>';
         });
 }
 
@@ -5146,7 +5161,12 @@ async function saveBankSubmissions() {
     const inputs = document.querySelectorAll('#bankSubmissionsList input[data-bank-id]');
     const submissions = [];
     inputs.forEach(inp => {
-        submissions.push({ bank_id: parseInt(inp.dataset.bankId), count: parseInt(inp.value) || 0 });
+        const apprInput = document.querySelector(`#bankSubmissionsList input[data-approved-bank-id="${inp.dataset.bankId}"]`);
+        submissions.push({
+            bank_id: parseInt(inp.dataset.bankId),
+            count: parseInt(inp.value) || 0,
+            approved: apprInput ? (parseInt(apprInput.value) || 0) : null,
+        });
     });
 
     const r = await fetch('/payroll/api/submissions/save/', {

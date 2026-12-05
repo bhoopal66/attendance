@@ -56,6 +56,7 @@ from .services_deduction_rules import check_proposed as check_proposed_deduction
 from .services import get_effective_salary_structure
 from .services import convert_employee_deduction_currency
 from .services import employed_in_month, leavers_with_open_carryover
+from . import services_target_ramp
 
 FOREIGN_CURRENCIES = ('INR', 'NPR')  # non-AED currencies with dashboard-level differentiation
 
@@ -1149,6 +1150,7 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
                 'target_achieved': v2['target_achieved'],
                 'total_submissions': v2['total_submissions'],
                 'overflow_accounts': v2['overflow_accounts'],
+                'target_detail': v2.get('target_detail'),
                 'absent_days': v2['leave_days'],
                 'deduction': deduction,
                 'annual_leave_compensation': 0.0,
@@ -1497,7 +1499,35 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
     total_submissions = 0
     overflow_accounts = 0
     overflow_commission = 0.0
-    if emp.currency != 'AED' and year is not None and month is not None:
+    target_detail = None
+    if (emp.currency != 'AED' and year is not None and month is not None
+            and services_target_ramp.applies(year, month)):
+        # New-joiner target rule (bhoopal, 6 Dec 2026): the target depends on
+        # month of service and counts bank APPROVALS. See
+        # services_target_ramp.py for the rule itself.
+        _threshold, _overflow_rate = _get_tier_settings(emp.currency)
+        _counts = {}
+        for _bank_name, _subs, _appr in BankSubmission.objects.filter(
+                remote_employee=emp, year=year, month=month,
+        ).values_list('bank__name', 'submission_count', 'approved_count'):
+            _counts[_bank_name] = (_subs, _appr)
+        _svc, _ratio = services_target_ramp.service_month_for(emp, year, month)
+        if _svc == 0:
+            _res = services_target_ramp.TargetResult(
+                service_month=0, achieved=False, required_approvals=0,
+                rule='Joined after this pay period')
+        else:
+            _res = services_target_ramp.evaluate(_svc or 3, _counts, _ratio)
+            if _svc is None:
+                _res.notes.append('No joining date: month 3+ rule used')
+        target_detail = _res.as_dict()
+        total_submissions = _res.submissions
+        if _res.achieved:
+            target_achieved = True
+            total_pay = salary
+            overflow_accounts = _res.extra_accounts
+            overflow_commission = float(overflow_accounts * _overflow_rate)
+    elif emp.currency != 'AED' and year is not None and month is not None:
         threshold, _overflow_rate = _get_tier_settings(emp.currency)
         total_submissions = BankSubmission.objects.filter(
             remote_employee=emp, year=year, month=month,
@@ -1526,6 +1556,7 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
         'total_submissions': total_submissions,
         'overflow_accounts': overflow_accounts,
         'overflow_commission': round(overflow_commission, 2),
+        'target_detail': target_detail,
         'net_payroll_test': round(total_pay, 2),
     }
 
@@ -2277,6 +2308,27 @@ def save_commission_tier(request):
 # API: Bank Submissions
 # ============================================
 
+def _upsert_bank_submission(bank, year, month, fk_kwargs, count, approved=None):
+    """Store one bank's submissions (and, if given, approvals) for a month.
+
+    approved=None keeps the stored approval count. The row is deleted only
+    when both figures end up at zero, so clearing submissions can't wipe
+    approvals that came from an earlier month's submissions.
+    """
+    existing = BankSubmission.objects.filter(
+        bank=bank, year=year, month=month, **fk_kwargs).first()
+    if approved is None:
+        approved = existing.approved_count if existing else 0
+    if count <= 0 and approved <= 0:
+        if existing:
+            existing.delete()
+        return
+    BankSubmission.objects.update_or_create(
+        bank=bank, year=year, month=month, **fk_kwargs,
+        defaults={'submission_count': count, 'approved_count': approved},
+    )
+
+
 @login_required
 @user_passes_test(section_required('payroll'), login_url='/report/')
 def get_submissions(request, emp_type, employee_id):
@@ -2305,6 +2357,7 @@ def get_submissions(request, emp_type, employee_id):
         ).select_related('bank')
 
     submission_map = {s.bank_id: s.submission_count for s in submissions_qs}
+    approved_map = {s.bank_id: s.approved_count for s in submissions_qs}
     banks = list(Bank.objects.filter(is_active=True).order_by('name'))
     emp_currency = employee.currency if hasattr(employee, 'currency') else 'AED'
 
@@ -2319,6 +2372,7 @@ def get_submissions(request, emp_type, employee_id):
                 'per_account_charge': float(b.charge_for_currency(emp_currency)),
                 'currency': emp_currency,
                 'submission_count': submission_map.get(b.id, 0),
+                'approved_count': approved_map.get(b.id, 0),
                 'commission': round(per_bank_commissions[i], 2),
             }
             for i, b in enumerate(banks)
@@ -2337,6 +2391,7 @@ def get_submissions(request, emp_type, employee_id):
                 'per_account_charge': charge,
                 'currency': emp_currency,
                 'submission_count': count,
+                'approved_count': approved_map.get(bank.id, 0),
                 'commission': commission,
             })
 
@@ -2365,8 +2420,13 @@ def save_submissions(request):
     month = data.get('month')
     submissions_raw = data.get('submissions', [])
     # Accept both list [{bank_id, count}] and dict {bank_id: count} formats
+    # Optional per-bank approval count ({bank_id, count, approved}). A client
+    # that sends no `approved` leaves the stored approvals untouched.
+    approvals = {}
     if isinstance(submissions_raw, list):
         submissions = {str(s['bank_id']): s['count'] for s in submissions_raw if 'bank_id' in s}
+        approvals = {str(s['bank_id']): s['approved'] for s in submissions_raw
+                     if 'bank_id' in s and s.get('approved') is not None}
     else:
         submissions = submissions_raw
 
@@ -2397,18 +2457,13 @@ def save_submissions(request):
     for bank_id_str, count_val in submissions.items():
         try:
             bank_id = int(bank_id_str)
-            count = int(count_val)
+            count = max(0, int(count_val))
             bank = Bank.objects.get(id=bank_id, is_active=True)
+            approved = approvals.get(bank_id_str)
+            approved = None if approved is None else max(0, int(approved))
         except (ValueError, TypeError, Bank.DoesNotExist):
             continue
-
-        if count <= 0:
-            BankSubmission.objects.filter(bank=bank, year=year, month=month, **fk_kwargs).delete()
-        else:
-            BankSubmission.objects.update_or_create(
-                bank=bank, year=year, month=month, **fk_kwargs,
-                defaults={'submission_count': count},
-            )
+        _upsert_bank_submission(bank, year, month, fk_kwargs, count, approved)
 
     # Re-calculate total commission after saving using the same tiered logic as the dashboard
     total_commission = _get_commission(year, month, currency=emp_currency, **{
@@ -2630,6 +2685,9 @@ def upload_submissions(request):
     agent_col = id_col = None
     # {bank_name_lower: col_index} for "{Bank} Ach" columns (excluding "total ach")
     bank_ach_cols = {}
+    # {bank_name_lower: col_index} for optional "{Bank} Appr" / "{Bank} Approved"
+    # columns. Without them, stored approvals are left untouched.
+    bank_appr_cols = {}
 
     for i, h in enumerate(headers_lower):
         if h == 'id':
@@ -2639,6 +2697,11 @@ def upload_submissions(request):
         elif h.endswith(' ach') and not h.startswith('total'):
             bank_name = raw_headers[i][:-4].strip()  # strip " Ach" suffix
             bank_ach_cols[bank_name.lower()] = (i, bank_name)
+        elif not h.startswith('total'):
+            for _suffix in (' approved', ' appr'):
+                if h.endswith(_suffix):
+                    bank_appr_cols[h[:-len(_suffix)].strip()] = i
+                    break
 
     if agent_col is None:
         return JsonResponse(
@@ -2696,13 +2759,14 @@ def upload_submissions(request):
                 unmatched_banks.add(bank_display_name)
                 continue
 
-            if count <= 0:
-                BankSubmission.objects.filter(bank=bank, year=year, month=month, **fk_kwargs).delete()
-            else:
-                BankSubmission.objects.update_or_create(
-                    bank=bank, year=year, month=month, **fk_kwargs,
-                    defaults={'submission_count': count},
-                )
+            approved = None
+            if bank_lower in bank_appr_cols:
+                try:
+                    _v = row[bank_appr_cols[bank_lower]]
+                    approved = max(0, int(_v)) if _v is not None else 0
+                except (ValueError, TypeError):
+                    approved = 0
+            _upsert_bank_submission(bank, year, month, fk_kwargs, max(0, count), approved)
             matched += 1
 
     logger.info(

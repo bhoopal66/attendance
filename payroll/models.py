@@ -382,6 +382,12 @@ class BankSubmission(models.Model):
     year = models.IntegerField()
     month = models.IntegerField(help_text="1-12")
     submission_count = models.PositiveIntegerField(default=0)
+    # Accounts the bank APPROVED this month (bhoopal, 6 Dec 2026). Separate
+    # from submissions: the new-joiner target rule
+    # (services_target_ramp.py) counts approvals, not submissions, from
+    # TARGET_RAMP_START on. An approval can come from an earlier month's
+    # submission, so it is never capped at submission_count.
+    approved_count = models.PositiveIntegerField(default=0)
 
     class Meta:
         ordering = ['bank__name']
