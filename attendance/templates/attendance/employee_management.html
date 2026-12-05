@@ -2523,7 +2523,8 @@ function openDeactivateModal(id, type, name, deactivating) {
             'Nothing is deleted. They move to Inactive and stop appearing in attendance and payroll after their last working day. ' +
             'Attendance, payslips, loans and documents all stay, and you can reactivate them later.';
         document.getElementById('deactivateFields').style.display = '';
-        document.getElementById('deactivateDate').value = new Date().toISOString().slice(0, 10);
+        const now = new Date();
+        document.getElementById('deactivateDate').value = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
         document.getElementById('deactivateReason').value = '';
         document.getElementById('deactivateNote').value = '';
         btn.textContent = 'Deactivate';

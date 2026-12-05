@@ -3870,6 +3870,7 @@ PAID_SNAPSHOTS['{{ row.employee_type }}_{{ row.employee.id }}'] = {
     payment_method_label: '{{ row.payment_method_label|default:""|escapejs }}',
     payment_date: '{{ row.payment_date|date:"d M Y"|default:""|escapejs }}',
     payment_splits: {{ row.payment_splits_json|default:"null"|safe }},
+    history: {{ row.payment_history_json|default:"null"|safe }},
     amount_paid: {{ row.amount_paid|default:"0" }},
     balance_due: {{ row.balance_due|default:"0" }},
     is_partial: {{ row.is_partial|yesno:"true,false" }},
@@ -5523,7 +5524,28 @@ function openPaidDetail(empId, empType) {
     }
 
     let paymentRows = '';
-    if (rec.payment_splits && rec.payment_splits.length) {
+    const h = rec.history;
+    const dmy = iso => { if (!iso) return 'No date'; const [y, m, d] = iso.split('-');
+        return `${Number(d)} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(m) - 1]} ${y}`; };
+    if (h && h.payments && h.payments.length) {
+        // Payments this month: every payment in date order, with the balance
+        // left after it and how late it was against the WPS due date.
+        h.payments.forEach((p, i) => {
+            const late = p.days_late > 0 ? ` <span class="val-negative" style="font-weight:600;">· ${p.days_late} day${p.days_late > 1 ? 's' : ''} late</span>` : '';
+            paymentRows += row(`${i + 1}. ${dmy(p.date)} · ${p.method_label}${late}`,
+                `${curr} ${fmt(p.amount)}<div class="muted" style="font-size:0.72rem;">balance after ${curr} ${fmt(p.balance_after)}</div>`);
+        });
+        if (h.by_method.length > 1) {
+            h.by_method.forEach(m => { paymentRows += row(`Total by ${m.method_label}`, `${curr} ${fmt(m.amount)}`); });
+        }
+        paymentRows += row('Paid so far', `${curr} ${fmt(h.paid)}`);
+        paymentRows += h.paid_in_full
+            ? row('Balance due', 'Paid in full', 'val-positive')
+            : row('Balance due', `${curr} ${fmt(h.balance_due)}`, 'val-negative');
+        paymentRows += row('Wages due (WPS)', `${dmy(h.due_date)}<div class="muted" style="font-size:0.72rem;">1st of the next month</div>`);
+        paymentRows += row('Paid by the due date', `${h.on_time_pct}%${h.below_on_time_threshold ? ' · below the 85% WPS minimum' : ''}`,
+            h.below_on_time_threshold ? 'val-negative' : 'val-positive');
+    } else if (rec.payment_splits && rec.payment_splits.length) {
         const methodLabels = { wps: 'WPS', bank_transfer: 'Bank Transfer', cash: 'Cash' };
         rec.payment_splits.forEach(sp => {
             paymentRows += row(methodLabels[sp.method] || sp.method, `${curr} ${fmt(sp.amount)}`);
@@ -5531,8 +5553,8 @@ function openPaidDetail(empId, empType) {
     } else if (rec.payment_method_label) {
         paymentRows += row('Method', rec.payment_method_label);
     }
-    if (rec.payment_date) paymentRows += row('Date Paid', rec.payment_date);
-    if (rec.is_partial) {
+    if (!h && rec.payment_date) paymentRows += row('Date Paid', rec.payment_date);
+    if (!h && rec.is_partial) {
         paymentRows += row('Paid So Far', `${curr} ${fmt(rec.amount_paid)}`);
         paymentRows += row('Balance Due', `${curr} ${fmt(rec.balance_due)}`, 'val-negative');
     }
@@ -5545,7 +5567,7 @@ function openPaidDetail(empId, empType) {
             ${rec.is_partial ? `<button type="button" class="btn btn-success btn-sm" style="margin-left:auto;" onclick="openAddPaymentModal('${empType}', ${empId})">+ Add Payment</button>` : ''}
         </div>
         <table style="width:100%;border-collapse:collapse;">
-            ${paymentRows ? sep('Payment') + paymentRows : ''}
+            ${paymentRows ? sep(h ? 'Payments this month' : 'Payment') + paymentRows : ''}
             ${sep('Employee')}
             ${row('Name', s.employee_name)}
             ${row('Department', s.department || '—')}
