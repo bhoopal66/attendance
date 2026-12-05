@@ -79,6 +79,19 @@ def has_section_access(user, section_key):
     return section_key in (profile.allowed_sections or [])
 
 
+def is_super_admin(user):
+    """A superuser with full, unrestricted access (no section limits).
+
+    Every admin-console user is a Django superuser; HR staff are narrowed with
+    sections_restricted. "Super admin" means the unrestricted ones. Only they
+    may permanently delete an employee (bhoopal, 5 Dec 2026).
+    """
+    if not user.is_authenticated or not user.is_superuser:
+        return False
+    profile = getattr(user, 'profile', None)
+    return not (profile and profile.sections_restricted)
+
+
 def section_required(section_key):
     """Build a @user_passes_test predicate gating a specific sidebar page."""
     def check(user):
