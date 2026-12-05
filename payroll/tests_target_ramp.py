@@ -173,13 +173,65 @@ class SaveApprovalsTests(TestCase):
 class TargetPlanTests(TestCase):
     def setUp(self):
         self.client.force_login(User.objects.create_superuser('boss2', 'b2@x.com', 'pw'))
+        mk = lambda n: Bank.objects.create(name=n, per_account_charge=Decimal('0'))
+        self.nbf, self.wio, self.mash, self.rak, self.ruya = (
+            mk('NBF'), mk('WIO Bank'), mk('Mashreq'), mk('RAKBANK'), mk('RUYA'))
 
-    def _post(self, effective, **over):
+    def _default_rules(self):
+        return {'rule_0_label': 'NBF', 'rule_0_banks': [self.nbf.id], 'rule_0_approvals': 1, 'rule_0_penalty': 3,
+                'rule_1_label': 'WIO or MASHREQ', 'rule_1_banks': [self.wio.id, self.mash.id],
+                'rule_1_approvals': 3, 'rule_1_penalty': 0,
+                'rule_2_label': 'RAK', 'rule_2_banks': [self.rak.id], 'rule_2_approvals': 1, 'rule_2_penalty': 0}
+
+    def _post(self, effective, rules=None, **over):
         data = dict(effective=effective, m1_approvals=1, m1_submissions=3, m2_approvals=2,
-                    m2_submissions=5, steady_nbf=1, steady_wio_mashreq=3, steady_rak=1,
-                    no_nbf_penalty=3, extra_account_rate='', note='')
+                    m2_submissions=5, extra_account_rate='', note='')
+        data.update(self._default_rules() if rules is None else rules)
         data.update(over)
         return self.client.post('/payroll/targets/', data)
+
+    def test_page_prefills_default_rules_with_banks_ticked(self):
+        r = self.client.get('/payroll/targets/')
+        self.assertContains(r, f'name="rule_2_banks" value="{self.rak.id}" checked')
+        self.assertContains(r, f'name="rule_1_banks" value="{self.wio.id}" checked')
+        self.assertContains(r, 'Add bank rule')
+
+    def test_rules_can_be_changed_added_and_deleted(self):
+        # RAK rule deleted, RUYA rule added with 2 approvals.
+        rules = self._default_rules()
+        for k in [k for k in rules if k.startswith('rule_2_')]:
+            del rules[k]
+        rules.update({'rule_5_label': 'RUYA', 'rule_5_banks': [self.ruya.id],
+                      'rule_5_approvals': 2, 'rule_5_penalty': 0})
+        self.assertEqual(self._post('2027-04', rules=rules).status_code, 302)
+        plan = ramp.plan_for(2027, 4)
+        self.assertEqual([g['label'] for g in ramp.steady_groups(plan)], ['NBF', 'WIO or MASHREQ', 'RUYA'])
+        ok = {'NBF': (1, 1), 'WIO Bank': (3, 3), 'RUYA': (2, 2)}
+        self.assertTrue(ramp.evaluate(3, ok, plan=plan).achieved)
+        self.assertFalse(ramp.evaluate(3, {'NBF': (1, 1), 'WIO Bank': (3, 3), 'RAKBANK': (2, 2)},
+                                       plan=plan).achieved)
+        # A renamed bank still counts: rules hold bank ids.
+        self.ruya.name = 'Ruya Islamic'
+        self.ruya.save()
+        plan = ramp.plan_for(2027, 4)
+        self.assertTrue(ramp.evaluate(3, {'NBF': (1, 1), 'WIO Bank': (3, 3), 'Ruya Islamic': (2, 2)},
+                                      plan=plan).achieved)
+
+    def test_penalty_on_custom_rule(self):
+        rules = {'rule_0_label': 'RUYA', 'rule_0_banks': [self.ruya.id], 'rule_0_approvals': 1,
+                 'rule_0_penalty': 2,
+                 'rule_1_label': 'WIO', 'rule_1_banks': [self.wio.id], 'rule_1_approvals': 2}
+        self._post('2027-05', rules=rules)
+        plan = ramp.plan_for(2027, 5)
+        r = ramp.evaluate(3, {'WIO Bank': (5, 5)}, plan=plan)
+        self.assertEqual(r.counted_approvals, 3)
+        self.assertTrue(r.achieved)
+        self.assertFalse(ramp.evaluate(3, {'WIO Bank': (4, 4)}, plan=plan).achieved)
+
+    def test_all_rules_deleted_refused(self):
+        r = self._post('2027-06', rules={})
+        self.assertContains(r, 'at least one bank rule')
+        self.assertIs(ramp.plan_for(2027, 6), ramp.DEFAULTS)
 
     def test_plan_applies_from_its_month_only(self):
         self.assertEqual(self._post('2027-03', m2_approvals=4).status_code, 302)

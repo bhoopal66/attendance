@@ -2710,6 +2710,11 @@ class TargetPlan(models.Model):
     steady_wio_mashreq = models.PositiveIntegerField(default=3)
     steady_rak = models.PositiveIntegerField(default=1)
     no_nbf_penalty = models.PositiveIntegerField(default=3)
+    # Month 3+ bank rules, added or deleted on the Sales Targets page
+    # (bhoopal, 6 Dec 2026: "it should be flexible, I can add or delete").
+    # [{"label": "NBF", "bank_ids": [3], "approvals": 1, "penalty_if_none": 3}, ...]
+    # Empty = the fixed steady_* fields above (NBF / WIO or MASHREQ / RAK).
+    bank_rules = models.JSONField(default=list, blank=True)
     extra_account_rate = models.DecimalField(
         max_digits=12, decimal_places=2, null=True, blank=True,
         help_text="Paid per approval above the target. Blank = the currency's "

@@ -17,12 +17,47 @@ from attendance.models import AuditLog, Employee, RemoteEmployee
 from attendance.views.utils import section_required
 
 from . import services_contests, services_target_ramp
-from .models import Contest, ContestAward, TargetPlan
+from .models import Bank, Contest, ContestAward, TargetPlan
 
 logger = logging.getLogger('payroll')
 
-PLAN_FIELDS = ('m1_approvals', 'm1_submissions', 'm2_approvals', 'm2_submissions',
-               'steady_nbf', 'steady_wio_mashreq', 'steady_rak', 'no_nbf_penalty')
+PLAN_FIELDS = ('m1_approvals', 'm1_submissions', 'm2_approvals', 'm2_submissions')
+MAX_RULES = 12
+
+
+def _parse_bank_rules(post):
+    """Month 3+ bank rule rows from the form (rule_<i>_label, rule_<i>_banks,
+    rule_<i>_approvals, rule_<i>_penalty). Rows with no bank are dropped."""
+    valid_ids = set(Bank.objects.values_list('id', flat=True))
+    rules = []
+    for i in range(MAX_RULES):
+        if f'rule_{i}_approvals' not in post:
+            continue
+        bank_ids = sorted({int(b) for b in post.getlist(f'rule_{i}_banks')} & valid_ids)
+        if not bank_ids:
+            continue
+        approvals = int(post.get(f'rule_{i}_approvals') or 0)
+        penalty = int(post.get(f'rule_{i}_penalty') or 0)
+        if approvals < 0 or penalty < 0:
+            raise ValueError
+        rules.append({'label': (post.get(f'rule_{i}_label') or '').strip()[:60],
+                      'bank_ids': bank_ids, 'approvals': approvals,
+                      'penalty_if_none': penalty})
+    if not rules or sum(r['approvals'] for r in rules) < 1:
+        raise ValidationError('Month 3 onward needs at least one bank rule with 1 approval or more.')
+    return rules
+
+
+def _rule_rows(plan, banks):
+    """The current plan's month 3+ groups as editable rows, with the banks
+    each one covers ticked (by id, or by name for the built-in rule)."""
+    rows = []
+    for g in services_target_ramp.steady_groups(plan):
+        ids = set(g['bank_ids']) or {
+            b.id for b in banks if services_target_ramp.bank_key(b.name) in (g['keys'] | g['names'])}
+        rows.append({'label': g['label'], 'bank_ids': ids,
+                     'approvals': g['approvals'], 'penalty': g['penalty']})
+    return rows
 
 
 def _actor(request):
@@ -48,6 +83,7 @@ def target_plans(request):
             values = {f: int(request.POST.get(f, '')) for f in PLAN_FIELDS}
             if any(v < 0 for v in values.values()):
                 raise ValueError
+            values['bank_rules'] = _parse_bank_rules(request.POST)
             from .models import PaidSalaryRecord
             if (services_contests.month_closed(y, m)
                     or PaidSalaryRecord.objects.filter(year=y, month=m).exists()):
@@ -64,7 +100,8 @@ def target_plans(request):
                               note=(request.POST.get('note') or '')[:255],
                               created_by=_actor(request)))
             log_audit(_actor(request), AuditLog.ACTION_CREATE if created else AuditLog.ACTION_UPDATE,
-                      plan, changes={k: [None, str(v)] for k, v in values.items()},
+                      plan, changes={k: [None, v if k == 'bank_rules' else str(v)]
+                                     for k, v in values.items()},
                       note=f'Target plan from {m:02d}/{y}')
             return redirect('/payroll/targets/?ok=1')
         except (ValueError, TypeError, InvalidOperation):
@@ -74,9 +111,18 @@ def target_plans(request):
     plans = list(TargetPlan.objects.all())
     today = datetime.date.today()
     current = services_target_ramp.plan_for(today.year, today.month)
+    banks = list(Bank.objects.filter(is_active=True).order_by('name'))
+    rows = _rule_rows(current, banks)
+    in_rules = {i for r in rows for i in r['bank_ids']}
+    banks += [b for b in Bank.objects.filter(id__in=in_rules, is_active=False)]
+    history = [(p, services_target_ramp.steady_groups(p)) for p in plans]
     return render(request, 'payroll/targets.html', {
-        'plans': plans,
+        'plans': history,
         'current': current,
+        'current_groups': services_target_ramp.steady_groups(current),
+        'rule_rows': rows,
+        'banks': banks,
+        'max_rules': MAX_RULES,
         'defaults': services_target_ramp.DEFAULTS,
         'ramp_start': '%02d/%d' % (services_target_ramp.TARGET_RAMP_START[1],
                                    services_target_ramp.TARGET_RAMP_START[0]),

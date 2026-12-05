@@ -15,6 +15,12 @@ The target depends on the employee's month of service:
              taken off the approvals before the check, so the employee
              needs 8 approvals, still with 3 WIO/MASHREQ and 1 RAK.
 
+The month 3+ banks are editable: a TargetPlan's bank_rules lists bank
+groups (banks, approvals needed, and an optional penalty taken off the
+approvals when nothing was submitted at that group's banks). Rules can be
+added or deleted on the Sales Targets page; with none, the NBF / WIO or
+MASHREQ / RAK rule above applies.
+
 Reaching the target pays full salary for the period. Every approval above
 the target's approval count is paid at the currency's overflow rate
 (INR 3,000). Missing the target leaves pay on attendance.
@@ -130,7 +136,6 @@ def evaluate(service_month, counts, proration=1.0, plan=None):
     period; used in month 1 only.
     """
     p = plan or DEFAULTS
-    steady_total = p.steady_nbf + p.steady_wio_mashreq + p.steady_rak
     c = _norm(counts)
     total_subs = sum(s for s, _ in c.values())
     total_appr = sum(a for _, a in c.values())
@@ -161,28 +166,79 @@ def evaluate(service_month, counts, proration=1.0, plan=None):
             rule=f'Month 2: {p.m2_approvals} approvals and {p.m2_submissions} submissions',
         )
 
-    nbf_subs, nbf_appr = c.get(NBF, (0, 0))
-    wm = c.get(WIO, (0, 0))[1] + c.get(MASHREQ, (0, 0))[1]
-    rak = c.get(RAK, (0, 0))[1]
+    groups = steady_groups(p)
+    total_required = sum(g['approvals'] for g in groups)
     notes = []
-    mix_ok = wm >= p.steady_wio_mashreq and rak >= p.steady_rak
-    if nbf_subs == 0 and nbf_appr == 0:
-        counted = max(0, total_appr - p.no_nbf_penalty)
-        ok = mix_ok and counted >= steady_total
-        notes.append(f'No NBF submitted: {p.no_nbf_penalty} taken off approvals')
-    else:
-        counted = total_appr
-        ok = mix_ok and nbf_appr >= p.steady_nbf
+    mix_ok = True
+    penalty = 0
+    for g in groups:
+        g_subs = sum(sv for k, (sv, _a) in c.items() if _in_group(k, g))
+        g_appr = sum(a for k, (_sv, a) in c.items() if _in_group(k, g))
+        if g['penalty'] and g_subs == 0 and g_appr == 0:
+            # Nothing submitted at this bank: its own minimum is waived, but
+            # its penalty comes off the approvals before the total check.
+            penalty += g['penalty']
+            notes.append(f"No {g['label']} submitted: {g['penalty']} taken off approvals")
+            continue
+        if g_appr < g['approvals']:
+            mix_ok = False
+    counted = max(0, total_appr - penalty)
+    ok = mix_ok and counted >= total_required
+    parts = ', '.join(f"{g['approvals']} {g['label']}" for g in groups)
     return TargetResult(
         service_month=service_month, achieved=ok,
-        required_approvals=steady_total,
+        required_approvals=total_required,
         approvals=total_appr, counted_approvals=counted,
         submissions=total_subs,
-        extra_accounts=max(0, counted - steady_total) if ok else 0,
-        rule=(f'Month 3+: {p.steady_nbf} NBF approval, {p.steady_wio_mashreq} WIO/MASHREQ '
-              f'approvals and {p.steady_rak} RAK approval'),
+        extra_accounts=max(0, counted - total_required) if ok else 0,
+        rule=f'Month 3+: {parts} approval(s)' if groups else 'Month 3+: no bank rule set',
         notes=notes,
     )
+
+
+def _in_group(key, g):
+    return key in g['keys'] or key in g['names']
+
+
+def steady_groups(plan):
+    """Month 3+ bank groups for a plan, each {'label', 'keys', 'names',
+    'approvals', 'penalty'}. A bank counts in a group by its rule key
+    (bank_key) or by its exact lower-case name.
+
+    A plan with bank_rules uses them (banks by id, so a renamed bank still
+    counts); otherwise the fixed NBF / WIO or MASHREQ / RAK fields apply."""
+    rules = getattr(plan, 'bank_rules', None) or []
+    if rules:
+        cached = getattr(plan, '_groups_cache', None)
+        if cached is not None:
+            return cached
+        from payroll.models import Bank
+        ids = {i for r in rules for i in r.get('bank_ids', [])}
+        names = dict(Bank.objects.filter(id__in=ids).values_list('id', 'name'))
+        groups = []
+        for r in rules:
+            bank_names = [names[i] for i in r.get('bank_ids', []) if i in names]
+            groups.append({
+                'label': r.get('label') or ' or '.join(bank_names) or 'Bank',
+                'keys': set(),
+                'names': {bank_key(n) for n in bank_names},
+                'approvals': int(r.get('approvals') or 0),
+                'penalty': int(r.get('penalty_if_none') or 0),
+                'bank_ids': list(r.get('bank_ids', [])),
+            })
+        try:
+            plan._groups_cache = groups
+        except AttributeError:
+            pass
+        return groups
+    return [
+        {'label': 'NBF', 'keys': {NBF}, 'names': set(), 'approvals': plan.steady_nbf,
+         'penalty': plan.no_nbf_penalty, 'bank_ids': []},
+        {'label': 'WIO or MASHREQ', 'keys': {WIO, MASHREQ}, 'names': set(),
+         'approvals': plan.steady_wio_mashreq, 'penalty': 0, 'bank_ids': []},
+        {'label': 'RAK', 'keys': {RAK}, 'names': set(), 'approvals': plan.steady_rak,
+         'penalty': 0, 'bank_ids': []},
+    ]
 
 
 def service_month_for(employee, year, month):
