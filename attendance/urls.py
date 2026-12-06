@@ -70,6 +70,7 @@ urlpatterns = [
          name='compliance_watchlist_csv'),
     # Leave Management (Admin)
     path('on-duty-requests/', views.on_duty_requests, name='on_duty_requests'),
+    path('mark-approvals/', views.mark_approvals, name='mark_approvals'),
     path('on-duty-requests/approve-all/', views.approve_all_on_duty, name='approve_all_on_duty'),
     path('leave-requests/', views.leave_management, name='leave_management'),
     path('leave/<int:leave_id>/approve/', views.approve_leave_request, name='approve_leave'),

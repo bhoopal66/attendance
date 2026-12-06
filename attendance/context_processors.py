@@ -58,3 +58,17 @@ def global_period_processor(request):
         'global_month_choices': MONTH_CHOICES,
         'global_year_choices': YEAR_RANGE,
     }
+
+
+def mark_approvals_processor(request):
+    """Pending hand-mark approvals, for super admins (bhoopal, 6 Dec 2026)."""
+    from .views.utils import is_super_admin
+    user = getattr(request, 'user', None)
+    if user is None or not is_super_admin(user):
+        return {'nav_is_super_admin': False, 'nav_mark_pending_count': 0}
+    from .models import AttendanceMarkRequest
+    return {
+        'nav_is_super_admin': True,
+        'nav_mark_pending_count': AttendanceMarkRequest.objects.filter(
+            status=AttendanceMarkRequest.STATUS_PENDING).count(),
+    }

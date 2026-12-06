@@ -1,0 +1,57 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Mark Approvals · Taamul People{% endblock %}
+{% block page_title %}Mark Approvals{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Hand-marked attendance waiting for approval</h1>
+    <p class="tp-sub">A hand mark (Half Day, Training or Absent) overrides the automatic result and changes pay. Marks made by anyone who isn't a super admin wait here. Until you approve one, pay keeps the automatic result.</p>
+    {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
+
+    <div class="tp-card">
+        <div class="tp-head">Waiting ({{ pending|length }})</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Employee</th><th>Day</th><th>Now</th><th>Requested</th><th>Asked by</th><th>Decision</th></tr>
+                {% for r in pending %}
+                <tr>
+                    <td>{{ r.person.name }}<div class="tp-muted">{% if r.is_inhouse %}In-house{% else %}Remote{% endif %}</div></td>
+                    <td>{{ r.date|date:"D d M Y" }}</td>
+                    <td>{{ r.get_previous_mark_display }}</td>
+                    <td><strong>{{ r.get_requested_mark_display }}</strong></td>
+                    <td>{{ r.requested_by }}<div class="tp-muted">{{ r.requested_at|date:"d M H:i" }}</div></td>
+                    <td>
+                        <form method="post" style="display:inline;">{% csrf_token %}
+                            <input type="hidden" name="request_id" value="{{ r.pk }}"><input type="hidden" name="action" value="approve">
+                            <button class="tp-btn" type="submit">Approve</button></form>
+                        <form method="post" style="display:inline-flex;gap:6px;margin-left:6px;">{% csrf_token %}
+                            <input type="hidden" name="request_id" value="{{ r.pk }}"><input type="hidden" name="action" value="reject">
+                            <input type="text" name="reason" required maxlength="255" placeholder="Reason" aria-label="Reason for rejecting"
+                                   style="padding:6px 8px;border:1px solid #d6d3d1;border-radius:8px;font-size:0.8rem;width:150px;">
+                            <button class="tp-btn secondary" type="submit">Reject</button></form>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="tp-muted">Nothing is waiting.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Recently decided</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Employee</th><th>Day</th><th>Requested</th><th>Outcome</th><th>By</th><th>Reason</th></tr>
+                {% for r in recent %}
+                <tr><td>{{ r.person.name }}</td><td>{{ r.date|date:"d M Y" }}</td><td>{{ r.get_requested_mark_display }}</td>
+                    <td>{{ r.get_status_display }}</td><td>{{ r.decided_by }}<div class="tp-muted">{{ r.decided_at|date:"d M H:i" }}</div></td>
+                    <td>{{ r.decision_reason }}</td></tr>
+                {% empty %}
+                <tr><td colspan="6" class="tp-muted">No decisions yet.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

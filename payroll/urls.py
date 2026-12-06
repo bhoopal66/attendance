@@ -8,6 +8,7 @@ from . import views_audit
 from . import views_notes
 from . import views_range_report
 from . import views_deduction_types
+from . import views_targets
 from . import views_deduction_ledger
 from . import views_loans
 from . import views_rules
@@ -120,6 +121,9 @@ urlpatterns = [
     path('api/rules/delete/', views_rules.rule_delete, name='rule_delete'),
 
     # Paid Holidays — monthly declaration
+    path('targets/', views_targets.target_plans, name='target_plans'),
+    path('contests/', views_targets.contests, name='contests'),
+    path('contests/<int:contest_id>/', views_targets.contest_detail, name='contest_detail'),
     path('paid-holidays/', views_paid_holidays.paid_holidays, name='paid_holidays'),
     path('api/paid-holidays/preview/', views_paid_holidays.preview, name='paid_holiday_preview'),
     path('api/paid-holidays/confirm/', views_paid_holidays.confirm, name='paid_holiday_confirm'),
