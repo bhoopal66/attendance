@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Q, Sum
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render, get_object_or_404, redirect
@@ -55,6 +56,7 @@ from .services_deduction_rules import check_proposed as check_proposed_deduction
 from .services import get_effective_salary_structure
 from .services import convert_employee_deduction_currency
 from .services import employed_in_month, leavers_with_open_carryover
+from . import services_target_ramp
 
 FOREIGN_CURRENCIES = ('INR', 'NPR')  # non-AED currencies with dashboard-level differentiation
 
@@ -630,6 +632,27 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
         )
         absent_days = max(0, absent_days - _unemployed_working_total)
 
+        # A day an admin marked PAID LEAVE on the calendar is excused, not an
+        # absence. services_summary.compute() (shared with the attendance
+        # reports) only knows LeaveRequest approvals, so it counts such a day
+        # in leave_days and this branch used to charge it. The cross-month
+        # branch above and every sales path never did. The dashboard papered
+        # over the gap by adding the day back on top of net_payroll, which
+        # Mark as Paid and Freeze never did, so the dashboard showed more than
+        # was paid - and on the cross-month path, where nothing had been
+        # charged, it added the day a second time. Strip it here instead, so
+        # net_payroll is the same figure on every path and nothing downstream
+        # adds anything back. Days compute() already excused are left alone:
+        # an approved full-day leave (paid_leave_count) and an approved half
+        # day (counted as worked when the day is marked).
+        _marked_absent = (
+            marked_paid_leave_dates(emp, 'inhouse', month_start, month_end, _holiday_dates)
+            - approved_leave_dates(emp, 'inhouse', month_start, month_end, _holiday_dates)
+            - half_day_leave_dates(emp, 'inhouse', month_start, month_end, _holiday_dates)
+            - _unemployed_for_strip
+        )
+        absent_days = max(0, absent_days - len(_marked_absent))
+
     salary = float(emp.salary) if emp.salary else 0.0
 
     # Phase 5 fix: use the employee's real approved SalaryStructure breakdown
@@ -1127,6 +1150,7 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
                 'target_achieved': v2['target_achieved'],
                 'total_submissions': v2['total_submissions'],
                 'overflow_accounts': v2['overflow_accounts'],
+                'target_detail': v2.get('target_detail'),
                 'absent_days': v2['leave_days'],
                 'deduction': deduction,
                 'annual_leave_compensation': 0.0,
@@ -1475,7 +1499,38 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
     total_submissions = 0
     overflow_accounts = 0
     overflow_commission = 0.0
-    if emp.currency != 'AED' and year is not None and month is not None:
+    target_detail = None
+    if (emp.currency != 'AED' and year is not None and month is not None
+            and services_target_ramp.applies(year, month)):
+        # New-joiner target rule (bhoopal, 6 Dec 2026): the target depends on
+        # month of service and counts bank APPROVALS. See
+        # services_target_ramp.py for the rule itself.
+        _threshold, _overflow_rate = _get_tier_settings(emp.currency)
+        _counts = {}
+        for _bank_name, _subs, _appr in BankSubmission.objects.filter(
+                remote_employee=emp, year=year, month=month,
+        ).values_list('bank__name', 'submission_count', 'approved_count'):
+            _counts[_bank_name] = (_subs, _appr)
+        _plan = services_target_ramp.plan_for(year, month)
+        if _plan.extra_account_rate is not None:
+            _overflow_rate = _plan.extra_account_rate
+        _svc, _ratio = services_target_ramp.service_month_for(emp, year, month)
+        if _svc == 0:
+            _res = services_target_ramp.TargetResult(
+                service_month=0, achieved=False, required_approvals=0,
+                rule='Joined after this pay period')
+        else:
+            _res = services_target_ramp.evaluate(_svc or 3, _counts, _ratio, _plan)
+            if _svc is None:
+                _res.notes.append('No joining date: month 3+ rule used')
+        target_detail = _res.as_dict()
+        total_submissions = _res.submissions
+        if _res.achieved:
+            target_achieved = True
+            total_pay = salary
+            overflow_accounts = _res.extra_accounts
+            overflow_commission = float(overflow_accounts * _overflow_rate)
+    elif emp.currency != 'AED' and year is not None and month is not None:
         threshold, _overflow_rate = _get_tier_settings(emp.currency)
         total_submissions = BankSubmission.objects.filter(
             remote_employee=emp, year=year, month=month,
@@ -1504,6 +1559,7 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
         'total_submissions': total_submissions,
         'overflow_accounts': overflow_accounts,
         'overflow_commission': round(overflow_commission, 2),
+        'target_detail': target_detail,
         'net_payroll_test': round(total_pay, 2),
     }
 
@@ -2255,6 +2311,27 @@ def save_commission_tier(request):
 # API: Bank Submissions
 # ============================================
 
+def _upsert_bank_submission(bank, year, month, fk_kwargs, count, approved=None):
+    """Store one bank's submissions (and, if given, approvals) for a month.
+
+    approved=None keeps the stored approval count. The row is deleted only
+    when both figures end up at zero, so clearing submissions can't wipe
+    approvals that came from an earlier month's submissions.
+    """
+    existing = BankSubmission.objects.filter(
+        bank=bank, year=year, month=month, **fk_kwargs).first()
+    if approved is None:
+        approved = existing.approved_count if existing else 0
+    if count <= 0 and approved <= 0:
+        if existing:
+            existing.delete()
+        return
+    BankSubmission.objects.update_or_create(
+        bank=bank, year=year, month=month, **fk_kwargs,
+        defaults={'submission_count': count, 'approved_count': approved},
+    )
+
+
 @login_required
 @user_passes_test(section_required('payroll'), login_url='/report/')
 def get_submissions(request, emp_type, employee_id):
@@ -2283,6 +2360,7 @@ def get_submissions(request, emp_type, employee_id):
         ).select_related('bank')
 
     submission_map = {s.bank_id: s.submission_count for s in submissions_qs}
+    approved_map = {s.bank_id: s.approved_count for s in submissions_qs}
     banks = list(Bank.objects.filter(is_active=True).order_by('name'))
     emp_currency = employee.currency if hasattr(employee, 'currency') else 'AED'
 
@@ -2297,6 +2375,7 @@ def get_submissions(request, emp_type, employee_id):
                 'per_account_charge': float(b.charge_for_currency(emp_currency)),
                 'currency': emp_currency,
                 'submission_count': submission_map.get(b.id, 0),
+                'approved_count': approved_map.get(b.id, 0),
                 'commission': round(per_bank_commissions[i], 2),
             }
             for i, b in enumerate(banks)
@@ -2315,6 +2394,7 @@ def get_submissions(request, emp_type, employee_id):
                 'per_account_charge': charge,
                 'currency': emp_currency,
                 'submission_count': count,
+                'approved_count': approved_map.get(bank.id, 0),
                 'commission': commission,
             })
 
@@ -2343,8 +2423,13 @@ def save_submissions(request):
     month = data.get('month')
     submissions_raw = data.get('submissions', [])
     # Accept both list [{bank_id, count}] and dict {bank_id: count} formats
+    # Optional per-bank approval count ({bank_id, count, approved}). A client
+    # that sends no `approved` leaves the stored approvals untouched.
+    approvals = {}
     if isinstance(submissions_raw, list):
         submissions = {str(s['bank_id']): s['count'] for s in submissions_raw if 'bank_id' in s}
+        approvals = {str(s['bank_id']): s['approved'] for s in submissions_raw
+                     if 'bank_id' in s and s.get('approved') is not None}
     else:
         submissions = submissions_raw
 
@@ -2375,18 +2460,13 @@ def save_submissions(request):
     for bank_id_str, count_val in submissions.items():
         try:
             bank_id = int(bank_id_str)
-            count = int(count_val)
+            count = max(0, int(count_val))
             bank = Bank.objects.get(id=bank_id, is_active=True)
+            approved = approvals.get(bank_id_str)
+            approved = None if approved is None else max(0, int(approved))
         except (ValueError, TypeError, Bank.DoesNotExist):
             continue
-
-        if count <= 0:
-            BankSubmission.objects.filter(bank=bank, year=year, month=month, **fk_kwargs).delete()
-        else:
-            BankSubmission.objects.update_or_create(
-                bank=bank, year=year, month=month, **fk_kwargs,
-                defaults={'submission_count': count},
-            )
+        _upsert_bank_submission(bank, year, month, fk_kwargs, count, approved)
 
     # Re-calculate total commission after saving using the same tiered logic as the dashboard
     total_commission = _get_commission(year, month, currency=emp_currency, **{
@@ -2608,6 +2688,9 @@ def upload_submissions(request):
     agent_col = id_col = None
     # {bank_name_lower: col_index} for "{Bank} Ach" columns (excluding "total ach")
     bank_ach_cols = {}
+    # {bank_name_lower: col_index} for optional "{Bank} Appr" / "{Bank} Approved"
+    # columns. Without them, stored approvals are left untouched.
+    bank_appr_cols = {}
 
     for i, h in enumerate(headers_lower):
         if h == 'id':
@@ -2617,6 +2700,11 @@ def upload_submissions(request):
         elif h.endswith(' ach') and not h.startswith('total'):
             bank_name = raw_headers[i][:-4].strip()  # strip " Ach" suffix
             bank_ach_cols[bank_name.lower()] = (i, bank_name)
+        elif not h.startswith('total'):
+            for _suffix in (' approved', ' appr'):
+                if h.endswith(_suffix):
+                    bank_appr_cols[h[:-len(_suffix)].strip()] = i
+                    break
 
     if agent_col is None:
         return JsonResponse(
@@ -2674,13 +2762,14 @@ def upload_submissions(request):
                 unmatched_banks.add(bank_display_name)
                 continue
 
-            if count <= 0:
-                BankSubmission.objects.filter(bank=bank, year=year, month=month, **fk_kwargs).delete()
-            else:
-                BankSubmission.objects.update_or_create(
-                    bank=bank, year=year, month=month, **fk_kwargs,
-                    defaults={'submission_count': count},
-                )
+            approved = None
+            if bank_lower in bank_appr_cols:
+                try:
+                    _v = row[bank_appr_cols[bank_lower]]
+                    approved = max(0, int(_v)) if _v is not None else 0
+                except (ValueError, TypeError):
+                    approved = 0
+            _upsert_bank_submission(bank, year, month, fk_kwargs, max(0, count), approved)
             matched += 1
 
     logger.info(
@@ -4069,17 +4158,10 @@ def payroll_dashboard(request):
         total_ded = d['total_deductions'] if d else 0.0
         total_add = d['total_additions'] if d else 0.0
         carryover_in = d['carryover_in'] if d else 0.0
-        # A day marked PAID LEAVE was CHARGED as a non-worked day, exactly like a
-        # public holiday. The holiday is handed back through a paid-holiday
-        # DeductionEntry addition; paid leave was the only one of the two taken
-        # away and never returned. It is added here.
-        #
-        # Derived from the attendance calendar rather than stored as a
-        # DeductionEntry, because the marking on the calendar IS the
-        # declaration. A stored row would be a second copy of the same fact,
-        # free to drift from it and free to be created twice by a re-run.
+        # Calendar-marked paid leave is already priced into net_payroll on
+        # every path (see _get_inhouse_payroll_row). Shown, never added: Mark
+        # as Paid and Freeze don't add it either.
         marked_pl = _marked_paid_leave_value(p)
-        total_add = round(total_add + marked_pl, 2)
         final_salary = round(payroll_net - total_ded + total_add, 2)
         if not is_frozen and key not in _paid_emp_keys:
             if final_salary < 0:
@@ -4108,15 +4190,7 @@ def payroll_dashboard(request):
         # total_ded are included, plus carryover_in, so the modal always
         # reconciles exactly to the total shown in the table.
         _ded_for_total = d.get('ded_for_total', _DED_COLS) if d else _DED_COLS
-        # A COPY, then the derived amount folded into the existing `paid_leave`
-        # addition column so the money appears where an operator looks for it.
-        # Copied because `d['categories']` belongs to the deductions module, and
-        # writing into it would make this figure indistinguishable from a booked
-        # DeductionEntry to everything downstream.
         _categories = dict(d['categories']) if d else {}
-        if marked_pl:
-            _categories['paid_leave'] = round(
-                float(_categories.get('paid_leave') or 0.0) + marked_pl, 2)
         ded_breakdown_json = json.dumps({
             'items': {c: _categories.get(c, 0.0) for c in _ded_for_total if _categories.get(c, 0.0)},
             'carryover_in': carryover_in,
@@ -4166,17 +4240,10 @@ def payroll_dashboard(request):
         total_ded = d['total_deductions'] if d else 0.0
         total_add = d['total_additions'] if d else 0.0
         carryover_in = d['carryover_in'] if d else 0.0
-        # A day marked PAID LEAVE was CHARGED as a non-worked day, exactly like a
-        # public holiday. The holiday is handed back through a paid-holiday
-        # DeductionEntry addition; paid leave was the only one of the two taken
-        # away and never returned. It is added here.
-        #
-        # Derived from the attendance calendar rather than stored as a
-        # DeductionEntry, because the marking on the calendar IS the
-        # declaration. A stored row would be a second copy of the same fact,
-        # free to drift from it and free to be created twice by a re-run.
+        # Calendar-marked paid leave is already priced into net_payroll on
+        # every path (see _get_inhouse_payroll_row). Shown, never added: Mark
+        # as Paid and Freeze don't add it either.
         marked_pl = _marked_paid_leave_value(p)
-        total_add = round(total_add + marked_pl, 2)
         final_salary = round(payroll_net - total_ded + total_add, 2)
         if not is_frozen and key not in _paid_emp_keys:
             if final_salary < 0:
@@ -4201,15 +4268,7 @@ def payroll_dashboard(request):
         if final_salary == 0.0 and round(payroll_net - total_ded + total_add, 2) < 0:
             carryover_out = round(abs(payroll_net - total_ded + total_add), 2)
         _ded_for_total = d.get('ded_for_total', _DED_COLS) if d else _DED_COLS
-        # A COPY, then the derived amount folded into the existing `paid_leave`
-        # addition column so the money appears where an operator looks for it.
-        # Copied because `d['categories']` belongs to the deductions module, and
-        # writing into it would make this figure indistinguishable from a booked
-        # DeductionEntry to everything downstream.
         _categories = dict(d['categories']) if d else {}
-        if marked_pl:
-            _categories['paid_leave'] = round(
-                float(_categories.get('paid_leave') or 0.0) + marked_pl, 2)
         ded_breakdown_json = json.dumps({
             'items': {c: _categories.get(c, 0.0) for c in _ded_for_total if _categories.get(c, 0.0)},
             'carryover_in': carryover_in,
@@ -6539,15 +6598,52 @@ def unmark_paid_salary(request):
     except (KeyError, ValueError, json.JSONDecodeError) as e:
         return JsonResponse({'error': str(e)}, status=400)
 
+    # Removing a paid record destroys the only copy of what was paid, so it
+    # needs a reason, leaves a full copy in the audit log, and is refused once
+    # the month's payroll run is locked or later - reopening a locked month is
+    # services_payroll_rerun.reopen_run's job (Payroll Run page), which has
+    # its own reason and audit trail.
+    reason = (data.get('reason') or '').strip()
+    if not reason:
+        return JsonResponse({'error': 'Give a reason for removing the paid lock.'}, status=400)
+    from payroll.models import PayrollRun
+    run = PayrollRun.objects.filter(year=year, month=month).first()
+    if run and run.status in (PayrollRun.STATUS_LOCKED, PayrollRun.STATUS_PAID, PayrollRun.STATUS_POSTED):
+        return JsonResponse({'error': (
+            f'The {month:02d}/{year} payroll run is {run.get_status_display()}. '
+            'Reopen it from the Payroll Run page instead.')}, status=409)
+
+    from attendance.audit import log_audit
+    from attendance.models import AuditLog
+    actor = request.user.username
     removed = 0
-    for emp in employees:
-        emp_id = int(emp['id'])
-        emp_type = emp['type']
-        if emp_type == 'inhouse':
-            deleted, _ = PaidSalaryRecord.objects.filter(employee_id=emp_id, year=year, month=month).delete()
-        else:
-            deleted, _ = PaidSalaryRecord.objects.filter(remote_employee_id=emp_id, year=year, month=month).delete()
-        removed += deleted
+    try:
+        with transaction.atomic():
+            for emp in employees:
+                emp_id = int(emp['id'])
+                emp_type = emp['type']
+                if emp_type == 'inhouse':
+                    recs = PaidSalaryRecord.objects.filter(employee_id=emp_id, year=year, month=month)
+                else:
+                    recs = PaidSalaryRecord.objects.filter(remote_employee_id=emp_id, year=year, month=month)
+                for rec in recs:
+                    entry = log_audit(actor, AuditLog.ACTION_DELETE, rec, changes={
+                        'final_salary': [str(rec.final_salary), None],
+                        'amount_paid': [str(rec.amount_paid) if rec.amount_paid is not None else None, None],
+                        'payment_method': [rec.payment_method or '', None],
+                        'payment_date': [str(rec.payment_date) if rec.payment_date else None, None],
+                        'payment_splits': [rec.payment_splits, None],
+                        'paid_by': [getattr(rec, 'paid_by', '') or '', None],
+                        'snapshot': [rec.snapshot, None],
+                        'reason': [None, reason],
+                    }, note=f'Paid lock removed for {month:02d}/{year}: {reason}')
+                    if entry is None:
+                        # No audit row means no record of what was paid: keep it.
+                        raise RuntimeError('audit write failed')
+                    rec.delete()
+                    removed += 1
+    except RuntimeError:
+        return JsonResponse({'error': 'Could not write the audit record, so the paid lock was kept. Try again.'}, status=500)
 
     # A no-op unmark used to report success, leaving the UI to reload onto an
     # unchanged row with nothing to explain it.

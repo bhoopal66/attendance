@@ -455,7 +455,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
                         const empKey = 'inhouse-' + formData.employee_id;
                         const day = parseInt(formData.date.slice(8, 10), 10);
-                        refreshEmployeeView(empKey, day).then(() => { closeEditModal(); });
+                        // A pending hand mark stays on screen so the person sees it
+                        // still needs a super admin's approval.
+                        refreshEmployeeView(empKey, day).then(() => { if (!data.pending_mark) closeEditModal(); });
                     } else {
                         msgEl.className = 'modal-message error';
                         msgEl.textContent = '✗ ' + (data.error || 'Failed to save');
@@ -625,7 +627,7 @@ document.addEventListener('DOMContentLoaded', function() {
         .then(r => r.json())
         .then(data => {
             if (data.success) {
-                msg.textContent = 'Saved.';
+                msg.textContent = data.pending_mark ? data.message : 'Saved.';
                 msg.className = 'modal-message success';
                 msg.style.display = 'block';
                 saveBtn.disabled = false;
@@ -633,7 +635,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
                 const empKey = 'remote-' + payload.employee_id;
                 const day = parseInt(payload.date.slice(8, 10), 10);
-                refreshEmployeeView(empKey, day).then(function() { closeRemoteEditModal(); });
+                refreshEmployeeView(empKey, day).then(function() { if (!data.pending_mark) closeRemoteEditModal(); });
             } else {
                 msg.textContent = data.error || 'Failed to save.';
                 msg.className = 'modal-message error';

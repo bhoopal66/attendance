@@ -1,0 +1,130 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Sales Targets · Taamul People{% endblock %}
+{% block page_title %}Sales Targets{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Sales targets for remote, target-based staff</h1>
+    <p class="tp-sub">Reaching the target pays full salary for the month. Every approval above it is paid the extra-account rate. If the target is missed, pay follows attendance.
+        A new setting applies from the month you pick onward. Earlier months keep the targets they had. With no setting, the defaults apply from {{ ramp_start }}.</p>
+    {% if ok %}<div class="tp-msg ok">Target saved.</div>{% endif %}
+    {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
+
+    <div class="tp-card">
+        <div class="tp-head">In force this month</div>
+        <div class="tp-body">
+            <table class="tp-table">
+                <tr><th>Month of service</th><th>Target</th></tr>
+                <tr><td>Month 1 (cut in proportion to working days left after joining, rounded up)</td>
+                    <td>{{ current.m1_approvals }} approval(s) and {{ current.m1_submissions }} submission(s)</td></tr>
+                <tr><td>Month 2</td><td>{{ current.m2_approvals }} approval(s) and {{ current.m2_submissions }} submission(s)</td></tr>
+                <tr><td>Month 3 onward</td><td>{% for g in current_groups %}{{ g.approvals }} {{ g.label }}{% if not forloop.last %}, {% endif %}{% endfor %} approval(s).
+                    {% for g in current_groups %}{% if g.penalty %}With no {{ g.label }} submitted, {{ g.penalty }} is taken off approvals first. {% endif %}{% endfor %}</td></tr>
+                <tr><td>Each approval above the target</td><td>{% if current.extra_account_rate is not None %}{{ current.extra_account_rate }} per account{% else %}the currency's overflow rate (INR 3,000){% endif %}</td></tr>
+            </table>
+        </div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Set a new target</div>
+        <form class="tp-body" method="post">
+            {% csrf_token %}
+            <div class="tp-grid">
+                <div class="tp-field"><label for="effective">From payroll month</label><input type="month" id="effective" name="effective" required></div>
+            </div>
+            <div class="tp-group">Month 1</div>
+            <div class="tp-grid">
+                <div class="tp-field"><label for="m1a">Approvals</label><input type="number" min="0" id="m1a" name="m1_approvals" value="{{ current.m1_approvals }}" required></div>
+                <div class="tp-field"><label for="m1s">Submissions</label><input type="number" min="0" id="m1s" name="m1_submissions" value="{{ current.m1_submissions }}" required></div>
+            </div>
+            <div class="tp-group">Month 2</div>
+            <div class="tp-grid">
+                <div class="tp-field"><label for="m2a">Approvals</label><input type="number" min="0" id="m2a" name="m2_approvals" value="{{ current.m2_approvals }}" required></div>
+                <div class="tp-field"><label for="m2s">Submissions</label><input type="number" min="0" id="m2s" name="m2_submissions" value="{{ current.m2_submissions }}" required></div>
+            </div>
+            <div class="tp-group">Month 3 onward: bank rules (approvals)</div>
+            <p class="tp-muted" style="margin:0 0 10px;">Each rule needs its approvals from any of the ticked banks. Approvals at banks in no rule still count toward the total and the extra pay.
+                "Taken off if none submitted": when nothing was submitted at that rule's banks, its own minimum is waived and this many are taken off the approvals instead.</p>
+            <div id="tp-rules">
+                {% for r in rule_rows %}
+                <div class="tp-rule" data-rule>
+                    <div class="tp-grid">
+                        <div class="tp-field"><label>Name</label><input type="text" name="rule_{{ forloop.counter0 }}_label" value="{{ r.label }}" maxlength="60" placeholder="e.g. NBF"></div>
+                        <div class="tp-field"><label>Approvals needed</label><input type="number" min="0" name="rule_{{ forloop.counter0 }}_approvals" value="{{ r.approvals }}" required></div>
+                        <div class="tp-field"><label>Taken off if none submitted</label><input type="number" min="0" name="rule_{{ forloop.counter0 }}_penalty" value="{{ r.penalty }}"></div>
+                        <div class="tp-field" style="align-self:end;"><button type="button" class="tp-btn-ghost" data-remove>Delete rule</button></div>
+                    </div>
+                    <div class="tp-banks">{% for b in banks %}<label class="tp-chk"><input type="checkbox" name="rule_{{ forloop.parentloop.counter0 }}_banks" value="{{ b.id }}" {% if b.id in r.bank_ids %}checked{% endif %}> {{ b.name }}</label>{% endfor %}</div>
+                </div>
+                {% endfor %}
+            </div>
+            <template id="tp-rule-tpl">
+                <div class="tp-rule" data-rule>
+                    <div class="tp-grid">
+                        <div class="tp-field"><label>Name</label><input type="text" name="rule___I___label" maxlength="60" placeholder="e.g. RUYA"></div>
+                        <div class="tp-field"><label>Approvals needed</label><input type="number" min="0" name="rule___I___approvals" value="1" required></div>
+                        <div class="tp-field"><label>Taken off if none submitted</label><input type="number" min="0" name="rule___I___penalty" value="0"></div>
+                        <div class="tp-field" style="align-self:end;"><button type="button" class="tp-btn-ghost" data-remove>Delete rule</button></div>
+                    </div>
+                    <div class="tp-banks">{% for b in banks %}<label class="tp-chk"><input type="checkbox" name="rule___I___banks" value="{{ b.id }}"> {{ b.name }}</label>{% endfor %}</div>
+                </div>
+            </template>
+            <button type="button" class="tp-btn-ghost" id="tp-add-rule" style="margin-top:8px;">+ Add bank rule</button>
+            <div class="tp-group">Pay and notes</div>
+            <div class="tp-grid">
+                <div class="tp-field"><label for="rate">Per extra approval (blank = currency rate)</label><input type="number" min="0" step="0.01" id="rate" name="extra_account_rate" value="{{ current.extra_account_rate|default_if_none:'' }}"></div>
+                <div class="tp-field" style="grid-column:span 2;"><label for="note">Note</label><input type="text" id="note" name="note" maxlength="255" placeholder="Why the target changed"></div>
+            </div>
+            <div style="margin-top:16px;"><button class="tp-btn" type="submit">Save target</button></div>
+        </form>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">History</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>From</th><th>Month 1</th><th>Month 2</th><th>Month 3+</th><th>If none submitted</th><th>Extra rate</th><th>Set by</th><th>Note</th></tr>
+                {% for p, groups in plans %}
+                <tr><td>{{ p.effective_month|stringformat:"02d" }}/{{ p.effective_year }}</td>
+                    <td>{{ p.m1_approvals }} appr · {{ p.m1_submissions }} sub</td>
+                    <td>{{ p.m2_approvals }} appr · {{ p.m2_submissions }} sub</td>
+                    <td>{% for g in groups %}{{ g.approvals }} {{ g.label }}{% if not forloop.last %} · {% endif %}{% endfor %}</td>
+                    <td>{% for g in groups %}{% if g.penalty %}{{ g.label }} −{{ g.penalty }} {% endif %}{% empty %}—{% endfor %}</td>
+                    <td>{{ p.extra_account_rate|default_if_none:"currency rate" }}</td>
+                    <td>{{ p.created_by }}<div class="tp-muted">{{ p.created_at|date:"d M Y" }}</div></td>
+                    <td>{{ p.note }}</td></tr>
+                {% empty %}
+                <tr><td colspan="8" class="tp-muted">No targets set yet. The defaults shown above apply.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    var box = document.getElementById('tp-rules');
+    var tpl = document.getElementById('tp-rule-tpl');
+    var max = {{ max_rules }};
+    function used() {
+        var seen = {};
+        box.querySelectorAll('[name$="_approvals"]').forEach(function (el) {
+            seen[el.name.split('_')[1]] = true;
+        });
+        return seen;
+    }
+    document.getElementById('tp-add-rule').addEventListener('click', function () {
+        var seen = used(), i = 0;
+        while (seen[i] && i < max) i++;
+        if (i >= max) { this.disabled = true; return; }
+        var html = tpl.innerHTML.split('__I__').join(String(i));
+        box.insertAdjacentHTML('beforeend', html);
+    });
+    box.addEventListener('click', function (e) {
+        if (e.target.hasAttribute('data-remove')) {
+            e.target.closest('[data-rule]').remove();
+            document.getElementById('tp-add-rule').disabled = false;
+        }
+    });
+})();
+</script>
+{% endblock %}

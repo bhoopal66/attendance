@@ -136,6 +136,28 @@ def update_attendance(request):
             last_dt = datetime.datetime.combine(record_date, last_out_time)
             work_duration = max(last_dt - first_dt, timedelta(0))
 
+        # Hand marks (Half Day / Training) change pay, so one from anyone but
+        # a super admin waits for approval (bhoopal, 6 Dec 2026). The rest of
+        # the edit applies now; the stored mark is kept until approved.
+        from .. import services_mark_approval as marks
+        existing = AttendanceRecord.objects.filter(employee=employee, date=record_date).first()
+        stored_mark = marks.inhouse_mark(existing)
+        wanted_mark = (marks.Req.MARK_TRAINING if is_training_day
+                       else marks.Req.MARK_HALF_DAY if is_half_day else marks.Req.MARK_NONE)
+        pending_mark = None
+        if wanted_mark != stored_mark:
+            if marks.needs_approval(request.user):
+                pending_mark = marks.request_mark(
+                    employee, True, record_date, stored_mark, wanted_mark, request.user.username)
+                is_half_day, is_training_day = marks.inhouse_flags(stored_mark)
+                # WFH / Paid Leave are exclusive with the marks in the editor, so
+                # their flip belongs to the same pending change: keep them too.
+                if existing is not None:
+                    is_work_from_home = existing.is_work_from_home
+                    is_paid_leave = existing.is_paid_leave
+            else:
+                marks.supersede_pending(employee, True, record_date, request.user.username)
+
         record, created = AttendanceRecord.objects.update_or_create(
             employee=employee,
             date=record_date,
@@ -159,7 +181,10 @@ def update_attendance(request):
 
         return JsonResponse({
             'success': True,
-            'message': 'Attendance updated successfully',
+            'message': ('Saved. The hand mark is waiting for a super admin to approve it.'
+                        if pending_mark else 'Attendance updated successfully'),
+            'pending_mark': ({'id': pending_mark.id, 'requested': pending_mark.requested_mark}
+                             if pending_mark else None),
             'data': {
                 'employee_id': employee.id,
                 'date': date_str,
@@ -466,6 +491,23 @@ def update_remote_attendance(request):
                 'manual_status': manual_status,
             }
         )
+        # A hand mark from anyone but a super admin waits for approval
+        # (bhoopal, 6 Dec 2026); the call figures still save now.
+        from .. import services_mark_approval as marks
+        pending_mark = None
+        stored_remote = None if created else record.manual_status
+        if mark_sent and manual_status != stored_remote:
+            if marks.needs_approval(request.user):
+                pending_mark = marks.request_mark(
+                    employee, False, record_date,
+                    stored_remote or marks.Req.MARK_NONE, manual_status or marks.Req.MARK_NONE,
+                    request.user.username)
+                mark_sent = False
+                if created:
+                    record.manual_status = None
+                    record.save()
+            else:
+                marks.supersede_pending(employee, False, record_date, request.user.username)
         previous_mark = None if created else record.manual_status
         if not created:
             # The form only carries whole minutes, so an unchanged figure must
@@ -493,7 +535,10 @@ def update_remote_attendance(request):
 
         return JsonResponse({
             'success': True,
-            'message': 'Remote attendance updated successfully',
+            'message': ('Saved. The hand mark is waiting for a super admin to approve it.'
+                        if pending_mark else 'Remote attendance updated successfully'),
+            'pending_mark': ({'id': pending_mark.id, 'requested': pending_mark.requested_mark}
+                             if pending_mark else None),
             'data': {
                 'employee_id': employee.id,
                 'date': date_str,
