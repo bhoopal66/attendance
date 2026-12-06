@@ -1,5 +1,5 @@
 {% comment %}Section card: Payroll & Bank Details{% endcomment %}
-<div class="section-card">
+<div class="section-card" id="pay-cycle">
     <div class="section-head">
         <span class="section-title">
             <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
@@ -168,7 +168,7 @@ document.getElementById('form-bank').addEventListener('submit', function() {
 async function deleteBankCycleOverride(historyId) {
     if (!confirm('Remove this pay cycle entry? This can only be undone by adding a new one.')) return;
     try {
-        const res = await fetch(`/employees/inhouse/{{ employee.id }}/salary-cycle/${historyId}/delete/`, {
+        const res = await fetch(`/employees/{{ person_kind }}/{{ employee.id }}/salary-cycle/${historyId}/delete/`, {
             method: 'POST',
             headers: { 'X-CSRFToken': CSRF },
         });

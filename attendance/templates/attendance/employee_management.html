@@ -1578,8 +1578,11 @@ select.em-input:focus { background-color: #fff; }
 
                 <div class="em-cycle-box">
                     <div class="em-cycle-title">Pay Cycle</div>
-                    <div class="em-cycle-sub">Currently: <strong id="editCycleCurrentLabel">—</strong>. Changes here are dated and don't affect months already computed with a different cycle.</div>
-                    <div class="em-g2" style="margin-bottom:8px;">
+                    <div class="em-cycle-sub">Currently: <strong id="editCycleCurrentLabel">—</strong>. The pay cycle is changed on the profile, so every change is dated and kept in its history.
+                        <a id="editCycleProfileLink" href="#" target="_blank" rel="noopener" style="color:var(--primary-color)">Change on the profile's Payroll &amp; Bank card &rarr;</a></div>
+                    <!-- Read-only here since 6 Dec 2026: the controls below stay hidden so the
+                         popup's cycle helpers keep working. -->
+                    <div class="em-g2" style="display:none;">
                         <div>
                             <label class="em-label">Cycle</label>
                             <select id="editCycleDay" class="em-input" onchange="onCycleChange()">
@@ -1596,7 +1599,7 @@ select.em-input:focus { background-color: #fff; }
                             <input type="date" id="editCycleDate" class="em-input">
                         </div>
                     </div>
-                    <div class="em-g2" style="margin-bottom:8px; align-items:end;">
+                    <div class="em-g2" style="display:none;">
                         <div>
                             <label class="em-label">Note <span class="em-cycle-optional">(optional)</span></label>
                             <input type="text" id="editCycleNote" class="em-input" maxlength="255" placeholder="Reason for this change">
@@ -2067,6 +2070,9 @@ function openEditModal(id, type, linkedRemoteId) {
     document.getElementById('editSalaryProfileLink').href =
         (emp.type === 'remote' ? '/employees/remote/' : '/employees/') +
         encodeURIComponent(emp.identifier) + '/profile/#salary-structure';
+    document.getElementById('editCycleProfileLink').href =
+        (emp.type === 'remote' ? '/employees/remote/' : '/employees/') +
+        encodeURIComponent(emp.identifier) + '/profile/#pay-cycle';
     editCurrencyLoaded = emp.currency || 'AED';
     document.getElementById('editVisaProvider').value = emp.visa_provider || '';
     editCycleUserTouched = false;
@@ -2103,18 +2109,6 @@ async function saveEmployee() {
     const type = document.getElementById('editType').value;
     const linkedRemoteId = document.getElementById('editLinkedRemoteId').value;
 
-    const cycleSelectVal = document.getElementById('editCycleDay').value;
-    const cycleDay = cycleSelectVal === 'custom'
-        ? parseInt(document.getElementById('editCycleCustomDay').value)
-        : parseInt(cycleSelectVal);
-    // Only send the pay cycle if this popup was actually used to change it.
-    // Sending it unconditionally made every save — of a salary, a department,
-    // a phone number — post a cycle "change" for the value the popup happened
-    // to display, which the server recorded as a dated override effective
-    // today, credited to whoever pressed Save. A dated entry is a deliberate
-    // statement about someone's pay period; it needs a deliberate act.
-    const cycleChanged = !isNaN(cycleDay) && cycleDay !== editCycleLoadedDay;
-
     const tcrVal = document.getElementById('editTcrId').value.trim().toUpperCase();
     const data = {
         id: parseInt(id), type,
@@ -2139,14 +2133,7 @@ async function saveEmployee() {
         ...(editCurrency !== editCurrencyLoaded
             ? { currency: editCurrency, currency_loaded: editCurrencyLoaded } : {}),
         visa_provider:            document.getElementById('editVisaProvider').value,
-        // Absent unless the cycle was actually changed here; when it was, the
-        // effective date and note the user filled in travel with it instead of
-        // being dropped in favour of "today".
-        ...(cycleChanged ? {
-            salary_cycle_start_day:      cycleDay,
-            salary_cycle_effective_date: document.getElementById('editCycleDate').value || null,
-            salary_cycle_note:           document.getElementById('editCycleNote').value,
-        } : {}),
+        // The pay cycle is never sent from here: it is changed on the profile.
         // attendance source (in-house only; ignored server-side for remote)
         ...(type === 'remote' ? {} : { attendance_source: document.getElementById('editAttendanceSource').value }),
         // remote sales onboarding
@@ -2249,7 +2236,8 @@ async function loadCycleHistory(empType, empId) {
 
 function renderCycleHistoryRows(tbody, history, groupHistory, group, defaults) {
     const rows = [];
-    (history || []).forEach((r, i) => rows.push({ ...r, source: 'Employee override', deletable: i === 0 }));
+    // Read-only here: the latest override is undone from the profile.
+    (history || []).forEach(r => rows.push({ ...r, source: 'Employee override', deletable: false }));
     (groupHistory || []).forEach(r => rows.push({ ...r, source: `Group default (${group ? group.label : ''})`, deletable: false }));
     (defaults || []).forEach(r => rows.push({ ...r, source: 'Company default', deletable: false }));
     if (rows.length === 0) {

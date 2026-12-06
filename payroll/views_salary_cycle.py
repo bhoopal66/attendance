@@ -23,6 +23,7 @@ from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
 
+from attendance.views.employee_management import CYCLE_ON_PROFILE_ONLY
 from attendance.views.utils import section_required
 
 logger = logging.getLogger('payroll')
@@ -86,60 +87,17 @@ def employee_salary_cycle_history(request, emp_type, employee_id):
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(["POST"])
 def employee_salary_cycle_history_add(request, emp_type, employee_id):
-    """Add (or correct) one dated pay-cycle override for this employee."""
-    from attendance.services_salary_cycle import employee_cycle_timeline, set_employee_cycle_override
-
-    emp = _get_employee(emp_type, employee_id)
-    if not emp:
-        return JsonResponse({'success': False, 'error': 'Employee not found'}, status=404)
-
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
-
-    eff_date = data.get('effective_date') or datetime.date.today().isoformat()
-    try:
-        obj = set_employee_cycle_override(
-            emp,
-            data.get('cycle_start_day'),
-            eff_date,
-            actor=request.user.username,
-            note=data.get('note', ''),
-            allow_noop_skip=False,
-        )
-    except ValidationError as e:
-        return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
-
-    return JsonResponse({
-        'success': True,
-        'warning': getattr(obj, 'warning', None),
-        'current_cycle_start_day': emp.salary_cycle_start_day,
-        'history': [_serialize_cycle_row(r) for r in employee_cycle_timeline(emp)],
-    })
+    """Retired: an employee's own pay cycle is set on the profile only (decision,
+    6 Dec 2026). The profile's Payroll & Bank card writes it, with a dated history."""
+    return JsonResponse({'success': False, 'error': CYCLE_ON_PROFILE_ONLY}, status=400)
 
 
 @login_required
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(["POST"])
 def employee_salary_cycle_history_delete(request, emp_type, employee_id, history_id):
-    """Undo the most recent pay-cycle override for this employee only."""
-    from attendance.services_salary_cycle import delete_latest_employee_override, employee_cycle_timeline
-
-    emp = _get_employee(emp_type, employee_id)
-    if not emp:
-        return JsonResponse({'success': False, 'error': 'Employee not found'}, status=404)
-
-    try:
-        delete_latest_employee_override(emp, history_id, actor=request.user.username)
-    except ValidationError as e:
-        return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
-
-    return JsonResponse({
-        'success': True,
-        'current_cycle_start_day': emp.salary_cycle_start_day,
-        'history': [_serialize_cycle_row(r) for r in employee_cycle_timeline(emp)],
-    })
+    """Retired: undo the latest override from the employee's profile instead."""
+    return JsonResponse({'success': False, 'error': CYCLE_ON_PROFILE_ONLY}, status=400)
 
 
 @login_required

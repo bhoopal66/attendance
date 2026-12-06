@@ -71,6 +71,32 @@ def _refuse_salary_change(emp, data):
     data.pop('salary_loaded', None)
     return None
 
+CYCLE_ON_PROFILE_ONLY = (
+    "The pay cycle is changed on the employee's profile, Payroll & Bank card. "
+    "It is read-only here."
+)
+
+
+def _refuse_cycle_change(emps, data):
+    """An employee's own pay cycle is set on the profile only (decision, 6 Dec 2026).
+
+    A changed cycle day is refused; an unchanged echo (an old open tab that
+    still sends the value it loaded) is dropped so the rest of the save goes
+    through.
+    """
+    if 'salary_cycle_start_day' not in data:
+        return None
+    try:
+        day = int(data['salary_cycle_start_day'])
+    except (TypeError, ValueError):
+        return 'Invalid pay cycle day.'
+    if any(day != (e.salary_cycle_start_day or 21) for e in emps):
+        return CYCLE_ON_PROFILE_ONLY
+    for k in ('salary_cycle_start_day', 'salary_cycle_effective_date', 'salary_cycle_note'):
+        data.pop(k, None)
+    return None
+
+
 def _stale_pay_fields(emp, data):
     """Reject a salary/currency write made from an out-of-date page.
 
@@ -395,7 +421,7 @@ def update_employee(request):
         stale = _stale_pay_fields(inhouse, data)
         if stale:
             return JsonResponse({'success': False, 'error': stale}, status=409)
-        refused = _refuse_salary_change(inhouse, data)
+        refused = _refuse_salary_change(inhouse, data) or _refuse_cycle_change((inhouse, remote), data)
         if refused:
             return JsonResponse({'success': False, 'error': refused}, status=400)
 
@@ -426,14 +452,6 @@ def update_employee(request):
             remote.full_clean(exclude=['extension_id'])
             inhouse.save()
             remote.save()
-            if 'salary_cycle_start_day' in data:
-                from ..services_salary_cycle import set_employee_cycle_override
-                eff_date = data.get('salary_cycle_effective_date') or datetime.date.today().isoformat()
-                note = data.get('salary_cycle_note', '')
-                set_employee_cycle_override(inhouse, data['salary_cycle_start_day'], eff_date,
-                                             actor=request.user.username, note=note)
-                set_employee_cycle_override(remote, data['salary_cycle_start_day'], eff_date,
-                                             actor=request.user.username, note=note)
             if old_currencies['inhouse'] != inhouse.currency or old_currencies['remote'] != remote.currency:
                 from payroll.services import convert_employee_deduction_currency
                 if old_currencies['inhouse'] != inhouse.currency:
@@ -459,7 +477,7 @@ def update_employee(request):
     stale = _stale_pay_fields(emp, data)
     if stale:
         return JsonResponse({'success': False, 'error': stale}, status=409)
-    refused = _refuse_salary_change(emp, data)
+    refused = _refuse_salary_change(emp, data) or _refuse_cycle_change((emp,), data)
     if refused:
         return JsonResponse({'success': False, 'error': refused}, status=400)
 
@@ -491,14 +509,6 @@ def update_employee(request):
     try:
         emp.full_clean(exclude=['person_id', 'extension_id'])
         emp.save()
-        if 'salary_cycle_start_day' in data:
-            from ..services_salary_cycle import set_employee_cycle_override
-            eff_date = data.get('salary_cycle_effective_date') or datetime.date.today().isoformat()
-            set_employee_cycle_override(
-                emp, data['salary_cycle_start_day'], eff_date,
-                actor=request.user.username,
-                note=data.get('salary_cycle_note', ''),
-            )
         if old_currency != emp.currency:
             from payroll.services import convert_employee_deduction_currency
             emp_key = 'inhouse' if employee_type == 'inhouse' else 'remote'
@@ -938,37 +948,9 @@ def employee_salary_cycle_history(request, emp_type, employee_id):
 @user_passes_test(section_required('employees'), login_url='/report/')
 @require_http_methods(["POST"])
 def employee_salary_cycle_history_add(request, emp_type, employee_id):
-    """Add (or correct) one dated pay-cycle override for this employee."""
-    from ..services_salary_cycle import employee_cycle_timeline, set_employee_cycle_override
-
-    emp = _get_employee_by_type(employee_id, emp_type)
-    if not emp:
-        return JsonResponse({'success': False, 'error': 'Employee not found'}, status=404)
-
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
-
-    eff_date = data.get('effective_date') or datetime.date.today().isoformat()
-    try:
-        obj = set_employee_cycle_override(
-            emp,
-            data.get('cycle_start_day'),
-            eff_date,
-            actor=request.user.username,
-            note=data.get('note', ''),
-            allow_noop_skip=False,
-        )
-    except ValidationError as e:
-        return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
-
-    return JsonResponse({
-        'success': True,
-        'warning': getattr(obj, 'warning', None),
-        'current_cycle_start_day': emp.salary_cycle_start_day,
-        'history': [_serialize_cycle_row(r) for r in employee_cycle_timeline(emp)],
-    })
+    """Retired: an employee's own pay cycle is set on the profile only (decision,
+    6 Dec 2026). The profile's Payroll & Bank card writes it, with a dated history."""
+    return JsonResponse({'success': False, 'error': CYCLE_ON_PROFILE_ONLY}, status=400)
 
 
 @login_required
