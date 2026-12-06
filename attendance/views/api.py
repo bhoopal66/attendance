@@ -136,25 +136,25 @@ def update_attendance(request):
             last_dt = datetime.datetime.combine(record_date, last_out_time)
             work_duration = max(last_dt - first_dt, timedelta(0))
 
-        # Hand marks (Half Day / Training) change pay, so one from anyone but
+        # Hand marks (Half Day / Training / Paid Leave) change pay, so one from anyone but
         # a super admin waits for approval (bhoopal, 6 Dec 2026). The rest of
         # the edit applies now; the stored mark is kept until approved.
         from .. import services_mark_approval as marks
         existing = AttendanceRecord.objects.filter(employee=employee, date=record_date).first()
         stored_mark = marks.inhouse_mark(existing)
-        wanted_mark = (marks.Req.MARK_TRAINING if is_training_day
+        wanted_mark = (marks.Req.MARK_PAID_LEAVE if is_paid_leave
+                       else marks.Req.MARK_TRAINING if is_training_day
                        else marks.Req.MARK_HALF_DAY if is_half_day else marks.Req.MARK_NONE)
         pending_mark = None
         if wanted_mark != stored_mark:
             if marks.needs_approval(request.user):
                 pending_mark = marks.request_mark(
                     employee, True, record_date, stored_mark, wanted_mark, request.user.username)
-                is_half_day, is_training_day = marks.inhouse_flags(stored_mark)
-                # WFH / Paid Leave are exclusive with the marks in the editor, so
-                # their flip belongs to the same pending change: keep them too.
+                is_half_day, is_training_day, is_paid_leave = marks.inhouse_flags(stored_mark)
+                # WFH is exclusive with the marks in the editor, so its flip
+                # belongs to the same pending change: keep it too.
                 if existing is not None:
                     is_work_from_home = existing.is_work_from_home
-                    is_paid_leave = existing.is_paid_leave
             else:
                 marks.supersede_pending(employee, True, record_date, request.user.username)
 

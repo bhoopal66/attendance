@@ -12,8 +12,8 @@ from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
 from django.contrib.auth.decorators import login_required, user_passes_test
 
-from ..models import AnnualLeave, Employee, RemoteEmployee
-from .utils import section_required, MONTH_CHOICES, YEAR_RANGE
+from ..models import AnnualLeave, AnnualLeaveRequest, Employee, RemoteEmployee
+from .utils import section_required, is_super_admin, MONTH_CHOICES, YEAR_RANGE
 
 logger = logging.getLogger('attendance')
 
@@ -63,6 +63,10 @@ def annual_leave_management(request):
         'total_count': annual_leaves.count(),
         'paid_count': annual_leaves.filter(is_paid=True).count(),
         'unpaid_count': annual_leaves.filter(is_paid=False).count(),
+        # Entered by someone who isn't a super admin: not leave yet (6 Dec 2026).
+        'pending_requests': AnnualLeaveRequest.objects.filter(
+            status=AnnualLeaveRequest.STATUS_PENDING).select_related('employee', 'remote_employee'),
+        'can_approve': is_super_admin(request.user),
     }
 
     return render(request, 'attendance/annual_leave.html', context)
@@ -117,16 +121,21 @@ def add_annual_leave(request):
     except (Employee.DoesNotExist, RemoteEmployee.DoesNotExist):
         return JsonResponse({'success': False, 'error': 'Employee not found.'}, status=404)
 
-    al = AnnualLeave.objects.create(
-        employee=employee,
-        remote_employee=remote_employee,
-        start_date=start_date,
-        end_date=end_date,
-        is_paid=is_paid,
-        salary_percentage=pct if is_paid else 0,
-        reason=reason,
-        admin_notes=admin_notes,
-    )
+    # Annual leave changes pay, so it counts only with a super admin's
+    # permission (bhoopal, 6 Dec 2026): anyone else's entry waits for approval.
+    from .. import services_leave_approval as leaves
+    person = {'employee': employee} if employee else {'remote_employee': remote_employee}
+    if not is_super_admin(request.user):
+        req = leaves.request_leave(person, start_date, end_date, is_paid, pct, reason,
+                                   admin_notes, request.user.username)
+        logger.info("Annual leave requested: request=%s employee=%s dates=%s-%s by %s",
+                    req.id, req.person.name, start_date, end_date, request.user.username)
+        return JsonResponse({
+            'success': True, 'pending': True, 'request_id': req.id,
+            'message': 'Saved for approval. The leave counts once a super admin approves it.',
+        })
+
+    al = leaves.create_leave(person, start_date, end_date, is_paid, pct, reason, admin_notes)
 
     logger.info(
         "Annual leave added: id=%s employee=%s dates=%s-%s paid=%s pct=%s by %s",
@@ -152,7 +161,10 @@ def add_annual_leave(request):
 @user_passes_test(section_required('annual_leave'))
 @require_http_methods(["POST"])
 def delete_annual_leave(request, leave_id):
-    """Delete an annual leave entry."""
+    """Delete an annual leave entry. Super admins only, since it changes pay."""
+    if not is_super_admin(request.user):
+        return JsonResponse({'success': False,
+                             'error': 'Only a super admin can delete annual leave.'}, status=403)
     try:
         al = AnnualLeave.objects.get(id=leave_id)
     except AnnualLeave.DoesNotExist:

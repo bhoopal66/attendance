@@ -2821,12 +2821,11 @@ def payroll_employee_update(request, emp_type, employee_id):
     else:
         return JsonResponse({'success': False, 'error': 'Invalid employee type'}, status=400)
 
-    if 'salary' in data:
-        val = data['salary']
-        try:
-            emp.salary = Decimal(str(val)) if val not in (None, '', 0) else None
-        except (ValueError, TypeError):
-            return JsonResponse({'success': False, 'error': 'Invalid salary value'}, status=400)
+    # Salary is entered on the profile's Salary tab only (decision, 6 Dec 2026).
+    from attendance.views.employee_management import _refuse_cycle_change, _refuse_salary_change
+    refused = _refuse_salary_change(emp, data) or _refuse_cycle_change((emp,), data)
+    if refused:
+        return JsonResponse({'success': False, 'error': refused}, status=400)
 
     old_currency = emp.currency
     if 'currency' in data:
@@ -2851,18 +2850,6 @@ def payroll_employee_update(request, emp_type, employee_id):
 
     if 'is_fixed_salary' in data:
         emp.is_fixed_salary = bool(data['is_fixed_salary'])
-
-    if 'salary_cycle_start_day' in data:
-        from attendance.services_salary_cycle import set_employee_cycle_override
-        eff_date = data.get('salary_cycle_effective_date') or datetime.date.today().isoformat()
-        try:
-            set_employee_cycle_override(
-                emp, data['salary_cycle_start_day'], eff_date,
-                actor=request.user.username,
-                note=data.get('salary_cycle_note', ''),
-            )
-        except ValidationError as e:
-            return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
 
     if 'visa_provider' in data:
         vp = str(data['visa_provider']).strip()

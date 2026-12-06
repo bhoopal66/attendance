@@ -3550,10 +3550,67 @@ class EmployeeAsset(PersonScopedModel):
         return f'{self.person} — {self.get_asset_type_display()} ({self.get_status_display()})'
 
 
+class AnnualLeaveRequest(models.Model):
+    """Annual leave waiting for a super admin's approval (bhoopal, 6 Dec 2026).
+
+    Annual leave changes pay, so leave entered on the Annual Leave page by
+    anyone but a super admin is held here and creates nothing until a super
+    admin approves it; approval creates the AnnualLeave row from the values
+    frozen here. Every reader of AnnualLeave therefore keeps seeing only
+    approved leave. A super admin's own entry is created at once.
+    """
+    STATUS_PENDING = 'pending'
+    STATUS_APPROVED = 'approved'
+    STATUS_REJECTED = 'rejected'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'Pending'), (STATUS_APPROVED, 'Approved'), (STATUS_REJECTED, 'Rejected'),
+    ]
+
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, null=True, blank=True,
+                                 related_name='annual_leave_requests')
+    remote_employee = models.ForeignKey(RemoteEmployee, on_delete=models.CASCADE, null=True, blank=True,
+                                        related_name='annual_leave_requests')
+    start_date = models.DateField()
+    end_date = models.DateField()
+    is_paid = models.BooleanField(default=True)
+    salary_percentage = models.DecimalField(max_digits=5, decimal_places=2, default=50)
+    reason = models.TextField(blank=True)
+    admin_notes = models.TextField(blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    requested_by = models.CharField(max_length=150)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.CharField(max_length=150, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_reason = models.CharField(max_length=255, blank=True)
+    annual_leave = models.ForeignKey(AnnualLeave, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name='+', help_text='The leave created on approval')
+
+    class Meta:
+        ordering = ['-requested_at']
+
+    def clean(self):
+        if bool(self.employee_id) == bool(self.remote_employee_id):
+            raise ValidationError('Set exactly one of employee / remote_employee.')
+
+    @property
+    def person(self):
+        return self.employee or self.remote_employee
+
+    @property
+    def is_inhouse(self):
+        return self.employee_id is not None
+
+    def get_days_count(self):
+        return (self.end_date - self.start_date).days + 1
+
+    def __str__(self):
+        return f"Annual leave request {self.person.name} {self.start_date}–{self.end_date} ({self.status})"
+
+
 class AttendanceMarkRequest(models.Model):
     """A hand mark waiting for a super admin's approval (bhoopal, 6 Dec 2026).
 
-    A hand mark (in-house Half Day / Training, remote Half Day / Absent)
+    A hand mark (in-house Half Day / Training / Paid Leave, remote Half Day / Absent)
     overrides the automatic result and changes pay, so one made by anyone
     other than a super admin is held here and changes nothing until a super
     admin approves it. A super admin's own mark applies at once and
@@ -3571,9 +3628,11 @@ class AttendanceMarkRequest(models.Model):
     MARK_HALF_DAY = 'half_day'
     MARK_TRAINING = 'training'
     MARK_ABSENT = 'absent'
+    MARK_PAID_LEAVE = 'paid_leave'   # in-house calendar Paid Leave (bhoopal, 6 Dec 2026)
     MARK_CHOICES = [
         (MARK_NONE, 'No mark (automatic)'), (MARK_HALF_DAY, 'Half Day'),
         (MARK_TRAINING, 'Training'), (MARK_ABSENT, 'Absent'),
+        (MARK_PAID_LEAVE, 'Paid Leave'),
     ]
 
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, null=True, blank=True,
