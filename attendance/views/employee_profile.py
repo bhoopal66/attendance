@@ -502,6 +502,7 @@ _EMPLOYMENT_TRACKED = [
     ('team',              'team'),
     ('location',          'location'),
     ('employment_status', 'employment_status'),
+    ('visa_provider',     'visa_provider'),
 ]
 # reporting_manager_id needs special handling (FK → display name)
 
@@ -515,6 +516,7 @@ def _save_employment(request, emp):
         'team':              emp.team,
         'location':          emp.location,
         'employment_status': emp.employment_status,
+        'visa_provider':     emp.visa_provider,
         'reporting_manager': _label_mgr(emp, emp.reporting_manager_id),
     }
 
@@ -524,7 +526,17 @@ def _save_employment(request, emp):
     emp.notice_date       = _get(request, 'notice_date') or None
     emp.relieving_date    = _get(request, 'relieving_date') or None
     emp.designation       = _get(request, 'designation') or None
-    emp.department        = _get(request, 'department') or None
+    department            = _get(request, 'department') or None
+    if department not in (None, 'Sales', 'Admin'):
+        raise ValueError('Department must be Sales or Admin (it decides the payroll section).')
+    emp.department        = department
+    # Visa provider is set here only (decision, 6 Dec 2026). An old form
+    # without the field leaves it unchanged.
+    if 'visa_provider' in request.POST:
+        vp = _get(request, 'visa_provider') or None
+        if vp not in (None, 'Jumbo', 'OnTime', 'Taamul'):
+            raise ValueError('Unknown visa provider.')
+        emp.visa_provider = vp
     emp.location          = _get(request, 'location') or None
     emp.team              = _get(request, 'team') or None
     mgr_id = _get(request, 'reporting_manager')
@@ -537,6 +549,7 @@ def _save_employment(request, emp):
         'team':              emp.team,
         'location':          emp.location,
         'employment_status': emp.employment_status,
+        'visa_provider':     emp.visa_provider,
         'reporting_manager': _label_mgr(emp, emp.reporting_manager_id),
     }
 

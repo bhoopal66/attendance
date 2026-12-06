@@ -73,8 +73,9 @@ class SalaryProfileOnlyTests(TestCase):
 
     def test_payroll_api_still_saves_other_fields(self):
         res = self._post(f'/payroll/api/employee/remote/{self.remote.id}/update/',
-                         {'salary': '30000', 'designation': 'Agent'})
+                         {'salary': '30000', 'payroll_type': 'performance'})
         self.assertEqual(res.status_code, 200)
         self.remote.refresh_from_db()
-        self.assertEqual(self.remote.designation, 'Agent')
+        # Designation moved to the profile too (6 Dec 2026), so check another field.
+        self.assertEqual(self.remote.payroll_type, 'performance')
         self.assertEqual(self.remote.salary, Decimal('30000'))

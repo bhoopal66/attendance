@@ -819,7 +819,6 @@ select.em-input:focus { background-color: #fff; }
         <div class="bulk-right">
             <select id="bulkField" class="bulk-select" onchange="onBulkFieldChange()">
                 <option value="">Select action…</option>
-                <option value="department">Update Department</option>
                 <option value="location">Update Location</option>
                 <option value="team">Update Team</option>
                 <option value="is_active">Change Status</option>
@@ -1405,7 +1404,7 @@ select.em-input:focus { background-color: #fff; }
                 <div class="em-g2">
                     <div>
                         <label class="em-label">Department</label>
-                        <select id="editDepartment" class="em-input">
+                        <select id="editDepartment" class="em-input" disabled title="Changed on the employee's profile, Employment card">
                             <option value="">— Not set —</option>
                             <option value="Sales">Sales</option>
                             <option value="Admin">Admin</option>
@@ -1427,7 +1426,8 @@ select.em-input:focus { background-color: #fff; }
                 </div>
                 <div class="em-g1" id="designationField">
                     <label class="em-label">Designation</label>
-                    <input type="text" id="editDesignation" class="em-input" placeholder="e.g. Sales Executive">
+                    <input type="text" id="editDesignation" class="em-input" placeholder="e.g. Sales Executive" disabled title="Changed on the employee's profile, Employment card">
+                    <a class="em-emp-profile-link" href="#" target="_blank" rel="noopener" style="display:inline-block;margin-top:6px;font-size:12px;color:var(--primary-color)">Department, designation and visa provider are changed on the profile's Employment card &rarr;</a>
                 </div>
 
                 <div class="em-divider">Employment</div>
@@ -1567,7 +1567,7 @@ select.em-input:focus { background-color: #fff; }
                 <div class="em-g2">
                     <div>
                         <label class="em-label">Visa Provider</label>
-                        <select id="editVisaProvider" class="em-input">
+                        <select id="editVisaProvider" class="em-input" disabled title="Changed on the employee's profile, Employment card">
                             <option value="">Own Visa</option>
                             <option value="Jumbo">Jumbo</option>
                             <option value="OnTime">OnTime</option>
@@ -2070,6 +2070,9 @@ function openEditModal(id, type, linkedRemoteId) {
     document.getElementById('editSalaryProfileLink').href =
         (emp.type === 'remote' ? '/employees/remote/' : '/employees/') +
         encodeURIComponent(emp.identifier) + '/profile/#salary-structure';
+    document.querySelectorAll('.em-emp-profile-link').forEach(a => a.href =
+        (emp.type === 'remote' ? '/employees/remote/' : '/employees/') +
+        encodeURIComponent(emp.identifier) + '/profile/#employment');
     document.getElementById('editCycleProfileLink').href =
         (emp.type === 'remote' ? '/employees/remote/' : '/employees/') +
         encodeURIComponent(emp.identifier) + '/profile/#pay-cycle';
@@ -2117,11 +2120,9 @@ async function saveEmployee() {
         name:             document.getElementById('editName').value,
         email:            document.getElementById('editEmail').value,
         phone:            document.getElementById('editPhone').value,
-        department:       document.getElementById('editDepartment').value,
         location:         document.getElementById('editLocation').value,
         team:             document.getElementById('editTeam').value,
         is_active:        editIsActive,
-        designation:      document.getElementById('editDesignation').value || null,
         joining_date:     document.getElementById('editJoiningDate').value || null,
         leaving_date:     document.getElementById('editLeavingDate').value || null,
         portal_password:  document.getElementById('editPassword').value,
@@ -2132,7 +2133,7 @@ async function saveEmployee() {
         // Currency travels only when changed here — see editCurrencyLoaded.
         ...(editCurrency !== editCurrencyLoaded
             ? { currency: editCurrency, currency_loaded: editCurrencyLoaded } : {}),
-        visa_provider:            document.getElementById('editVisaProvider').value,
+        // Department, designation and visa provider are changed on the profile only.
         // The pay cycle is never sent from here: it is changed on the profile.
         // attendance source (in-house only; ignored server-side for remote)
         ...(type === 'remote' ? {} : { attendance_source: document.getElementById('editAttendanceSource').value }),

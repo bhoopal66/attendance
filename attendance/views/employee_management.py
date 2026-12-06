@@ -38,7 +38,9 @@ ALLOWED_UPDATE_FIELDS = {
     # remote sales onboarding fields (RemoteEmployee only)
     'warning_count', 'last_warning_date',
 }
-ALLOWED_BULK_FIELDS = {'department', 'location', 'team', 'is_active', 'org_department', 'country_of_work'}
+# 'department' left out since 6 Dec 2026: it is changed on the profile only,
+# where every change is kept in the employment history.
+ALLOWED_BULK_FIELDS = {'location', 'team', 'is_active', 'org_department', 'country_of_work'}
 
 
 
@@ -94,6 +96,33 @@ def _refuse_cycle_change(emps, data):
         return CYCLE_ON_PROFILE_ONLY
     for k in ('salary_cycle_start_day', 'salary_cycle_effective_date', 'salary_cycle_note'):
         data.pop(k, None)
+    return None
+
+
+EMPLOYMENT_ON_PROFILE_ONLY = (
+    "Department, designation and visa provider are changed on the employee's "
+    "profile, Employment card, which keeps a history of every change. "
+    "They are read-only here."
+)
+PROFILE_ONLY_EMPLOYMENT_FIELDS = ('department', 'designation', 'visa_provider')
+
+
+def _refuse_employment_change(emps, data):
+    """Department / designation / visa provider are set on the profile only
+    (decision, 6 Dec 2026). The popup still sends the values it loaded, so an
+    unchanged echo is dropped and the rest of the save goes through; a changed
+    value is refused.
+    """
+    def _norm(v):
+        v = (str(v).strip() if v is not None else '')
+        return v or None
+    for field in PROFILE_ONLY_EMPLOYMENT_FIELDS:
+        if field not in data:
+            continue
+        for e in emps:
+            if hasattr(e, field) and _norm(data[field]) != _norm(getattr(e, field)):
+                return EMPLOYMENT_ON_PROFILE_ONLY
+        data.pop(field, None)
     return None
 
 
@@ -421,7 +450,8 @@ def update_employee(request):
         stale = _stale_pay_fields(inhouse, data)
         if stale:
             return JsonResponse({'success': False, 'error': stale}, status=409)
-        refused = _refuse_salary_change(inhouse, data) or _refuse_cycle_change((inhouse, remote), data)
+        refused = (_refuse_salary_change(inhouse, data) or _refuse_cycle_change((inhouse, remote), data)
+                   or _refuse_employment_change((inhouse, remote), data))
         if refused:
             return JsonResponse({'success': False, 'error': refused}, status=400)
 
@@ -477,7 +507,8 @@ def update_employee(request):
     stale = _stale_pay_fields(emp, data)
     if stale:
         return JsonResponse({'success': False, 'error': stale}, status=409)
-    refused = _refuse_salary_change(emp, data) or _refuse_cycle_change((emp,), data)
+    refused = (_refuse_salary_change(emp, data) or _refuse_cycle_change((emp,), data)
+               or _refuse_employment_change((emp,), data))
     if refused:
         return JsonResponse({'success': False, 'error': refused}, status=400)
 
@@ -544,6 +575,8 @@ def bulk_update_employees(request):
         return JsonResponse({'success': False, 'error': 'No employees selected'})
 
     # Only allow safe fields for bulk update
+    if 'department' in updates:
+        return JsonResponse({'success': False, 'error': EMPLOYMENT_ON_PROFILE_ONLY}, status=400)
     safe_updates = {k: v for k, v in updates.items() if k in ALLOWED_BULK_FIELDS}
     if not safe_updates:
         return JsonResponse({'success': False, 'error': 'No valid fields to update'})

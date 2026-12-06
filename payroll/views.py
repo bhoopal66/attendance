@@ -2822,8 +2822,10 @@ def payroll_employee_update(request, emp_type, employee_id):
         return JsonResponse({'success': False, 'error': 'Invalid employee type'}, status=400)
 
     # Salary is entered on the profile's Salary tab only (decision, 6 Dec 2026).
-    from attendance.views.employee_management import _refuse_cycle_change, _refuse_salary_change
-    refused = _refuse_salary_change(emp, data) or _refuse_cycle_change((emp,), data)
+    from attendance.views.employee_management import (
+        _refuse_cycle_change, _refuse_employment_change, _refuse_salary_change)
+    refused = (_refuse_salary_change(emp, data) or _refuse_cycle_change((emp,), data)
+               or _refuse_employment_change((emp,), data))
     if refused:
         return JsonResponse({'success': False, 'error': refused}, status=400)
 

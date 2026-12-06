@@ -877,6 +877,7 @@ class EmploymentHistory(models.Model):
         ('location',          'Location'),
         ('reporting_manager', 'Reporting Manager'),
         ('employment_status', 'Employment Status'),
+        ('visa_provider',     'Visa Provider'),
         ('salary',            'Salary'),
         ('other',             'Other'),
     ]
