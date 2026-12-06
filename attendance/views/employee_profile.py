@@ -262,6 +262,12 @@ def _render_profile(request, employee):
     # Recoverables — all records, newest first; split by status for display
     recoverables = employee.recoverables.order_by('-created_at')
 
+    # Salary advances are entered on Payroll -> Deductions only (decision,
+    # 6 Dec 2026); the profile lists them read-only beside the recoverables.
+    from payroll.models import DeductionEntry
+    advance_entries = DeductionEntry.objects.filter(
+        **scope, category='advance').order_by('-start_year', '-start_month', '-id')
+
     # Return to work — every recorded coming-back-from-leave event.
     return_to_work_records = EmployeeReturnToWork.objects.filter(
         **scope).order_by('-actual_return', '-id')
@@ -359,7 +365,8 @@ def _render_profile(request, employee):
         'documents':          documents,
         'document_type_choices': EmployeeDocument.DOCUMENT_TYPES,
         'recoverables':            recoverables,
-        'recoverable_type_choices': Recoverable.RECOVERABLE_TYPES,
+        'recoverable_type_choices': RECOVERABLE_TYPES_OFFERED,
+        'advance_entries':          advance_entries,
         'recoverable_status_choices': Recoverable.STATUS_CHOICES,
         # 360 coverage additions
         'return_to_work_records': return_to_work_records,
@@ -778,6 +785,18 @@ def _save_document(request, emp):
     # so the caller's emp.save() is a no-op for this section (harmless).
 
 
+ADVANCE_ON_DEDUCTIONS_ONLY = (
+    'Salary advances are entered on Payroll, Deductions tab, as an Advance, '
+    'which is what deducts them from pay.'
+)
+
+#: What the Add Recoverable form offers. 'advance' stays a valid type so old
+#: rows keep their label, but new advances go through Payroll -> Deductions.
+RECOVERABLE_TYPES_OFFERED = [
+    (v, label) for v, label in Recoverable.RECOVERABLE_TYPES if v != 'advance'
+]
+
+
 def _save_recoverable(request, emp):
     """
     Phase 8 — Create a new Recoverable sub-ledger row for an in-house employee.
@@ -786,6 +805,8 @@ def _save_recoverable(request, emp):
     updates (marking settled, changing monthly_recovery, recording waivers) go
     through the Django admin or a dedicated admin action.
     """
+    if _get(request, 'recoverable_type') == 'advance':
+        raise ValueError(ADVANCE_ON_DEDUCTIONS_ONLY)
     created_by = request.user.username if request.user.is_authenticated else 'system'
 
     def _dec(key, default='0'):
