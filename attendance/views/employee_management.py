@@ -29,7 +29,7 @@ logger = logging.getLogger('attendance')
 # Fields that are safe to update via the API
 ALLOWED_UPDATE_FIELDS = {
     'name', 'email', 'phone', 'department', 'location', 'team',
-    'is_active', 'salary', 'designation', 'joining_date', 'leaving_date',
+    'is_active', 'designation', 'joining_date', 'leaving_date',
     'tcr_id',
     # payroll fields
     'currency', 'payroll_type', 'is_fixed_salary', 'visa_provider', 'salary_cycle_start_day',
@@ -40,6 +40,36 @@ ALLOWED_UPDATE_FIELDS = {
 }
 ALLOWED_BULK_FIELDS = {'department', 'location', 'team', 'is_active', 'org_department', 'country_of_work'}
 
+
+
+SALARY_ON_PROFILE_ONLY = (
+    "Salary is changed on the employee's profile, Salary tab. "
+    "It is read-only here so every change creates a salary structure and a history entry."
+)
+
+
+def _refuse_salary_change(emp, data):
+    """Salary is entered on the profile's Salary tab only (decision, 6 Dec 2026).
+
+    The profile is the one screen that writes a full SalaryStructure revision
+    (components, effective date, reason, history). A figure typed here could
+    only be booked as an all-basic estimate, so a different value is refused.
+    An unchanged value (an older page resending what it loaded) is dropped,
+    never written. Returns an error message, or None.
+    """
+    if 'salary' not in data:
+        return None
+    def _d(v):
+        return Decimal(str(v)) if v not in (None, '') else None
+    try:
+        changed = _d(data['salary']) != _d(emp.salary)
+    except InvalidOperation:
+        return 'Invalid salary value.'
+    if changed:
+        return SALARY_ON_PROFILE_ONLY
+    data.pop('salary', None)
+    data.pop('salary_loaded', None)
+    return None
 
 def _stale_pay_fields(emp, data):
     """Reject a salary/currency write made from an out-of-date page.
@@ -365,6 +395,9 @@ def update_employee(request):
         stale = _stale_pay_fields(inhouse, data)
         if stale:
             return JsonResponse({'success': False, 'error': stale}, status=409)
+        refused = _refuse_salary_change(inhouse, data)
+        if refused:
+            return JsonResponse({'success': False, 'error': refused}, status=400)
 
         old_currencies = {'inhouse': inhouse.currency, 'remote': remote.currency}
         for emp_key, emp in (('inhouse', inhouse), ('remote', remote)):
@@ -393,19 +426,6 @@ def update_employee(request):
             remote.full_clean(exclude=['extension_id'])
             inhouse.save()
             remote.save()
-            if 'salary' in data:
-                # In-house side only, deliberately. SalaryStructure is now
-                # dual-employee, but this grid only knows a single gross figure,
-                # and sync_salary_from_field_edit books the whole of it as
-                # `basic`. For an in-house employee that is a known, documented
-                # approximation; writing it for a remote employee would newly
-                # make their basic component look "known" to leave encashment
-                # and gratuity, which read basic. Remote breakdowns are entered
-                # by a human on the profile's Salary card instead.
-                from ..services_salary_structure import sync_salary_from_field_edit
-                sync_salary_from_field_edit(
-                    inhouse, request.user.username,
-                    reason='Updated via Employee Management (linked employee)')
             if 'salary_cycle_start_day' in data:
                 from ..services_salary_cycle import set_employee_cycle_override
                 eff_date = data.get('salary_cycle_effective_date') or datetime.date.today().isoformat()
@@ -439,6 +459,9 @@ def update_employee(request):
     stale = _stale_pay_fields(emp, data)
     if stale:
         return JsonResponse({'success': False, 'error': stale}, status=409)
+    refused = _refuse_salary_change(emp, data)
+    if refused:
+        return JsonResponse({'success': False, 'error': refused}, status=400)
 
     old_currency = emp.currency
 
@@ -468,13 +491,6 @@ def update_employee(request):
     try:
         emp.full_clean(exclude=['person_id', 'extension_id'])
         emp.save()
-        if 'salary' in data and employee_type == 'inhouse':
-            # In-house only, deliberately — see the note in the linked-pair
-            # branch above for why a flat gross is not booked as a remote
-            # employee's basic.
-            from ..services_salary_structure import sync_salary_from_field_edit
-            sync_salary_from_field_edit(emp, request.user.username,
-                                         reason='Updated via Employee Management')
         if 'salary_cycle_start_day' in data:
             from ..services_salary_cycle import set_employee_cycle_override
             eff_date = data.get('salary_cycle_effective_date') or datetime.date.today().isoformat()

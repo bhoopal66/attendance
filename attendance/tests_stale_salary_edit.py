@@ -49,11 +49,14 @@ class StaleSalaryEditTests(TestCase):
         self.assertEqual(self.emp.salary, Decimal('35000'))
         self.assertEqual(self.emp.phone, '0500000000')
 
-    def test_fresh_salary_change_is_saved(self):
+    def test_fresh_salary_change_is_refused(self):
+        # Salary is entered on the profile's Salary tab only (decision, 6 Dec
+        # 2026): even a fresh change from this popup is refused.
         res = self._post(salary='36000', salary_loaded=35000)
-        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('Salary tab', res.json()['error'])
         self.emp.refresh_from_db()
-        self.assertEqual(self.emp.salary, Decimal('36000'))
+        self.assertEqual(self.emp.salary, Decimal('35000'))
 
     def test_stale_currency_is_refused(self):
         res = self._post(currency='AED', currency_loaded='AED')

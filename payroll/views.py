@@ -2732,12 +2732,11 @@ def payroll_employee_update(request, emp_type, employee_id):
     else:
         return JsonResponse({'success': False, 'error': 'Invalid employee type'}, status=400)
 
-    if 'salary' in data:
-        val = data['salary']
-        try:
-            emp.salary = Decimal(str(val)) if val not in (None, '', 0) else None
-        except (ValueError, TypeError):
-            return JsonResponse({'success': False, 'error': 'Invalid salary value'}, status=400)
+    # Salary is entered on the profile's Salary tab only (decision, 6 Dec 2026).
+    from attendance.views.employee_management import _refuse_salary_change
+    refused = _refuse_salary_change(emp, data)
+    if refused:
+        return JsonResponse({'success': False, 'error': refused}, status=400)
 
     old_currency = emp.currency
     if 'currency' in data:
