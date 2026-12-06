@@ -19,7 +19,20 @@ from attendance.views.utils import can_approve
 from .models import BankSubmission
 from .models import BankSubmissionChangeRequest as Req
 
-APPLIED, HELD, UNCHANGED = 'applied', 'held', 'unchanged'
+APPLIED, HELD, UNCHANGED, LOCKED = 'applied', 'held', 'unchanged', 'locked'
+
+LOCKED_MESSAGE = ('This month is already paid for this employee, frozen or approved, '
+                  'so its bank counts can no longer change.')
+
+
+def month_locked(year, month, fk_kwargs):
+    """True once the month's figures are signed off for this person: frozen,
+    its payroll run approved or later, or their salary marked paid. Counts in
+    such a month feed figures someone already approved or paid."""
+    from .models import PaidSalaryRecord
+    from .services_contests import month_closed
+    return (month_closed(year, month)
+            or PaidSalaryRecord.objects.filter(year=year, month=month, **fk_kwargs).exists())
 
 
 def _pending(bank, year, month, fk_kwargs):
@@ -36,6 +49,8 @@ def save_or_request(user, bank, year, month, fk_kwargs, count, approved, source)
     new_appr = old_appr if approved is None else approved
     if (count, new_appr) == (old_sub, old_appr):
         return UNCHANGED
+    if month_locked(year, month, fk_kwargs):
+        return LOCKED
     actor = user.username
     if existing is None or can_approve(user):
         # A first count, or an approver's own change: save now.
@@ -69,6 +84,8 @@ def approve(req, actor):
     req = Req.objects.select_for_update().get(pk=req.pk)
     if req.status != Req.STATUS_PENDING:
         raise ValueError('This request has already been decided.')
+    if month_locked(req.year, req.month, req.fk_kwargs):
+        raise ValueError(LOCKED_MESSAGE + ' Reject this request instead.')
     existing = BankSubmission.objects.filter(
         bank=req.bank, year=req.year, month=req.month, **req.fk_kwargs).first()
     before = [existing.submission_count, existing.approved_count] if existing else [0, 0]

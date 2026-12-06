@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 #
 # Deploy main to the live app. Run on the server, as the ubuntu user, by the
-# GitHub Actions "Deploy" workflow (.github/workflows/deploy.yml) or by hand:
-#   bash /home/ubuntu/attendance/ops/deploy.sh
+# self-hosted GitHub Actions runner (.github/workflows/deploy.yml) or by hand.
+# By hand, run a copy so the pull below can't rewrite the script while bash
+# is still reading it:
+#   cp /home/ubuntu/attendance/ops/deploy.sh /tmp/deploy.sh && bash /tmp/deploy.sh
 #
 # Order matters: refuse a dirty tree, back up the database, pull, migrate,
 # collectstatic, restart, health-check. Any failure stops the run; nothing is
@@ -22,7 +24,7 @@ fi
 
 echo "== before: $(git rev-parse --short HEAD)"
 echo "== backup"
-sudo "$APP/ops/backup_db.sh"
+sudo -n "$APP/ops/backup_db.sh"
 ls -lh /home/ubuntu/db_backups/nightly | tail -1
 
 echo "== pull"
@@ -38,7 +40,7 @@ DJANGO_SETTINGS_MODULE=$SETTINGS python manage.py migrate --noinput
 DJANGO_SETTINGS_MODULE=$SETTINGS python manage.py collectstatic --noinput -v0
 
 echo "== restart"
-sudo systemctl restart attendance
+sudo -n systemctl restart attendance
 sleep 5
 systemctl is-active attendance
 
