@@ -13,7 +13,7 @@ from django.views.decorators.http import require_http_methods
 from django.contrib.auth.decorators import login_required, user_passes_test
 
 from ..models import AnnualLeave, AnnualLeaveRequest, Employee, RemoteEmployee
-from .utils import section_required, is_super_admin, MONTH_CHOICES, YEAR_RANGE
+from .utils import section_required, is_super_admin, can_approve, MONTH_CHOICES, YEAR_RANGE
 
 logger = logging.getLogger('attendance')
 
@@ -66,7 +66,8 @@ def annual_leave_management(request):
         # Entered by someone who isn't a super admin: not leave yet (6 Dec 2026).
         'pending_requests': AnnualLeaveRequest.objects.filter(
             status=AnnualLeaveRequest.STATUS_PENDING).select_related('employee', 'remote_employee'),
-        'can_approve': is_super_admin(request.user),
+        'can_approve': can_approve(request.user),
+        'can_delete': is_super_admin(request.user),
     }
 
     return render(request, 'attendance/annual_leave.html', context)
@@ -125,14 +126,14 @@ def add_annual_leave(request):
     # permission (bhoopal, 6 Dec 2026): anyone else's entry waits for approval.
     from .. import services_leave_approval as leaves
     person = {'employee': employee} if employee else {'remote_employee': remote_employee}
-    if not is_super_admin(request.user):
+    if not can_approve(request.user):
         req = leaves.request_leave(person, start_date, end_date, is_paid, pct, reason,
                                    admin_notes, request.user.username)
         logger.info("Annual leave requested: request=%s employee=%s dates=%s-%s by %s",
                     req.id, req.person.name, start_date, end_date, request.user.username)
         return JsonResponse({
             'success': True, 'pending': True, 'request_id': req.id,
-            'message': 'Saved for approval. The leave counts once a super admin approves it.',
+            'message': 'Saved for approval. The leave counts once an admin with approval rights approves it.',
         })
 
     al = leaves.create_leave(person, start_date, end_date, is_paid, pct, reason, admin_notes)

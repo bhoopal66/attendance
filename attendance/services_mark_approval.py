@@ -18,13 +18,13 @@ from django.utils import timezone
 from .audit import log_audit
 from .models import AttendanceMarkRequest as Req
 from .models import AttendanceRecord, AuditLog, RemoteCallRecord
-from .views.utils import is_super_admin
+from .views.utils import can_approve
 
 logger = logging.getLogger('attendance')
 
 
 def needs_approval(user):
-    return not is_super_admin(user)
+    return not can_approve(user)
 
 
 # --- reading and writing the mark itself -----------------------------------

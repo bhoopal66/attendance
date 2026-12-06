@@ -424,6 +424,71 @@ class BankSubmission(models.Model):
             raise ValidationError("A submission must be linked to an employee.")
 
 
+
+class BankSubmissionChangeRequest(models.Model):
+    """A change to an already-saved bank count, waiting for approval
+    (bhoopal, 6 Dec 2026: "any user can upload but if there edit super admin
+    or admin to approve").
+
+    A first count for an employee/bank/month is saved at once, whether typed
+    in the bank pop-up or uploaded from Excel. Changing a count that is
+    already saved, by anyone who may not approve (attendance.views.utils.
+    can_approve), is held here and changes nothing until approved. Approval
+    writes the requested figures through the same upsert as a direct save.
+    """
+    STATUS_PENDING = 'pending'
+    STATUS_APPROVED = 'approved'
+    STATUS_REJECTED = 'rejected'
+    STATUS_SUPERSEDED = 'superseded'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'Pending'), (STATUS_APPROVED, 'Approved'),
+        (STATUS_REJECTED, 'Rejected'), (STATUS_SUPERSEDED, 'Superseded'),
+    ]
+    SOURCE_CHOICES = [('popup', 'Bank pop-up'), ('upload', 'Excel upload')]
+
+    employee = models.ForeignKey('attendance.Employee', on_delete=models.CASCADE, null=True, blank=True,
+                                 related_name='bank_change_requests')
+    remote_employee = models.ForeignKey('attendance.RemoteEmployee', on_delete=models.CASCADE, null=True,
+                                        blank=True, related_name='bank_change_requests')
+    bank = models.ForeignKey(Bank, on_delete=models.CASCADE, related_name='change_requests')
+    year = models.IntegerField()
+    month = models.IntegerField()
+    old_submission_count = models.PositiveIntegerField(default=0)
+    old_approved_count = models.PositiveIntegerField(default=0)
+    new_submission_count = models.PositiveIntegerField(default=0)
+    new_approved_count = models.PositiveIntegerField(null=True, blank=True,
+                                                     help_text='Blank = keep the stored approvals')
+    source = models.CharField(max_length=10, choices=SOURCE_CHOICES)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    requested_by = models.CharField(max_length=150)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.CharField(max_length=150, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_reason = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ['-requested_at']
+
+    def clean(self):
+        if bool(self.employee_id) == bool(self.remote_employee_id):
+            raise ValidationError('Set exactly one of employee / remote_employee.')
+
+    @property
+    def person(self):
+        return self.employee or self.remote_employee
+
+    @property
+    def is_inhouse(self):
+        return self.employee_id is not None
+
+    @property
+    def fk_kwargs(self):
+        return {'employee': self.employee} if self.is_inhouse else {'remote_employee': self.remote_employee}
+
+    def __str__(self):
+        return (f"{self.person.name} {self.bank.name} {self.year}/{self.month}: "
+                f"{self.old_submission_count} -> {self.new_submission_count} ({self.status})")
+
 class DeductionEntry(models.Model):
     """
     Tracks deductions and additions per employee, with optional split over multiple months.

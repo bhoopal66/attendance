@@ -2457,6 +2457,8 @@ def save_submissions(request):
     except (ValueError, TypeError):
         return JsonResponse({'success': False, 'error': 'Invalid year/month'}, status=400)
 
+    from . import services_submission_approval as subs_approval
+    held = 0
     for bank_id_str, count_val in submissions.items():
         try:
             bank_id = int(bank_id_str)
@@ -2466,15 +2468,23 @@ def save_submissions(request):
             approved = None if approved is None else max(0, int(approved))
         except (ValueError, TypeError, Bank.DoesNotExist):
             continue
-        _upsert_bank_submission(bank, year, month, fk_kwargs, count, approved)
+        # A change to a saved count waits for an approver (6 Dec 2026).
+        if subs_approval.save_or_request(request.user, bank, year, month, fk_kwargs,
+                                         count, approved, 'popup') == subs_approval.HELD:
+            held += 1
 
     # Re-calculate total commission after saving using the same tiered logic as the dashboard
     total_commission = _get_commission(year, month, currency=emp_currency, **{
         'employee' if emp_type == 'inhouse' else 'remote_employee': employee
     })
 
-    logger.info("Bank submissions saved for %s by %s", employee.name, request.user.username)
-    return JsonResponse({'success': True, 'total_commission': round(total_commission, 2)})
+    logger.info("Bank submissions saved for %s by %s (%d held for approval)",
+                employee.name, request.user.username, held)
+    return JsonResponse({
+        'success': True, 'total_commission': round(total_commission, 2), 'held': held,
+        'message': (f'{held} changed count(s) are waiting for an approver. '
+                    'Saved counts stay as they were until then.' if held else ''),
+    })
 
 
 # ============================================
@@ -2720,7 +2730,8 @@ def upload_submissions(request):
     # Preload active banks for fast lookup (case-insensitive)
     bank_map = {b.name.lower(): b for b in Bank.objects.filter(is_active=True)}
 
-    matched = 0
+    from . import services_submission_approval as subs_approval
+    matched = saved = held = 0
     unmatched_agents = set()
     unmatched_banks = set()
 
@@ -2769,7 +2780,12 @@ def upload_submissions(request):
                     approved = max(0, int(_v)) if _v is not None else 0
                 except (ValueError, TypeError):
                     approved = 0
-            _upsert_bank_submission(bank, year, month, fk_kwargs, max(0, count), approved)
+            outcome = subs_approval.save_or_request(
+                request.user, bank, year, month, fk_kwargs, max(0, count), approved, 'upload')
+            if outcome == subs_approval.HELD:
+                held += 1
+            elif outcome == subs_approval.APPLIED:
+                saved += 1
             matched += 1
 
     logger.info(
@@ -2781,6 +2797,9 @@ def upload_submissions(request):
         'success': True,
         'stats': {
             'matched': matched,
+            'saved': saved,
+            # Changes to counts already saved wait for an approver (6 Dec 2026).
+            'held_for_approval': held,
             'unmatched_agents': sorted(unmatched_agents),
             'unmatched_banks': sorted(unmatched_banks),
         },
@@ -2822,8 +2841,10 @@ def payroll_employee_update(request, emp_type, employee_id):
         return JsonResponse({'success': False, 'error': 'Invalid employee type'}, status=400)
 
     # Salary is entered on the profile's Salary tab only (decision, 6 Dec 2026).
-    from attendance.views.employee_management import _refuse_cycle_change, _refuse_salary_change
-    refused = _refuse_salary_change(emp, data) or _refuse_cycle_change((emp,), data)
+    from attendance.views.employee_management import (
+        _refuse_cycle_change, _refuse_employment_change, _refuse_salary_change)
+    refused = (_refuse_salary_change(emp, data) or _refuse_cycle_change((emp,), data)
+               or _refuse_employment_change((emp,), data))
     if refused:
         return JsonResponse({'success': False, 'error': refused}, status=400)
 

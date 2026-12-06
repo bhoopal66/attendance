@@ -81,8 +81,21 @@ NAV_SECTIONS = [
     ('upload',          'Upload Data',      'Data Upload'),
     ('management',      'Management Dashboard', 'Administration'),   # Phase 12
     ('audit_log',       'Audit Log',        'Administration'),        # Phase 13
+    # Approve hand marks, annual leave and changed bank counts (bhoopal,
+    # 6 Dec 2026: "super admin or admin"). Unrestricted super admins have it
+    # automatically; grant it to an admin on User Management.
+    ('approvals',       'Approvals',        'Administration'),
 ]
 NAV_SECTION_KEYS = {key for key, _, _ in NAV_SECTIONS}
+
+
+def can_approve(user):
+    """May this user approve held changes (marks, annual leave, bank counts)?
+
+    A super admin always may; another admin may once given the 'approvals'
+    section. Anyone who may approve also has their own changes applied at once.
+    """
+    return has_section_access(user, 'approvals')
 
 
 def has_section_access(user, section_key):

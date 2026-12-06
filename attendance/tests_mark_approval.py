@@ -107,7 +107,7 @@ class MarkApprovalTests(TestCase):
         self.assertEqual(self.client.get('/mark-approvals/').status_code, 403)
         self.client.force_login(self.boss)
         page = self.client.get('/report/')
-        self.assertContains(page, '1 hand-marked attendance day waiting for your approval')
+        self.assertContains(page, '1 change (hand marks, annual leave or bank counts) waiting for your approval')
         self.assertContains(self.client.get('/mark-approvals/'), 'In A')
 
     def test_approving_twice_is_refused(self):

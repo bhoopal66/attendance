@@ -181,7 +181,7 @@ def update_attendance(request):
 
         return JsonResponse({
             'success': True,
-            'message': ('Saved. The hand mark is waiting for a super admin to approve it.'
+            'message': ('Saved. The hand mark is waiting for an approver (a super admin or an admin with the Approvals section).'
                         if pending_mark else 'Attendance updated successfully'),
             'pending_mark': ({'id': pending_mark.id, 'requested': pending_mark.requested_mark}
                              if pending_mark else None),
@@ -535,7 +535,7 @@ def update_remote_attendance(request):
 
         return JsonResponse({
             'success': True,
-            'message': ('Saved. The hand mark is waiting for a super admin to approve it.'
+            'message': ('Saved. The hand mark is waiting for an approver (a super admin or an admin with the Approvals section).'
                         if pending_mark else 'Remote attendance updated successfully'),
             'pending_mark': ({'id': pending_mark.id, 'requested': pending_mark.requested_mark}
                              if pending_mark else None),
