@@ -1,8 +1,9 @@
 """Approval for hand-marked attendance days (bhoopal, 6 Dec 2026).
 
 A hand mark overrides the automatic attendance result and changes pay:
-in-house Half Day / Training (AttendanceRecord.is_half_day /
-is_training_day) and remote Half Day / Absent
+in-house Half Day / Training / Paid Leave (AttendanceRecord.is_half_day /
+is_training_day / is_paid_leave; Paid Leave added 6 Dec 2026: a paid leave
+day can be given in any month, but only with approval) and remote Half Day / Absent
 (RemoteCallRecord.manual_status). A mark made by anyone who is not a super
 admin (views.utils.is_super_admin) is stored as a pending
 AttendanceMarkRequest and changes nothing until a super admin approves it.
@@ -31,6 +32,8 @@ def needs_approval(user):
 def inhouse_mark(record):
     if record is None:
         return Req.MARK_NONE
+    if record.is_paid_leave:
+        return Req.MARK_PAID_LEAVE
     if record.is_training_day:
         return Req.MARK_TRAINING
     if record.is_half_day:
@@ -39,8 +42,8 @@ def inhouse_mark(record):
 
 
 def inhouse_flags(mark):
-    """(is_half_day, is_training_day) for a mark."""
-    return (mark == Req.MARK_HALF_DAY, mark == Req.MARK_TRAINING)
+    """(is_half_day, is_training_day, is_paid_leave) for a mark."""
+    return (mark == Req.MARK_HALF_DAY, mark == Req.MARK_TRAINING, mark == Req.MARK_PAID_LEAVE)
 
 
 def remote_mark(record):
@@ -104,14 +107,13 @@ def approve(req, actor):
         raise ValueError('This day is now a Sunday, holiday or leave day, so it cannot be marked. '
                          'Reject the request instead.')
     if req.is_inhouse:
-        half, training = inhouse_flags(req.requested_mark)
+        half, training, paid_leave = inhouse_flags(req.requested_mark)
         record, _ = AttendanceRecord.objects.get_or_create(employee=req.employee, date=req.date)
         before = inhouse_mark(record)
-        record.is_half_day, record.is_training_day = half, training
-        if half or training:
+        record.is_half_day, record.is_training_day, record.is_paid_leave = half, training, paid_leave
+        if half or training or paid_leave:
             # Half Day, Training, WFH and Paid Leave are mutually exclusive in the editor.
             record.is_work_from_home = False
-            record.is_paid_leave = False
         record.save()
         from .views.api import recalculate_monthly_summary
         recalculate_monthly_summary(req.employee, req.date.year, req.date.month)
