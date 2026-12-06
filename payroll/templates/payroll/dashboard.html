@@ -2975,6 +2975,7 @@ three shapes.
                     <input type="text" placeholder="Search by name…" oninput="filterTableByName('salesPerfRemoteTable', this.value)">
                 </div>
                 <span class="muted">{{ sales_perf_test_rows|length }} employee{{ sales_perf_test_rows|length|pluralize }}</span>
+                <button type="button" class="btn-print-rep" onclick="openModal('uploadSubsModal')" title="Upload bank counts from an Excel file. New counts save at once; changes to counts already saved wait for an approver.">&#8679; Upload bank counts</button>
             </div>
         </div>
         {% include "payroll/includes/category_legend.html" with active="sales-perf-remote" %}
@@ -3139,6 +3140,7 @@ three shapes.
                     {% if sales_perf_inhouse_totals.inr %}<span class="s-inr">₹ {{ sales_perf_inhouse_totals.inr|floatformat:2|intcomma }}</span>{% endif %}
                     {% if sales_perf_inhouse_totals.npr %}<span class="s-npr">Rs. {{ sales_perf_inhouse_totals.npr|floatformat:2|intcomma }}</span>{% endif %}
                 </div>
+                <button type="button" class="btn-print-rep" onclick="openModal('uploadSubsModal')" title="Upload bank counts from an Excel file. New counts save at once; changes to counts already saved wait for an approver.">&#8679; Upload bank counts</button>
                 <a class="btn-print-rep" href="?format=print&tab=sales-perf-inhouse&month={{ selected_month }}&year={{ selected_year }}" target="_blank">&#128424; Print</a>
             </div>
         </div>
@@ -3535,6 +3537,23 @@ three shapes.
         <div class="form-actions">
             <button class="btn btn-secondary" onclick="closeModal('bankModal')">Cancel</button>
             <button class="btn btn-primary" onclick="saveBankSubmissions()">Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- Upload bank counts (restored 6 Dec 2026) -->
+<div class="modal-overlay" id="uploadSubsModal">
+    <div class="modal" style="min-width:460px;max-width:620px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <div class="modal-title">Upload bank counts — {{ selected_month }}/{{ selected_year }}</div>
+            <span class="modal-close" onclick="closeModal('uploadSubsModal')">✕</span>
+        </div>
+        <p style="font-size:0.82rem;margin:0 0 10px;">Excel (.xlsx) with an <strong>Agent</strong> column (and optional <strong>Id</strong> = TCR ID), one <strong>&lt;Bank&gt; Ach</strong> column per bank, and optional <strong>&lt;Bank&gt; Approved</strong> columns. New counts save at once. A count that is already saved and would change waits for an approver.</p>
+        <input type="file" id="uploadSubsFile" accept=".xlsx" style="margin-bottom:12px;">
+        <div id="uploadSubsResult" style="display:none;padding:10px;border-radius:8px;font-size:0.82rem;margin-bottom:12px;"></div>
+        <div class="form-actions">
+            <button class="btn btn-secondary" onclick="closeModal('uploadSubsModal')">Close</button>
+            <button class="btn btn-primary" id="uploadSubsBtn" onclick="submitSubsUpload()">Upload</button>
         </div>
     </div>
 </div>
@@ -5178,8 +5197,43 @@ async function saveBankSubmissions() {
         }),
     });
     const data = await r.json();
-    if (data.success) { closeModal('bankModal'); location.reload(); }
+    if (data.success) {
+        if (data.held) alert(data.message);
+        closeModal('bankModal'); location.reload();
+    }
     else { alert(data.error || 'Failed to save submissions.'); }
+}
+
+function escapeHtml(v) {
+    return String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function submitSubsUpload() {
+    const fileInput = document.getElementById('uploadSubsFile');
+    const out = document.getElementById('uploadSubsResult');
+    if (!fileInput.files.length) { out.style.display = 'block'; out.textContent = 'Choose an .xlsx file first.'; return; }
+    const btn = document.getElementById('uploadSubsBtn');
+    btn.disabled = true; btn.textContent = 'Uploading…';
+    const fd = new FormData();
+    fd.append('file', fileInput.files[0]);
+    fd.append('year', SELECTED_YEAR);
+    fd.append('month', SELECTED_MONTH);
+    out.style.display = 'block';
+    try {
+        const r = await fetch('/payroll/api/upload-submissions/', {method: 'POST', headers: {'X-CSRFToken': getCsrf()}, body: fd});
+        const data = await r.json();
+        if (!data.success) { out.textContent = 'Error: ' + (data.error || 'upload failed'); btn.disabled = false; btn.textContent = 'Upload'; return; }
+        const st = data.stats;
+        let html = `<strong>${st.saved} count(s) saved.</strong>`;
+        if (st.held_for_approval) html += `<br><strong>${st.held_for_approval} change(s) to counts already saved are waiting for an approver.</strong> Those counts stay as they were until approved.`;
+        if (st.unmatched_agents.length) html += `<br>Not matched to an employee: ${st.unmatched_agents.map(escapeHtml).join(', ')}`;
+        if (st.unmatched_banks.length) html += `<br>Banks not found: ${st.unmatched_banks.map(escapeHtml).join(', ')}`;
+        out.innerHTML = html;
+        btn.textContent = 'Done';
+        if (st.saved) setTimeout(() => location.reload(), 2500);
+    } catch (e) {
+        out.textContent = 'Request failed. Please try again.'; btn.disabled = false; btn.textContent = 'Upload';
+    }
 }
 
 /* ---- Exchange Rate Modal ---- */

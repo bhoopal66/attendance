@@ -1,11 +1,11 @@
 {% extends 'attendance/base.html' %}
-{% block title %}Mark Approvals · Taamul People{% endblock %}
-{% block page_title %}Mark Approvals{% endblock %}
+{% block title %}Approvals · Taamul People{% endblock %}
+{% block page_title %}Approvals{% endblock %}
 {% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
 {% block content %}
 <div class="tp-wrap">
     <h1 class="tp-title">Hand-marked attendance waiting for approval</h1>
-    <p class="tp-sub">A hand mark (Half Day, Training, Paid Leave or Absent) overrides the automatic result and changes pay. Marks made by anyone who isn't a super admin wait here. Until you approve one, pay keeps the automatic result. Annual leave entered by anyone who isn't a super admin waits here too, and counts only once approved.</p>
+    <p class="tp-sub">A hand mark (Half Day, Training, Paid Leave or Absent) overrides the automatic result and changes pay. Marks made by anyone who can't approve wait here. Until you approve one, pay keeps the automatic result. Annual leave, and changes to bank counts that are already saved, wait here too when entered by anyone who can't approve. Super admins, and admins given the Approvals section, can approve; nobody can approve their own request.</p>
     {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
 
     <div class="tp-card">
@@ -71,12 +71,61 @@
     </div>
 
     <div class="tp-card">
+        <div class="tp-head">Bank count changes waiting ({{ bank_pending|length }})</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Employee</th><th>Bank · month</th><th>Saved now</th><th>Requested</th><th>Asked by</th><th>Decision</th></tr>
+                {% for r in bank_pending %}
+                <tr>
+                    <td>{{ r.person.name }}<div class="tp-muted">{% if r.is_inhouse %}In-house{% else %}Remote{% endif %}</div></td>
+                    <td>{{ r.bank.name }}<div class="tp-muted">{{ r.month }}/{{ r.year }} · {{ r.get_source_display }}</div></td>
+                    <td>{{ r.old_submission_count }} submitted · {{ r.old_approved_count }} approved</td>
+                    <td><strong>{{ r.new_submission_count }} submitted · {% if r.new_approved_count is None %}{{ r.old_approved_count }}{% else %}{{ r.new_approved_count }}{% endif %} approved</strong></td>
+                    <td>{{ r.requested_by }}<div class="tp-muted">{{ r.requested_at|date:"d M H:i" }}</div></td>
+                    <td>
+                        <form method="post" style="display:inline;">{% csrf_token %}
+                            <input type="hidden" name="kind" value="bank">
+                            <input type="hidden" name="request_id" value="{{ r.pk }}"><input type="hidden" name="action" value="approve">
+                            <button class="tp-btn" type="submit">Approve</button></form>
+                        <form method="post" style="display:inline-flex;gap:6px;margin-left:6px;">{% csrf_token %}
+                            <input type="hidden" name="kind" value="bank">
+                            <input type="hidden" name="request_id" value="{{ r.pk }}"><input type="hidden" name="action" value="reject">
+                            <input type="text" name="reason" required maxlength="255" placeholder="Reason" aria-label="Reason for rejecting"
+                                   style="padding:6px 8px;border:1px solid #d6d3d1;border-radius:8px;font-size:0.8rem;width:150px;">
+                            <button class="tp-btn secondary" type="submit">Reject</button></form>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="tp-muted">No bank count changes are waiting.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+
+    <div class="tp-card">
         <div class="tp-head">Recently decided</div>
         <div class="tp-body" style="padding:0;">
             <table class="tp-table">
                 <tr><th>Employee</th><th>Day</th><th>Requested</th><th>Outcome</th><th>By</th><th>Reason</th></tr>
                 {% for r in recent %}
                 <tr><td>{{ r.person.name }}</td><td>{{ r.date|date:"d M Y" }}</td><td>{{ r.get_requested_mark_display }}</td>
+                    <td>{{ r.get_status_display }}</td><td>{{ r.decided_by }}<div class="tp-muted">{{ r.decided_at|date:"d M H:i" }}</div></td>
+                    <td>{{ r.decision_reason }}</td></tr>
+                {% empty %}
+                <tr><td colspan="6" class="tp-muted">No decisions yet.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Bank count changes recently decided</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Employee</th><th>Bank · month</th><th>Change</th><th>Outcome</th><th>By</th><th>Reason</th></tr>
+                {% for r in bank_recent %}
+                <tr><td>{{ r.person.name }}</td><td>{{ r.bank.name }} · {{ r.month }}/{{ r.year }}</td>
+                    <td>{{ r.old_submission_count }} &rarr; {{ r.new_submission_count }}</td>
                     <td>{{ r.get_status_display }}</td><td>{{ r.decided_by }}<div class="tp-muted">{{ r.decided_at|date:"d M H:i" }}</div></td>
                     <td>{{ r.decision_reason }}</td></tr>
                 {% empty %}

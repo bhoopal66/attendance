@@ -238,7 +238,7 @@
     {% if pending_requests %}
     <div style="background:#FFF7ED;border:1px solid #FDBA74;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:0.85rem;color:#7C2D12;">
         <strong>{{ pending_requests|length }} annual leave entr{{ pending_requests|length|pluralize:"y,ies" }} waiting for approval.</strong>
-        Leave counts only once a super admin approves it.
+        Leave counts only once an admin with approval rights approves it.
         {% for r in pending_requests %}<div style="margin-top:4px;">{{ r.person.name }}: {{ r.start_date|date:"d M" }} &rarr; {{ r.end_date|date:"d M Y" }}, {% if r.is_paid %}paid {{ r.salary_percentage|floatformat:0 }}%{% else %}unpaid{% endif %} (asked by {{ r.requested_by }})</div>{% endfor %}
         {% if can_approve %}<div style="margin-top:6px;"><a href="{% url 'mark_approvals' %}" style="color:#C2410C;font-weight:600;">Review on the Approvals page &rarr;</a></div>{% endif %}
     </div>
@@ -349,7 +349,7 @@
                         {{ leave.admin_notes|default:"—" }}
                     </td>
                     <td>
-                        {% if can_approve %}<button class="btn-delete" onclick="deleteLeave({{ leave.id }}, '{{ leave.get_employee_name|escapejs }}')">Delete</button>{% endif %}
+                        {% if can_delete %}<button class="btn-delete" onclick="deleteLeave({{ leave.id }}, '{{ leave.get_employee_name|escapejs }}')">Delete</button>{% endif %}
                     </td>
                 </tr>
                 {% endfor %}

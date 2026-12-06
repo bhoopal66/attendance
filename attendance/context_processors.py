@@ -62,16 +62,18 @@ def global_period_processor(request):
 
 def mark_approvals_processor(request):
     """Pending hand-mark approvals, for super admins (bhoopal, 6 Dec 2026)."""
-    from .views.utils import is_super_admin
+    from .views.utils import can_approve
     user = getattr(request, 'user', None)
-    if user is None or not is_super_admin(user):
+    if user is None or not can_approve(user):
         return {'nav_is_super_admin': False, 'nav_mark_pending_count': 0}
     from .models import AnnualLeaveRequest, AttendanceMarkRequest
+    from payroll.models import BankSubmissionChangeRequest
     return {
         'nav_is_super_admin': True,
         # Hand marks plus annual leave waiting for approval (6 Dec 2026).
         'nav_mark_pending_count': AttendanceMarkRequest.objects.filter(
             status=AttendanceMarkRequest.STATUS_PENDING).count()
             + AnnualLeaveRequest.objects.filter(
-                status=AnnualLeaveRequest.STATUS_PENDING).count(),
+                status=AnnualLeaveRequest.STATUS_PENDING).count()
+            + BankSubmissionChangeRequest.objects.filter(status='pending').count(),
     }
