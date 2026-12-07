@@ -3,7 +3,7 @@
 A hand mark overrides the automatic attendance result and changes pay:
 in-house Half Day / Training / Paid Leave (AttendanceRecord.is_half_day /
 is_training_day / is_paid_leave; Paid Leave added 6 Dec 2026: a paid leave
-day can be given in any month, but only with approval) and remote Half Day / Absent
+day can be given in any month, but only with approval) and remote Present / Half Day / Absent
 (RemoteCallRecord.manual_status). A mark made by anyone who is not a super
 admin (views.utils.is_super_admin) is stored as a pending
 AttendanceMarkRequest and changes nothing until a super admin approves it.

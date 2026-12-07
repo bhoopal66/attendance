@@ -3624,7 +3624,8 @@ class AnnualLeaveRequest(models.Model):
 class AttendanceMarkRequest(models.Model):
     """A hand mark waiting for a super admin's approval (bhoopal, 6 Dec 2026).
 
-    A hand mark (in-house Half Day / Training / Paid Leave, remote Half Day / Absent)
+    A hand mark (in-house Half Day / Training / Paid Leave, remote Present /
+    Half Day / Absent)
     overrides the automatic result and changes pay, so one made by anyone
     other than a super admin is held here and changes nothing until a super
     admin approves it. A super admin's own mark applies at once and
@@ -3639,12 +3640,18 @@ class AttendanceMarkRequest(models.Model):
         (STATUS_REJECTED, 'Rejected'), (STATUS_SUPERSEDED, 'Superseded'),
     ]
     MARK_NONE = 'none'
+    # Remote Present (7 Dec 2026): pays a day worked without calls, so it is
+    # held for approval like every other mark. Same value as
+    # RemoteCallRecord.MANUAL_PRESENT: services_mark_approval passes the
+    # remote marks straight through.
+    MARK_PRESENT = 'present'
     MARK_HALF_DAY = 'half_day'
     MARK_TRAINING = 'training'
     MARK_ABSENT = 'absent'
     MARK_PAID_LEAVE = 'paid_leave'   # in-house calendar Paid Leave (bhoopal, 6 Dec 2026)
     MARK_CHOICES = [
-        (MARK_NONE, 'No mark (automatic)'), (MARK_HALF_DAY, 'Half Day'),
+        (MARK_NONE, 'No mark (automatic)'), (MARK_PRESENT, 'Present'),
+        (MARK_HALF_DAY, 'Half Day'),
         (MARK_TRAINING, 'Training'), (MARK_ABSENT, 'Absent'),
         (MARK_PAID_LEAVE, 'Paid Leave'),
     ]

@@ -29,10 +29,10 @@ class MarkApprovalTests(TestCase):
         body.update(flags)
         return self.client.post('/api/attendance/update/', json.dumps(body), content_type='application/json').json()
 
-    def _remote(self, user, mark):
+    def _remote(self, user, mark, talk_minutes=100, answered_calls=5):
         self.client.force_login(user)
-        body = dict(employee_id=self.rem.id, date=DAY.isoformat(), talk_minutes=100,
-                    answered_calls=5, manual_status=mark)
+        body = dict(employee_id=self.rem.id, date=DAY.isoformat(), talk_minutes=talk_minutes,
+                    answered_calls=answered_calls, manual_status=mark)
         return self.client.post('/api/remote/attendance/update/', json.dumps(body),
                                 content_type='application/json').json()
 
@@ -84,6 +84,33 @@ class MarkApprovalTests(TestCase):
         self._decide(AttendanceMarkRequest.objects.get(), 'approve')
         rec.refresh_from_db()
         self.assertEqual(rec.manual_status, 'absent')
+
+    def test_remote_present_waits_then_counts_as_a_worked_day(self):
+        # Present became a stored mark on 7 Dec 2026 (a day worked without
+        # calls). It pays a day the call figures would deduct, so from anyone
+        # who cannot approve it is held exactly like Half Day and Absent.
+        r = self._remote(self.hr, 'present', talk_minutes=0, answered_calls=0)
+        self.assertEqual(r['pending_mark']['requested'], 'present')
+        rec = RemoteCallRecord.objects.get(employee=self.rem, date=DAY)
+        self.assertIsNone(rec.manual_status)
+        self.assertEqual(rec.attendance_status, 'absent')  # no calls, and no mark yet
+        self.assertFalse(rec.counts_as_worked)
+        req = AttendanceMarkRequest.objects.get()
+        self.assertEqual((req.status, req.requested_mark), ('pending', 'present'))
+        self.assertEqual(req.get_requested_mark_display(), 'Present')
+        req.full_clean()  # 'present' is a mark the request model knows
+        self._decide(req, 'approve')
+        rec.refresh_from_db(); req.refresh_from_db()
+        self.assertEqual(req.status, 'approved')
+        self.assertEqual((rec.manual_status, rec.attendance_status), ('present', 'present'))
+        self.assertTrue(rec.counts_as_worked)
+        self.assertEqual(rec.answered_calls, 0)  # the call figures stay as they were
+
+    def test_remote_present_by_super_admin_applies_at_once(self):
+        self._remote(self.boss, 'present', talk_minutes=0, answered_calls=0)
+        rec = RemoteCallRecord.objects.get(employee=self.rem, date=DAY)
+        self.assertEqual((rec.manual_status, rec.attendance_status), ('present', 'present'))
+        self.assertFalse(AttendanceMarkRequest.objects.exists())
 
     def test_remote_approval_refused_once_day_became_leave(self):
         from attendance.models import AnnualLeave
