@@ -1807,15 +1807,19 @@ class RemoteCallRecord(models.Model):
         max_length=20, choices=ATTENDANCE_STATUS_CHOICES, default='absent'
     )
 
-    # HR's hand-marked status for the day (the remote day editor's Half Day /
-    # Absent buttons). Blank = the day is scored from the call figures. A mark
-    # is a human overriding the evidence, so it outranks every talk-time and
-    # connected-call rule at every scoring site, and the call figures stay
-    # untouched beneath it. CSV re-uploads write only call fields, so it
-    # survives them.
+    # HR's hand-marked status for the day (the remote day editor's Present /
+    # Half Day / Absent buttons). Blank = the day is scored from the call
+    # figures. A mark is a human overriding the evidence, so it outranks every
+    # talk-time and connected-call rule at every scoring site, and the call
+    # figures stay untouched beneath it. CSV re-uploads write only call
+    # fields, so it survives them. Present exists because people sometimes
+    # work a day without calls; before it was a mark, the Present button faked
+    # talk minutes and the next upload wiped them out.
+    MANUAL_PRESENT = 'present'
     MANUAL_HALF_DAY = 'half_day'
     MANUAL_ABSENT = 'absent'
     MANUAL_STATUS_CHOICES = [
+        (MANUAL_PRESENT, 'Present'),
         (MANUAL_HALF_DAY, 'Half Day'),
         (MANUAL_ABSENT, 'Absent'),
     ]
@@ -1902,16 +1906,25 @@ class RemoteCallRecord(models.Model):
     @property
     def counts_as_worked(self):
         """Was any of this day worked, on the fixed-salary rule? The connected-
-        call test, unless HR marked the day: a marked half day was worked (for
-        half), a marked absence was not, whatever the call figures say.
-        Querysets feeding it must also load `manual_status`.
+        call test, unless HR marked the day: a marked present or half day was
+        worked (a half day for half), a marked absence was not, whatever the
+        call figures say. Querysets feeding it must also load `manual_status`.
         """
         if self.manual_status:
-            return self.manual_status == self.MANUAL_HALF_DAY
+            return self.manual_status in (self.MANUAL_PRESENT, self.MANUAL_HALF_DAY)
         return self.has_connected_call
 
     def save(self, *args, **kwargs):
         self.attendance_status = self.calculate_attendance_status()
+        # The status is derived from the fields being saved, so it must be
+        # written with them. Django's update_or_create (which both CSV upload
+        # paths use) saves with update_fields = the fields it was given, so
+        # without this a re-upload stored the new call figures and silently
+        # kept the status from the first upload — the calendar then showed a
+        # day Present while payroll, which rescores the figures, deducted it.
+        update_fields = kwargs.get('update_fields')
+        if update_fields is not None and 'attendance_status' not in update_fields:
+            kwargs['update_fields'] = {*update_fields, 'attendance_status'}
         super().save(*args, **kwargs)
 
 
