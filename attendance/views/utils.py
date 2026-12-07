@@ -315,9 +315,10 @@ def compute_sales_performance_v2_days(employee, period_start, period_end, holida
                 needed = FRI_SAT_THRESHOLD / 2
             else:
                 needed = HALF_DAY_THRESHOLD
-            # A day HR marked replaces the talk-time test: a marked half day
-            # is the worked half, a marked absence is not.
-            worked = (manual == RemoteCallRecord.MANUAL_HALF_DAY) if manual else tvm >= needed
+            # A day HR marked replaces the talk-time test: a marked present or
+            # half day is the worked half, a marked absence is not.
+            worked = (manual in (RemoteCallRecord.MANUAL_PRESENT, RemoteCallRecord.MANUAL_HALF_DAY)
+                      if manual else tvm >= needed)
             if worked:
                 full_days += 1
                 classification = 'full'
@@ -361,7 +362,10 @@ def compute_sales_performance_v2_days(employee, period_start, period_end, holida
                 consecutive = 0
                 if is_new_joiner_month:
                     new_joiner_days += 1
-            if manual == RemoteCallRecord.MANUAL_HALF_DAY:
+            if manual == RemoteCallRecord.MANUAL_PRESENT:
+                full_days += 1
+                classification = 'full'
+            elif manual == RemoteCallRecord.MANUAL_HALF_DAY:
                 half_days += 1
                 classification = 'half'
             else:

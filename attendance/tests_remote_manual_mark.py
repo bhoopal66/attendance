@@ -245,7 +245,7 @@ class EditorTests(TestCase):
             'half_day')
 
     def test_rejects_unknown_status_sunday_and_approved_leave(self):
-        self.assertEqual(self._post(manual_status='present').status_code, 400)
+        self.assertEqual(self._post(manual_status='bogus').status_code, 400)
         self.assertEqual(self._post(day=SUN, manual_status='absent').status_code, 400)
         LeaveRequest.objects.create(
             remote_employee=self.emp, leave_type='casual', start_date=FRI, end_date=FRI,

@@ -1187,10 +1187,14 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
                 # Approved leave outranks a half mark, which can predate the
                 # approval: such a day is paid as leave below.
                 if r.manual_status:
-                    if (r.manual_status == RemoteCallRecord.MANUAL_HALF_DAY
-                            and r.date not in _approved_leave):
-                        half_days += 1
-                        _credited_dates.add(r.date)
+                    if r.date not in _approved_leave:
+                        if r.manual_status == RemoteCallRecord.MANUAL_PRESENT:
+                            present_days += 1
+                            _credited_dates.add(r.date)
+                            _full_dates.add(r.date)
+                        elif r.manual_status == RemoteCallRecord.MANUAL_HALF_DAY:
+                            half_days += 1
+                            _credited_dates.add(r.date)
                     continue
                 if not r.total_talk_duration:
                     continue

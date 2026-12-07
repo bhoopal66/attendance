@@ -419,7 +419,8 @@ def update_remote_attendance(request):
 
         if not employee_id or not date_str:
             return JsonResponse({'error': 'Missing required fields: employee_id, date'}, status=400)
-        if manual_status not in (None, RemoteCallRecord.MANUAL_HALF_DAY, RemoteCallRecord.MANUAL_ABSENT):
+        if manual_status not in (None, RemoteCallRecord.MANUAL_PRESENT,
+                                 RemoteCallRecord.MANUAL_HALF_DAY, RemoteCallRecord.MANUAL_ABSENT):
             return JsonResponse({'error': 'Invalid manual_status'}, status=400)
 
         record_date = datetime.datetime.strptime(date_str, '%Y-%m-%d').date()

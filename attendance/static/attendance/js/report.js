@@ -492,7 +492,7 @@ document.addEventListener('DOMContentLoaded', function () {
 let currentRemoteQuickMark = { present: null, calls: 0, seedMinutes: 0, seedCalls: 0 };
 let currentRemoteManualStatus = null;
 
-const REMOTE_QM_DEFAULT_HINT = 'Half Day and Absent are saved as HR marks; the call figures stay as they are.';
+const REMOTE_QM_DEFAULT_HINT = 'Present, Half Day and Absent are saved as HR marks; the call figures stay as they are.';
 
 function setRemoteQuickMarkHint(text) {
     const hint = document.getElementById('remoteQuickMarkHint');
@@ -509,34 +509,19 @@ function showRemoteQuickMark(kind) {
 /**
  * The remote day editor's three buttons.
  *
- * Half Day and Absent are stored marks (RemoteCallRecord.manual_status) that
- * outrank the call figures wherever the day is scored, so they apply to every
- * employee and day, and leave the figures alone. Clicking the active one
- * removes the mark. Present removes any mark and fills the call figures that
- * score a full day.
+ * Present, Half Day and Absent are all stored marks
+ * (RemoteCallRecord.manual_status) that outrank the call figures wherever the
+ * day is scored — calendar and payroll alike — so they apply to every employee
+ * and day, survive CSV re-uploads, and leave the figures alone. Clicking the
+ * active one removes the mark.
  */
 function quickMarkRemote(kind) {
-    const minutes = document.getElementById('remoteEditTalkMinutes');
-    const calls = document.getElementById('remoteEditAnsweredCalls');
     const qm = currentRemoteQuickMark;
+    // A mark leaves the day's figures alone.
+    document.getElementById('remoteEditTalkMinutes').value = qm.seedMinutes;
+    document.getElementById('remoteEditAnsweredCalls').value = qm.seedCalls;
 
-    if (kind === 'present') {
-        currentRemoteManualStatus = null;
-        // Only ever raised: real talk time above the target stays as it is.
-        if (qm.present !== null && !(parseInt(minutes.value, 10) >= qm.present)) minutes.value = qm.present;
-        if (qm.calls && !(parseInt(calls.value, 10) >= qm.calls)) calls.value = qm.calls;
-        setRemoteQuickMarkHint(qm.present !== null
-            ? qm.present + ' min — the least talk time that counts as a full day here.'
-            : 'Marked present: one answered call counts as a full day for this employee.');
-        showRemoteQuickMark('present');
-        return;
-    }
-
-    // Undo anything Present filled in: a mark leaves the day's figures alone.
-    minutes.value = qm.seedMinutes;
-    calls.value = qm.seedCalls;
-
-    const status = kind === 'half' ? 'half_day' : 'absent';
+    const status = { present: 'present', half: 'half_day', absent: 'absent' }[kind];
     if (currentRemoteManualStatus === status) {
         currentRemoteManualStatus = null;
         setRemoteQuickMarkHint('Mark removed — the day will be scored from its call figures.');
@@ -544,9 +529,11 @@ function quickMarkRemote(kind) {
         return;
     }
     currentRemoteManualStatus = status;
-    setRemoteQuickMarkHint(kind === 'half'
-        ? 'This day will count as a half day, whatever the call figures say.'
-        : 'This day will count as absent, whatever the call figures say.');
+    setRemoteQuickMarkHint({
+        present: 'This day will count as a full working day, whatever the call figures say.',
+        half: 'This day will count as a half day, whatever the call figures say.',
+        absent: 'This day will count as absent, whatever the call figures say.'
+    }[kind]);
     showRemoteQuickMark(kind);
 }
 
@@ -577,7 +564,7 @@ function openRemoteEditModal(employeeId, employeeName, day, talkMinutes, answere
         seedCalls: answeredCalls || 0
     };
     currentRemoteManualStatus = manualStatus || null;
-    showRemoteQuickMark({ half_day: 'half', absent: 'absent' }[currentRemoteManualStatus]);
+    showRemoteQuickMark({ present: 'present', half_day: 'half', absent: 'absent' }[currentRemoteManualStatus]);
     setRemoteQuickMarkHint(currentRemoteManualStatus
         ? 'Marked by HR. Click the highlighted button to remove the mark.'
         : REMOTE_QM_DEFAULT_HINT);

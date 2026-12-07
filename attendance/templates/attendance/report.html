@@ -703,7 +703,7 @@
                                             {{ day_info.answered_calls }}
                                         </span>
                                     </div>
-                                    <span class="cl cl-present">Present</span>
+                                    <span class="cl cl-present"{% if day_info.manual_status %} title="Marked present by HR"{% endif %}>Present{% if day_info.manual_status %} · HR{% endif %}</span>
                                 {% elif day_info.status == 'partial' %}
                                     <div class="ct">
                                         <span>{{ day_info.talk_minutes }} min</span>
@@ -951,5 +951,5 @@ document.addEventListener('keydown', function(e) {
     else if (e.key === 'ArrowRight') { navModal(1);  e.preventDefault(); }
 });
 </script>
-<script src="{% static 'attendance/js/report.js' %}?v=13"></script>
+<script src="{% static 'attendance/js/report.js' %}?v=14"></script>
 {% endblock %}
