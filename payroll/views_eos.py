@@ -156,6 +156,7 @@ def settlement_new(request, kind, pk):
                        exit_type=request.POST.get("exit_type", "resignation"))
             return render(request, "payroll/settlement_form.html", ctx)
         try:
+            SA.require_preparer(request.user)
             fs = S.create_settlement(person, rdate, request.user.get_username(),
                                      exit_type=request.POST.get("exit_type", "resignation"),
                                      unpaid_days=unpaid, include_unpaid_salary=inc,
@@ -205,7 +206,7 @@ def settlement_workflow(fs, unevaluated, user_is_hr=False, approval=None):
             nxt = (f"Cannot approve yet: {fs.regime_reason}. Set the employee's labour jurisdiction, "
                    "then cancel this draft and start a new one.")
         else:
-            nxt = "Check the lines, then press Send for approval (HR, then Director)."
+            nxt = "Accounts checks the lines, then presses Send for approval (HR check, then Admin)."
             if approval is not None and approval.status == "rejected":
                 rej = approval.steps.filter(decision="rejected").first()
                 if rej:
@@ -244,7 +245,8 @@ def settlement_detail(request, pk):
     can_decide = False
     if approval is not None and approval.status == "pending":
         step = approval.pending_step
-        can_decide = bool(step and SA.user_role(request.user) == step.role_required)
+        can_decide = (SA.can_decide_step(request.user, step)
+                      and request.user.get_username() != approval.submitted_by)
     return render(request, "payroll/settlement_detail.html", {
         "fs": fs, "lines": lines, "payments": payments, "paid": paid, "position": pos,
         "unevaluated": [l for l in lines if l.status == "unevaluated"],
@@ -254,7 +256,7 @@ def settlement_detail(request, pk):
         "close_eligible_from": fs.close_eligible_from, "can_close": fs.can_close,
         "user_is_hr": is_hr(request.user), "user_is_admin": is_admin(request.user),
         "approval": approval, "approval_steps": list(approval.steps.all()) if approval else [],
-        "can_decide": can_decide,
+        "can_decide": can_decide, "can_prepare": SA.can_prepare(request.user),
         "workflow": settlement_workflow(fs, [l for l in lines if l.status == "unevaluated"], is_hr(request.user),
                                         approval=approval),
     })
@@ -271,6 +273,7 @@ def settlement_add_line(request, pk):
     try:
         if amount is None:
             raise S.SettlementError("Amount is required.")
+        SA.require_preparer(request.user)
         SA.guard_editable(fs)
         S.add_manual_line(fs, request.POST.get("label", ""), amount, request.POST.get("reason", ""),
                           request.user.get_username())
@@ -289,6 +292,7 @@ def settlement_resolve_line(request, pk):
     try:
         if amount is None:
             raise S.SettlementError("Amount is required.")
+        SA.require_preparer(request.user)
         SA.guard_editable(fs)
         S.resolve_unevaluated(fs, request.POST.get("code", ""), amount, request.POST.get("reason", ""),
                               request.user.get_username())
@@ -302,10 +306,11 @@ def settlement_resolve_line(request, pk):
 @_gate
 @require_POST
 def settlement_approve(request, pk):
-    """Sends the draft for approval (HR, then Director). The settlement itself is
+    """Accounts sends the draft for approval (HR check, then Admin). The settlement itself is
     approved by the applier once the last step says yes (services_settlement_approval)."""
     fs = get_object_or_404(FinalSettlement, pk=pk)
     try:
+        SA.require_preparer(request.user)
         req = SA.submit(fs, request.user.get_username())
         step = req.pending_step
         messages.success(request, f"Settlement #{fs.pk} sent for approval. "
@@ -342,6 +347,7 @@ def settlement_approval_decide(request, pk):
 def settlement_approval_withdraw(request, pk):
     fs = get_object_or_404(FinalSettlement, pk=pk)
     try:
+        SA.require_preparer(request.user)
         SA.withdraw(fs, request.user.get_username(), request.POST.get("reason", ""))
         messages.success(request, "Approval request withdrawn. You can change the settlement and send it again.")
     except S.SettlementError as e:
@@ -355,6 +361,7 @@ def settlement_approval_withdraw(request, pk):
 def settlement_cancel(request, pk):
     fs = get_object_or_404(FinalSettlement, pk=pk)
     try:
+        SA.require_preparer(request.user)
         S.cancel(fs, request.user.get_username(), request.POST.get("reason", ""))
         if SA.pending_request(fs) is not None:
             SA.withdraw(fs, request.user.get_username(), "settlement cancelled")

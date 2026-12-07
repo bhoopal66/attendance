@@ -1,14 +1,18 @@
-"""Settlement approval chain: HR approves, then a Director (bhoopal, 7 Dec 2026).
+"""Settlement workflow: Accounts prepares, HR checks, Admin approves (bhoopal, 7 Dec 2026).
 
 Built on the app's approval engine (attendance.services_approvals) rather than a
 second one. Pressing Approve on a draft settlement now *submits* it; each step's
 approver decides on the settlement page; only when the last step approves does
 the registered applier call services_eos.approve(), which is unchanged.
 
-Who may decide a step: a user whose UserProfile.role matches the step's role
-(hr_admin, then exec_director by default; the chain is editable in Django
-admin as ApprovalChain "final_settlement"). One person cannot decide two steps
-of the same request, so the two sign-offs are always two people.
+Who prepares (start, add/resolve lines, send, withdraw, cancel): a user with
+the Accounts role, or a super admin.
+Who may decide a step: a user whose UserProfile.role matches the step's role,
+except the special role "super_admin", which means an unrestricted superuser
+(views.utils.is_super_admin). Default chain: hr_admin ("HR check"), then
+super_admin ("Admin"); editable in Django admin as ApprovalChain
+"final_settlement". The preparer cannot decide any step, and one person cannot
+decide two steps, so it is always three different people.
 
 While a request is pending the settlement's figures are frozen: adding or
 resolving lines is refused until the request is withdrawn, and the applier
@@ -25,7 +29,8 @@ from . import services_eos as S
 
 REQUEST_TYPE = "final_settlement"
 
-DEFAULT_CHAIN = [(1, "hr_admin", "HR"), (2, "exec_director", "Director")]
+SUPER_ADMIN = "super_admin"
+DEFAULT_CHAIN = [(1, "hr_admin", "HR check"), (2, SUPER_ADMIN, "Admin")]
 
 
 class ApprovalError(S.SettlementError):
@@ -50,6 +55,25 @@ def latest_request(fs):
 def user_role(user):
     p = getattr(user, "profile", None)
     return (getattr(p, "role", "") or "") if p is not None else ""
+
+
+def can_prepare(user):
+    from attendance.views.utils import is_super_admin
+    return user_role(user) == "accounts" or is_super_admin(user)
+
+
+def require_preparer(user):
+    if not can_prepare(user):
+        raise ApprovalError("Only Accounts (or a super admin) prepares settlements.")
+
+
+def can_decide_step(user, step):
+    if step is None:
+        return False
+    if step.role_required == SUPER_ADMIN:
+        from attendance.views.utils import is_super_admin
+        return is_super_admin(user)
+    return user_role(user) == step.role_required
 
 
 def check_approvable(fs):
@@ -92,7 +116,7 @@ def submit(fs, actor):
     except ValidationError as e:
         raise ApprovalError(" ".join(e.messages))
     S.A.audit(actor, "update", fs, changes={"approval_request": req.pk},
-              note="Sent for approval (HR, then Director)")
+              note="Sent for approval (HR check, then Admin)")
     return req
 
 
@@ -103,17 +127,18 @@ def decide(fs, user, approved, comments=""):
     if req is None:
         raise ApprovalError("Nothing is waiting for approval on this settlement.")
     step = req.pending_step
-    role = user_role(user)
-    if role != step.role_required:
+    if not can_decide_step(user, step):
         raise ApprovalError(f"This step is waiting for {step.label or step.role_required}. "
                             "Your user does not have that role.")
     name = user.get_username()
+    if name == req.submitted_by:
+        raise ApprovalError("You prepared this settlement. A different person must check and approve it.")
     if req.steps.filter(decided_by=name).exclude(decision=ApprovalStep.DECISION_PENDING).exists():
         raise ApprovalError("You already approved an earlier step. A different person must approve this one.")
     if not approved and not (comments or "").strip():
         raise ApprovalError("Give a reason for rejecting.")
     try:
-        AP.decide(req, name, approved, comments=comments, role=role)
+        AP.decide(req, name, approved, comments=comments)
     except ValidationError as e:
         raise ApprovalError(" ".join(e.messages))
     req.refresh_from_db()

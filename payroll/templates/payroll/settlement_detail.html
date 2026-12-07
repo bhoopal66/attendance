@@ -32,7 +32,7 @@
           <button class="eos-btn danger" name="decision" value="reject">Reject</button>
         </form>
         {% endif %}
-        <form method="post" action="{% url 'settlement_approval_withdraw' fs.pk %}">{% csrf_token %}<button class="eos-btn sec">Withdraw request</button></form>
+        {% if can_prepare %}<form method="post" action="{% url 'settlement_approval_withdraw' fs.pk %}">{% csrf_token %}<button class="eos-btn sec">Withdraw request</button></form>{% endif %}
       </div>
       {% endif %}
     </div>
@@ -111,7 +111,7 @@
 
   <div class="eos-card" style="display:flex;gap:10px">
     {% if fs.status == "draft" %}
-      {% if not approval or approval.status != "pending" %}<form method="post" action="{% url 'settlement_approve' fs.pk %}">{% csrf_token %}<button class="eos-btn" {% if workflow.blocked %}disabled title="{{ workflow.next }}"{% endif %}>Send for approval</button></form>{% endif %}
+      {% if can_prepare and not approval or can_prepare and approval.status != "pending" %}<form method="post" action="{% url 'settlement_approve' fs.pk %}">{% csrf_token %}<button class="eos-btn" {% if workflow.blocked %}disabled title="{{ workflow.next }}"{% endif %}>Send for approval</button></form>{% endif %}
       <form method="post" action="{% url 'settlement_cancel' fs.pk %}" style="display:flex;gap:6px">{% csrf_token %}<input name="reason" placeholder="Cancellation reason" required><button class="eos-btn danger">Cancel</button></form>
     {% elif fs.status == "approved" %}
       <form method="post" action="{% url 'settlement_cancel' fs.pk %}" style="display:flex;gap:6px">{% csrf_token %}<input name="reason" placeholder="Cancellation reason" required><button class="eos-btn danger">Cancel (no payments yet)</button></form>
