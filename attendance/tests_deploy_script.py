@@ -13,7 +13,9 @@ commit the tests ran on.
 The script under test is the one that deploys production, so the harness does
 not trust it to stay in the scratch folder. Every stand-in refuses to run
 anywhere else, git included, and a refusal fails the test. Two tests at the
-end check that the refusal works.
+end check that the refusal works. It is a tripwire, not a sandbox: a script
+that called /usr/bin/git by its full path, or deleted files with rm, would
+not meet a stand-in at all.
 """
 import os
 import shutil
@@ -49,10 +51,18 @@ case "$*" in *"${SUDO_FAILS_ON:-no such command}"*) exit 1 ;; esac
     'python': 'echo "python $*" >> "$CALLS"',
     'curl': 'echo curl >> "$CALLS"; printf %s "${HTTP_CODE:-200}"; exit "${CURL_EXIT:-0}"',
     'sleep': ':',
-    # The real git, but only for paths inside the scratch folder.
+    # The real git, but only for paths inside the scratch folder: no other
+    # folder, no remote address, no repository named through the environment.
     'git': '''
+if [ -n "${GIT_DIR:-}${GIT_WORK_TREE:-}" ]; then
+  echo "GUARD: git was pointed elsewhere through GIT_DIR or GIT_WORK_TREE" >> "$CALLS"; exit 97
+fi
 for arg in "$@"; do
   path=${arg#--*=}
+  case "$path" in
+    *://* | *@*:*)
+      echo "GUARD: git was given a remote address: $arg" >> "$CALLS"; exit 97 ;;
+  esac
   case "$path" in
     */* | ..)
       case "$(realpath -m -- "$path")/" in
@@ -202,6 +212,23 @@ class DeployScriptTests(SimpleTestCase):
         self._assert_stopped_untouched(self._deploy(GITHUB_SHA=side), 'not on main')
         self.assertEqual(self._head(), self.first)
 
+    def test_a_commit_the_server_cannot_reach_by_moving_forward_is_refused(self):
+        # The server runs a commit that reached main through a merge. An old job
+        # is run again for a commit on the other side of that merge.
+        self._git('checkout', '-q', '-b', 'side', self.first, cwd=self.dev)
+        (self.dev / 'side.txt').write_text('made on a branch\n')
+        self._git('add', '-A', cwd=self.dev)
+        self._git('commit', '-q', '-m', 'made on a branch', cwd=self.dev)
+        on_the_server = self._git('rev-parse', 'HEAD', cwd=self.dev)
+        self._git('checkout', '-q', 'main', cwd=self.dev)
+        self._git('merge', '-q', '--no-ff', '-m', 'merge the branch', 'side', cwd=self.dev)
+        self._git('push', '-q', 'origin', 'main', cwd=self.dev)
+        self._git('fetch', '-q', 'origin', cwd=self.app)
+        self._git('merge', '-q', '--ff-only', on_the_server, cwd=self.app)
+
+        self._assert_stopped_untouched(self._deploy(GITHUB_SHA=self.second), 'cannot reach it')
+        self.assertEqual(self._head(), on_the_server)
+
     def test_a_failed_backup_stops_it_before_the_pull(self):
         run = self._deploy(SUDO_FAILS_ON='backup_db.sh')
         self.assertNotEqual(run.returncode, 0)
@@ -252,6 +279,10 @@ class DeployScriptTests(SimpleTestCase):
             f'    (root) NOPASSWD: {restart}\n',               # no backup
             f'    (root) NOPASSWD: {restart}, PASSWD: ALL\n',  # "ALL" here still asks for a password
             f'    (www-data) NOPASSWD: {self.backup}, {restart}\n',     # not as root
+            f'    (rootless) NOPASSWD: {self.backup}, {restart}\n',     # nor as someone whose name starts with it
+            f'    (root) NOPASSWD: {self.backup}, {restart}\n    (ALL : ALL) ALL\n',   # the last rule wins, and it asks
+            f'    (root) NOPASSWD: ALL, !{restart}\n',                  # given, then taken away
+            f'    (ALL) NOPASSWD: {self.backup}, /usr/bin/journalctl ALL\n',     # "ALL" as an argument is not ALL
         ):
             with self.subTest(rules=rules.strip()):
                 self.rules.write_text(rules)
@@ -289,7 +320,7 @@ class DeployScriptTests(SimpleTestCase):
         self._assert_stopped_untouched(self._deploy(), 'git cannot read')
 
     def test_a_mistyped_or_extra_option_does_not_deploy(self):
-        for options in (['--chek'], ['--check', '--now'], ['', '--check']):
+        for options in (['--chek'], ['--check', '--now'], ['', '--check'], ['']):
             with self.subTest(options=options):
                 self._assert_stopped_untouched(self._deploy(*options), 'option')
                 self.assertEqual(self._head(), self.first)
@@ -327,10 +358,14 @@ class DeployScriptTests(SimpleTestCase):
             ['-C', '..', 'status'],
             [f'--git-dir={self.dev}/.git', 'log'],
             ['push', str(self.tmp / 'origin.git'), 'HEAD:refs/heads/from-the-server'],
+            ['push', 'https://example.invalid/someone/repo.git', 'HEAD'],
+            ['push', 'git@example.invalid:someone/repo.git', 'HEAD'],
         )
         for args in outside:
             with self.subTest(args=args):
                 self.assertEqual(subprocess.run([git, *args], cwd=self.app, env=env, capture_output=True).returncode, 97)
-        self.assertEqual(len(self._calls()), len(outside))
+        elsewhere = subprocess.run([git, 'status'], cwd=self.app, env=env | {'GIT_DIR': f'{self.dev}/.git'}, capture_output=True)
+        self.assertEqual(elsewhere.returncode, 97)
+        self.assertEqual(len(self._calls()), len(outside) + 1)
         inside = subprocess.run([git, 'rev-parse', 'HEAD'], cwd=self.app, env=env, capture_output=True, text=True)
         self.assertEqual(inside.stdout.strip(), self.first)

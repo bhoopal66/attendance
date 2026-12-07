@@ -99,10 +99,10 @@ sudo journalctl -u attendance -f
 Django's runner discovers `test*.py` inside each app, so the `tests_*.py` suites are picked up automatically.
 
 ```bash
-python manage.py test                                    # everything — 307 tests, all green (SQLite, ~2.5 min)
+python manage.py test                                    # everything — 308 tests, all green (SQLite, ~2.5 min)
 python manage.py test attendance.tests_half_day_leave    # half-day leave end to end (29 tests)
 python manage.py test payroll.tests_eos_lifecycle        # EOS lifecycle (D19/D22)
-python manage.py test attendance.tests_deploy_script     # ops/deploy.sh against a scratch repository (20 tests; 2 need root, skipped otherwise)
+python manage.py test attendance.tests_deploy_script     # ops/deploy.sh against a scratch repository (21 tests; 2 need root, skipped otherwise)
 PYTHONPATH=payroll python tests/eos_rules_test.py        # pure EOS rules, no Django (79 checks)
 ```
 

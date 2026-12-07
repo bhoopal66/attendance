@@ -41,11 +41,10 @@ SETTINGS=${DEPLOY_SETTINGS:-attendance_project.settings.production}
 
 stop() { echo "deploy STOPPED: $*" >&2; exit 1; }
 
-# A mistyped --check must not turn into a deploy.
-[ $# -le 1 ] || stop "too many options. The only option is --check."
-case "${1:-}" in
-  '' | --check) ;;
-  *) stop "unknown option '$1'. The only option is --check." ;;
+# A mistyped, extra or empty option must not turn into a deploy.
+case "$#:${1-}" in
+  0: | 1:--check) ;;
+  *) stop "the only option is --check, and this was given: '$*'" ;;
 esac
 
 cd "$APP"
@@ -78,15 +77,20 @@ if [ -n "$dirty" ]; then
   exit 1
 fi
 
-# One line of `sudo -l` per rule. The rule must run the command as root, with
-# NOPASSWD, and with no later tag (PASSWD:) between that and the command.
+# `sudo -l` prints one rule per line, and sudo obeys the LAST rule that names a
+# command. So that is the one judged: it must run the command as root, with
+# NOPASSWD, with no other tag (PASSWD:) in between, and must not take the
+# command away again (!command).
 rules=$(sudo -n -l 2>/dev/null || true)
 passwordless() {
-  grep -Eq "^[[:space:]]*\((root|ALL)[^)]*\) ([A-Z_]+: )*NOPASSWD:( [A-Z_]+:)*[^:]*[ ,](ALL|$1)(,|\$)" <<<"$rules"
+  local runas='^[[:space:]]*\((root|ALL)( : [^)]*)?\)' entry="(ALL|$1)(,|\$)" last
+  last=$(grep -E "$runas(.*[:,])? !?$entry" <<<"$rules" | tail -n 1) || true
+  grep -Eq "$runas( [A-Z_]+:)* NOPASSWD:( [A-Z_]+:)*( [^:,]*,)* $entry" <<<"$last" \
+    && ! grep -Eq "[:,] !$entry" <<<"$last"
 }
 if ! passwordless "$APP/ops/backup_db.sh" || ! passwordless "(/usr)?/bin/systemctl restart $SERVICE"; then
   stop "$me needs password-free sudo for the backup and for the restart, and has not got it.
-As root, run  visudo -f /etc/sudoers.d/attendance-deploy  and add this one line:
+As root, run  visudo -f /etc/sudoers.d/attendance-deploy  (rules in that folder come last, and the last one wins) and add this one line:
   $me ALL=(root) NOPASSWD: $APP/ops/backup_db.sh, /usr/bin/systemctl restart $SERVICE"
 fi
 
@@ -112,6 +116,8 @@ if [ "$target" != "$(git rev-parse HEAD)" ] && git merge-base --is-ancestor "$ta
   echo "== $(git rev-parse --short "$target") is older than what this server already runs. Nothing to deploy."
   exit 0
 fi
+git merge-base --is-ancestor HEAD "$target" \
+  || stop "commit $wanted is on main, but this server cannot reach it by moving forward. Deploy the tip of main instead: run the workflow by hand from the Actions tab."
 echo "== to deploy: $(git rev-parse --short "$target")"
 
 if [ "${1:-}" = --check ]; then
@@ -141,7 +147,7 @@ sleep 5
 systemctl is-active "$SERVICE" \
   || { echo "deploy FAILED: $SERVICE is not running after the restart. See  journalctl -u $SERVICE -n 50" >&2; exit 1; }
 
-code=$(curl -s -o /dev/null -w '%{http_code}' "$HEALTH_URL" || true)
+code=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' "$HEALTH_URL" || true)
 echo "== $HEALTH_URL -> $code"
 [ "$code" = 200 ] || { echo "deploy FAILED: login page returned ${code:-nothing}" >&2; exit 1; }
 echo "== deploy OK"
