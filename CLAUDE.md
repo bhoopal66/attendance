@@ -99,9 +99,10 @@ sudo journalctl -u attendance -f
 Django's runner discovers `test*.py` inside each app, so the `tests_*.py` suites are picked up automatically.
 
 ```bash
-python manage.py test                                    # everything — 282 tests, all green (SQLite, ~2.5 min)
+python manage.py test                                    # everything — 300 tests, all green (SQLite, ~2.5 min)
 python manage.py test attendance.tests_half_day_leave    # half-day leave end to end (29 tests)
 python manage.py test payroll.tests_eos_lifecycle        # EOS lifecycle (D19/D22)
+python manage.py test attendance.tests_deploy_script     # ops/deploy.sh against a scratch repository (15 tests; 2 need root, skipped otherwise)
 PYTHONPATH=payroll python tests/eos_rules_test.py        # pure EOS rules, no Django (79 checks)
 ```
 
@@ -241,7 +242,7 @@ Use these instead of the single-employee variants whenever rendering a full mont
 **Payroll (`payroll/models.py`):**
 - `PayrollAdjustment` - Monthly incentives/reductions per employee (both in-house and remote). **Legacy and closed to new entries** — a separate table from `DeductionEntry` that the Deductions ledger never reads. See [Payroll Adjustments](#payroll-adjustments-legacy-closed-to-new-entries) before touching anything that sums it.
 - `Bank` - Bank with AED and optional INR per-account charge; `charge_for_currency()` returns the right rate
-- `BankSubmission` - Per-employee-per-month submission count per bank; unique per (employee, bank, year, month)
+- `BankSubmission` - Per-employee-per-month submission count per bank; unique per (employee, bank, year, month). A first count saves at once; a change to a saved count is held as a `BankSubmissionChangeRequest` until an approver decides (`services_submission_approval.py`, 6 Dec 2026). Counts for a **closed month** — the employee's salary marked paid, the month frozen, or its payroll run approved — cannot change at all, from the pop-up, the upload or an approval, and a pending request for one can only be rejected (`month_locked`; pinned by `PaidMonthLockTests`). To correct such a count, reopen the month first.
 - `DeductionEntry` - Deduction or addition (determined by `entry_type` property); can be split over N months; `installment_amount = total / split_months`; `is_active_in(year, month)` checks if a month falls in the split range
 - `DeductionCarryover` - Auto-created when net salary would go negative; `overflow_amount` carries into the following month
 - `ExchangeRate` - 1 AED = N units of foreign currency, stored per currency per month; to convert foreign → AED: `amount / rate`
@@ -674,6 +675,18 @@ DJANGO_SETTINGS_MODULE=attendance_project.settings.production python manage.py m
 DJANGO_SETTINGS_MODULE=attendance_project.settings.production python manage.py collectstatic --noinput
 sudo systemctl restart attendance
 ```
+
+### Automatic deploy from GitHub (built, switched off)
+
+`.github/workflows/deploy.yml` runs the test suite on every push and pull request. Its second job would deploy `main` to this server by running `ops/deploy.sh` on a self-hosted runner. **It has never run and it is off**: no runner is installed, the `DEPLOY_ENABLED` repository variable is unset, and the job refuses to run while the repository is public. Before turning it on:
+
+- **Make the repository private first.** A self-hosted runner on a public repository runs what a stranger's pull request tells it to run, on the server that holds the payroll. On 7 Dec 2026 the repository was public.
+- **Turning it on is the switch.** From then on every push to `main` migrates the live database and restarts the live app. Do it only after the version on `main` has been checked by hand on the verification copy.
+- Run `bash ops/deploy.sh --check` as `ubuntu`. It changes nothing and names what is missing. On 7 Dec 2026 that was three things: 17,000 root-owned files in the app folder (sessions here run as root; `chown -R ubuntu: /home/ubuntu/attendance`), no password-free sudo for the backup and the restart, and two commits on the server that `main` lacked. A private repository also needs a read-only deploy key for the live folder.
+
+`ops/deploy.sh` checks all of that before it touches anything, because nothing is rolled back: a deploy that stops between the pull and the restart leaves new code on disk under the old running app. It deploys the commit the tests ran on (`GITHUB_SHA`), never a later `main`. `DEPLOY_APP` / `DEPLOY_SERVICE` / `DEPLOY_HEALTH_URL` / `DEPLOY_SETTINGS` point it at another copy; `attendance/tests_deploy_script.py` uses them to run the real script against a scratch repository, with `sudo`, `systemctl`, `pip`, `python` and `curl` replaced by recording stand-ins. **Unset, they mean the live app**, so never run the script without `--check` unless a deploy is what you mean.
+
+The sudo rule it asks for lets `ubuntu` run, as root, a script that `ubuntu` can also edit; the nightly backup cron has the same property. Acceptable while `ubuntu` is the only administrator; move `backup_db.sh` out of the app folder if that changes.
 
 The old port-8000 deployment at `/var/www/attendance` is **retired** — no systemd unit, and its data parked in `attendance_db_retired_20260930`; not to be deployed to or queried (see the same warning). `DEPLOYMENT.md` is kept as the reference for how this stack was originally built, and carries a banner saying so.
 

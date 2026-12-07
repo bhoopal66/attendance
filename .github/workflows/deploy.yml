@@ -1,8 +1,20 @@
 name: Test and deploy
 
 # Every push and PR runs the test suite. On main, once tests pass, the live
-# server deploys itself (ops/deploy.sh). Can also be run by hand from the
-# Actions tab.
+# server deploys itself (ops/deploy.sh): the commit the tests ran on, not a
+# later one. Can also be run by hand from the Actions tab.
+#
+# DEPLOYS ARE OFF until the one-time setup below is done; until then only the
+# tests run. Two things come before any of it:
+#
+#   * The repository must be PRIVATE. A self-hosted runner on a public
+#     repository runs what a stranger's pull request tells it to run, on the
+#     server that holds the payroll. The deploy job below refuses to run while
+#     the repository is public, but that does not protect a runner that is
+#     already registered: make the repository private BEFORE step 1.
+#   * Switching deploys on switches the live app to whatever main holds, at the
+#     next push. Do it only after that version has been checked by hand on the
+#     verification copy.
 #
 # The server is on a private office network (172.16.x), so GitHub's own
 # machines can't reach it over SSH. Instead the deploy job runs on a
@@ -12,9 +24,17 @@ name: Test and deploy
 #      Follow the commands it shows on the server as the ubuntu user, add
 #      the label  attendance-prod , then install it as a service
 #      (sudo ./svc.sh install ubuntu && sudo ./svc.sh start).
-#   2. GitHub: Settings > Secrets and variables > Actions > Variables:
+#   2. Server, as root: give ubuntu the whole app folder, and password-free
+#      sudo for exactly the two commands a deploy needs.
+#        chown -R ubuntu: /home/ubuntu/attendance
+#        visudo -f /etc/sudoers.d/attendance-deploy      and add the one line
+#        ubuntu ALL=(root) NOPASSWD: /home/ubuntu/attendance/ops/backup_db.sh, /usr/bin/systemctl restart attendance
+#   3. Server, as ubuntu, from any up-to-date checkout:
+#        bash ops/deploy.sh --check
+#      It changes nothing and says what is still missing. A private repository
+#      also needs a read-only deploy key for the live folder; the check says so.
+#   4. GitHub: Settings > Secrets and variables > Actions > Variables:
 #      add DEPLOY_ENABLED = true.
-# Until DEPLOY_ENABLED is true the deploy job is skipped and only tests run.
 
 on:
   push:
@@ -42,7 +62,7 @@ jobs:
     needs: test
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-      && vars.DEPLOY_ENABLED == 'true'
+      && vars.DEPLOY_ENABLED == 'true' && github.event.repository.private
     runs-on: [self-hosted, attendance-prod]
     environment: production
     concurrency:
@@ -52,5 +72,6 @@ jobs:
       - uses: actions/checkout@v4
       # Runs the script from this checkout (the version being deployed), not
       # from the live directory, which the script itself updates mid-run.
+      # GITHUB_SHA tells it which commit the tests above passed on.
       - name: Deploy
         run: bash ops/deploy.sh
