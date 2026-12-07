@@ -2462,7 +2462,7 @@ def save_submissions(request):
         return JsonResponse({'success': False, 'error': 'Invalid year/month'}, status=400)
 
     from . import services_submission_approval as subs_approval
-    held = 0
+    held = locked = 0
     for bank_id_str, count_val in submissions.items():
         try:
             bank_id = int(bank_id_str)
@@ -2473,9 +2473,12 @@ def save_submissions(request):
         except (ValueError, TypeError, Bank.DoesNotExist):
             continue
         # A change to a saved count waits for an approver (6 Dec 2026).
-        if subs_approval.save_or_request(request.user, bank, year, month, fk_kwargs,
-                                         count, approved, 'popup') == subs_approval.HELD:
+        outcome = subs_approval.save_or_request(request.user, bank, year, month, fk_kwargs,
+                                                count, approved, 'popup')
+        if outcome == subs_approval.HELD:
             held += 1
+        elif outcome == subs_approval.LOCKED:
+            locked += 1
 
     # Re-calculate total commission after saving using the same tiered logic as the dashboard
     total_commission = _get_commission(year, month, currency=emp_currency, **{
@@ -2484,10 +2487,15 @@ def save_submissions(request):
 
     logger.info("Bank submissions saved for %s by %s (%d held for approval)",
                 employee.name, request.user.username, held)
+    message = []
+    if held:
+        message.append(f'{held} changed count(s) are waiting for an approver. '
+                       'Saved counts stay as they were until then.')
+    if locked:
+        message.append(f'{locked} count(s) not changed: ' + subs_approval.LOCKED_MESSAGE)
     return JsonResponse({
         'success': True, 'total_commission': round(total_commission, 2), 'held': held,
-        'message': (f'{held} changed count(s) are waiting for an approver. '
-                    'Saved counts stay as they were until then.' if held else ''),
+        'locked': locked, 'message': ' '.join(message),
     })
 
 
@@ -2735,7 +2743,7 @@ def upload_submissions(request):
     bank_map = {b.name.lower(): b for b in Bank.objects.filter(is_active=True)}
 
     from . import services_submission_approval as subs_approval
-    matched = saved = held = 0
+    matched = saved = held = locked = 0
     unmatched_agents = set()
     unmatched_banks = set()
 
@@ -2788,6 +2796,8 @@ def upload_submissions(request):
                 request.user, bank, year, month, fk_kwargs, max(0, count), approved, 'upload')
             if outcome == subs_approval.HELD:
                 held += 1
+            elif outcome == subs_approval.LOCKED:
+                locked += 1
             elif outcome == subs_approval.APPLIED:
                 saved += 1
             matched += 1
@@ -2804,6 +2814,7 @@ def upload_submissions(request):
             'saved': saved,
             # Changes to counts already saved wait for an approver (6 Dec 2026).
             'held_for_approval': held,
+            'locked': locked,
             'unmatched_agents': sorted(unmatched_agents),
             'unmatched_banks': sorted(unmatched_banks),
         },

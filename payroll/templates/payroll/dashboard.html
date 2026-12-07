@@ -5198,7 +5198,7 @@ async function saveBankSubmissions() {
     });
     const data = await r.json();
     if (data.success) {
-        if (data.held) alert(data.message);
+        if (data.held || data.locked) alert(data.message);
         closeModal('bankModal'); location.reload();
     }
     else { alert(data.error || 'Failed to save submissions.'); }
@@ -5225,6 +5225,7 @@ async function submitSubsUpload() {
         if (!data.success) { out.textContent = 'Error: ' + (data.error || 'upload failed'); btn.disabled = false; btn.textContent = 'Upload'; return; }
         const st = data.stats;
         let html = `<strong>${st.saved} count(s) saved.</strong>`;
+        if (st.locked) html += `<br><strong>${st.locked} count(s) not changed</strong>: that month is already paid, frozen or approved.`;
         if (st.held_for_approval) html += `<br><strong>${st.held_for_approval} change(s) to counts already saved are waiting for an approver.</strong> Those counts stay as they were until approved.`;
         if (st.unmatched_agents.length) html += `<br>Not matched to an employee: ${st.unmatched_agents.map(escapeHtml).join(', ')}`;
         if (st.unmatched_banks.length) html += `<br>Banks not found: ${st.unmatched_banks.map(escapeHtml).join(', ')}`;

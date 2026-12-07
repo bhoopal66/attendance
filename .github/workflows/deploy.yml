@@ -1,0 +1,56 @@
+name: Test and deploy
+
+# Every push and PR runs the test suite. On main, once tests pass, the live
+# server deploys itself (ops/deploy.sh). Can also be run by hand from the
+# Actions tab.
+#
+# The server is on a private office network (172.16.x), so GitHub's own
+# machines can't reach it over SSH. Instead the deploy job runs on a
+# self-hosted runner installed ON the server, which only makes outbound
+# connections to GitHub. One-time setup:
+#   1. GitHub: Settings > Actions > Runners > New self-hosted runner (Linux).
+#      Follow the commands it shows on the server as the ubuntu user, add
+#      the label  attendance-prod , then install it as a service
+#      (sudo ./svc.sh install ubuntu && sudo ./svc.sh start).
+#   2. GitHub: Settings > Secrets and variables > Actions > Variables:
+#      add DEPLOY_ENABLED = true.
+# Until DEPLOY_ENABLED is true the deploy job is skipped and only tests run.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install requirements (mysqlclient is not needed for SQLite tests)
+        run: |
+          grep -v '^mysqlclient' requirements.txt > /tmp/req.txt
+          pip install -r /tmp/req.txt
+      - name: Run tests
+        run: python manage.py test
+
+  deploy:
+    needs: test
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && vars.DEPLOY_ENABLED == 'true'
+    runs-on: [self-hosted, attendance-prod]
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      # Runs the script from this checkout (the version being deployed), not
+      # from the live directory, which the script itself updates mid-run.
+      - name: Deploy
+        run: bash ops/deploy.sh
