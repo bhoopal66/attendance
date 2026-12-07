@@ -153,6 +153,31 @@ class PaidMonthLockTests(_Base):
         self.assertEqual((res['held'], res['locked']), (0, 1))
         self.assertFalse(Req.objects.exists())
 
+    def test_approved_payroll_run_refuses_direct_change(self):
+        from payroll.models import PayrollRun
+        self._popup(self.boss, 3, 1)
+        PayrollRun.objects.create(year=Y, month=M, status=PayrollRun.STATUS_APPROVED)
+        res = self._popup(self.boss, 6, 2)
+        self.assertEqual(res['locked'], 1)
+        self.assertEqual(self._stored(), (3, 1))
+
+    def test_upload_leaves_a_paid_month_alone_and_says_so(self):
+        self._popup(self.boss, 3, 1)
+        self._pay()
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(['Id', 'Agent', 'NBF Ach'])
+        ws.append(['TCR9', 'Agent One', 7])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        buf.name = 'counts.xlsx'
+        self.client.force_login(self.boss)
+        stats = self.client.post('/payroll/api/upload-submissions/',
+                                 {'file': buf, 'year': Y, 'month': M}).json()['stats']
+        self.assertEqual((stats['locked'], stats['saved'], stats['held_for_approval']), (1, 0, 0))
+        self.assertEqual(self._stored(), (3, 1))
+
     def test_pending_request_cannot_be_approved_after_payment(self):
         self._popup(self.hr, 3, 1)
         self._popup(self.hr, 5, 2)

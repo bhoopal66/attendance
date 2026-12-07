@@ -99,10 +99,10 @@ sudo journalctl -u attendance -f
 Django's runner discovers `test*.py` inside each app, so the `tests_*.py` suites are picked up automatically.
 
 ```bash
-python manage.py test                                    # everything — 300 tests, all green (SQLite, ~2.5 min)
+python manage.py test                                    # everything — 307 tests, all green (SQLite, ~2.5 min)
 python manage.py test attendance.tests_half_day_leave    # half-day leave end to end (29 tests)
 python manage.py test payroll.tests_eos_lifecycle        # EOS lifecycle (D19/D22)
-python manage.py test attendance.tests_deploy_script     # ops/deploy.sh against a scratch repository (15 tests; 2 need root, skipped otherwise)
+python manage.py test attendance.tests_deploy_script     # ops/deploy.sh against a scratch repository (20 tests; 2 need root, skipped otherwise)
 PYTHONPATH=payroll python tests/eos_rules_test.py        # pure EOS rules, no Django (79 checks)
 ```
 
@@ -678,13 +678,13 @@ sudo systemctl restart attendance
 
 ### Automatic deploy from GitHub (built, switched off)
 
-`.github/workflows/deploy.yml` runs the test suite on every push and pull request. Its second job would deploy `main` to this server by running `ops/deploy.sh` on a self-hosted runner. **It has never run and it is off**: no runner is installed, the `DEPLOY_ENABLED` repository variable is unset, and the job refuses to run while the repository is public. Before turning it on:
+`.github/workflows/deploy.yml` runs the test suite on every push to `main` and every pull request. Its second job would deploy `main` to this server by running `ops/deploy.sh` on a self-hosted runner. **It has never run and it is off**: no runner is installed, the `DEPLOY_ENABLED` repository variable is unset, and the job refuses to run while the repository is public. Before turning it on:
 
 - **Make the repository private first.** A self-hosted runner on a public repository runs what a stranger's pull request tells it to run, on the server that holds the payroll. On 7 Dec 2026 the repository was public.
 - **Turning it on is the switch.** From then on every push to `main` migrates the live database and restarts the live app. Do it only after the version on `main` has been checked by hand on the verification copy.
 - Run `bash ops/deploy.sh --check` as `ubuntu`. It changes nothing and names what is missing. On 7 Dec 2026 that was three things: 17,000 root-owned files in the app folder (sessions here run as root; `chown -R ubuntu: /home/ubuntu/attendance`), no password-free sudo for the backup and the restart, and two commits on the server that `main` lacked. A private repository also needs a read-only deploy key for the live folder.
 
-`ops/deploy.sh` checks all of that before it touches anything, because nothing is rolled back: a deploy that stops between the pull and the restart leaves new code on disk under the old running app. It deploys the commit the tests ran on (`GITHUB_SHA`), never a later `main`. `DEPLOY_APP` / `DEPLOY_SERVICE` / `DEPLOY_HEALTH_URL` / `DEPLOY_SETTINGS` point it at another copy; `attendance/tests_deploy_script.py` uses them to run the real script against a scratch repository, with `sudo`, `systemctl`, `pip`, `python` and `curl` replaced by recording stand-ins. **Unset, they mean the live app**, so never run the script without `--check` unless a deploy is what you mean.
+`ops/deploy.sh` checks all of that before it touches anything, because nothing is rolled back: a deploy that stops between the pull and the restart leaves new code on disk under the old running app. It deploys the commit the tests ran on (`GITHUB_SHA`), never a later `main`. `DEPLOY_APP` / `DEPLOY_SERVICE` / `DEPLOY_HEALTH_URL` / `DEPLOY_SETTINGS` point it at another copy; `attendance/tests_deploy_script.py` uses them to run the real script against a scratch repository, with `sudo`, `systemctl`, `pip`, `python` and `curl` replaced by recording stand-ins, and `git` by one that refuses to work outside that scratch folder. **Unset, they mean the live app**, so never run the script without `--check` unless a deploy is what you mean.
 
 The sudo rule it asks for lets `ubuntu` run, as root, a script that `ubuntu` can also edit; the nightly backup cron has the same property. Acceptable while `ubuntu` is the only administrator; move `backup_db.sh` out of the app folder if that changes.
 

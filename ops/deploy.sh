@@ -42,6 +42,7 @@ SETTINGS=${DEPLOY_SETTINGS:-attendance_project.settings.production}
 stop() { echo "deploy STOPPED: $*" >&2; exit 1; }
 
 # A mistyped --check must not turn into a deploy.
+[ $# -le 1 ] || stop "too many options. The only option is --check."
 case "${1:-}" in
   '' | --check) ;;
   *) stop "unknown option '$1'. The only option is --check." ;;
@@ -69,16 +70,21 @@ if [ "$count" -gt 0 ]; then
 fi
 
 # On its own line so that a git failure stops the run instead of reading as "clean".
-dirty=$(git status --porcelain --untracked-files=no)
+dirty=$(git status --porcelain --untracked-files=no) \
+  || stop "git cannot read $APP as $me; its own message is above."
 if [ -n "$dirty" ]; then
   echo "deploy STOPPED: uncommitted changes on the server:" >&2
   echo "$dirty" >&2
   exit 1
 fi
 
+# One line of `sudo -l` per rule. The rule must run the command as root, with
+# NOPASSWD, and with no later tag (PASSWD:) between that and the command.
 rules=$(sudo -n -l 2>/dev/null || true)
-passwordless() { grep -Eq "NOPASSWD:.*(\<ALL\>|$1"'($|[, ]))' <<<"$rules"; }
-if ! passwordless "$APP/ops/backup_db.sh" || ! passwordless "systemctl restart $SERVICE"; then
+passwordless() {
+  grep -Eq "^[[:space:]]*\((root|ALL)[^)]*\) ([A-Z_]+: )*NOPASSWD:( [A-Z_]+:)*[^:]*[ ,](ALL|$1)(,|\$)" <<<"$rules"
+}
+if ! passwordless "$APP/ops/backup_db.sh" || ! passwordless "(/usr)?/bin/systemctl restart $SERVICE"; then
   stop "$me needs password-free sudo for the backup and for the restart, and has not got it.
 As root, run  visudo -f /etc/sudoers.d/attendance-deploy  and add this one line:
   $me ALL=(root) NOPASSWD: $APP/ops/backup_db.sh, /usr/bin/systemctl restart $SERVICE"
@@ -101,6 +107,11 @@ target=$(git rev-parse --verify --quiet "$wanted^{commit}") \
   || stop "commit $wanted is not on main; only main is deployed"
 git merge-base --is-ancestor "$target" origin/main \
   || stop "commit $wanted is not on main; only main is deployed"
+if [ "$target" != "$(git rev-parse HEAD)" ] && git merge-base --is-ancestor "$target" HEAD; then
+  # An old job run again. Nothing to pull, so no backup and no restart either.
+  echo "== $(git rev-parse --short "$target") is older than what this server already runs. Nothing to deploy."
+  exit 0
+fi
 echo "== to deploy: $(git rev-parse --short "$target")"
 
 if [ "${1:-}" = --check ]; then
@@ -127,7 +138,8 @@ DJANGO_SETTINGS_MODULE=$SETTINGS python manage.py collectstatic --noinput -v0
 echo "== restart"
 sudo -n systemctl restart "$SERVICE"
 sleep 5
-systemctl is-active "$SERVICE"
+systemctl is-active "$SERVICE" \
+  || { echo "deploy FAILED: $SERVICE is not running after the restart. See  journalctl -u $SERVICE -n 50" >&2; exit 1; }
 
 code=$(curl -s -o /dev/null -w '%{http_code}' "$HEALTH_URL" || true)
 echo "== $HEALTH_URL -> $code"

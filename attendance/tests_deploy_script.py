@@ -9,6 +9,11 @@ commands that reach outside them (sudo, systemctl, pip, python, curl, sleep).
 What they pin is the order of events: nothing is backed up, pulled, migrated
 or restarted unless the whole deploy can finish, and what gets deployed is the
 commit the tests ran on.
+
+The script under test is the one that deploys production, so the harness does
+not trust it to stay in the scratch folder. Every stand-in refuses to run
+anywhere else, git included, and a refusal fails the test. Two tests at the
+end check that the refusal works.
 """
 import os
 import shutil
@@ -22,6 +27,15 @@ from django.test import SimpleTestCase
 
 SCRIPT = Path(__file__).resolve().parent.parent / 'ops' / 'deploy.sh'
 
+# Every stand-in starts with this. A script that has wandered off (a hard-coded
+# folder, a `cd` somewhere else) is stopped at its first command.
+GUARD = '''
+case "$PWD/" in
+  "$SCRATCH"/*) ;;
+  *) echo "GUARD: ${0##*/} was run outside the scratch folder, in $PWD" >> "$CALLS"; exit 97 ;;
+esac
+'''
+
 # Each stand-in records its call in $CALLS instead of doing anything.
 STUBS = {
     # `sudo -n -l` prints the rules in $SUDO_RULES, as the real one lists them.
@@ -30,11 +44,25 @@ if [ "$1" = -n ] && [ "$2" = -l ]; then cat "$SUDO_RULES"; exit; fi
 echo "sudo $*" >> "$CALLS"
 case "$*" in *"${SUDO_FAILS_ON:-no such command}"*) exit 1 ;; esac
 ''',
-    'systemctl': 'echo "systemctl $*" >> "$CALLS"; echo active',
+    'systemctl': 'echo "systemctl $*" >> "$CALLS"; [ -z "${SERVICE_DOWN:-}" ] || { echo failed; exit 3; }; echo active',
     'pip': 'echo "pip $*" >> "$CALLS"',
     'python': 'echo "python $*" >> "$CALLS"',
     'curl': 'echo curl >> "$CALLS"; printf %s "${HTTP_CODE:-200}"; exit "${CURL_EXIT:-0}"',
     'sleep': ':',
+    # The real git, but only for paths inside the scratch folder.
+    'git': '''
+for arg in "$@"; do
+  path=${arg#--*=}
+  case "$path" in
+    */* | ..)
+      case "$(realpath -m -- "$path")/" in
+        "$SCRATCH"/*) ;;
+        *) echo "GUARD: git was pointed outside the scratch folder: $arg" >> "$CALLS"; exit 97 ;;
+      esac ;;
+  esac
+done
+exec "$REAL_GIT" "$@"
+''',
 }
 
 
@@ -49,13 +77,14 @@ class DeployScriptTests(SimpleTestCase):
         self.dev = self.tmp / 'dev'
         self.calls = self.tmp / 'calls.log'
         self.rules = self.tmp / 'sudo-rules'
-        stubs = self.tmp / 'bin'
-        stubs.mkdir()
+        self.stubs = self.tmp / 'bin'
+        self.stubs.mkdir()
         for name, body in STUBS.items():
-            (stubs / name).write_text('#!/bin/bash\n' + body.strip() + '\n')
-            (stubs / name).chmod(0o755)
+            (self.stubs / name).write_text('#!/bin/bash' + GUARD + body.strip() + '\n')
+            (self.stubs / name).chmod(0o755)
         self.env = {
-            'PATH': f'{stubs}:{os.environ["PATH"]}', 'HOME': str(self.tmp),
+            'PATH': f'{self.stubs}:{os.environ["PATH"]}', 'HOME': str(self.tmp),
+            'SCRATCH': str(self.tmp), 'REAL_GIT': shutil.which('git'),
             'DEPLOY_APP': str(self.app), 'CALLS': str(self.calls), 'SUDO_RULES': str(self.rules),
         }
 
@@ -68,7 +97,7 @@ class DeployScriptTests(SimpleTestCase):
         self.first = self._push('first version')
         self._git('clone', '-q', 'origin.git', 'app')
         (self.app / 'venv' / 'bin').mkdir(parents=True)
-        (self.app / 'venv' / 'bin' / 'activate').write_text('')
+        (self.app / 'venv' / 'bin' / 'activate').write_text('echo "source venv/bin/activate" >> "$CALLS"\n')
         self.second = self._push('second version')  # on GitHub, not yet on the server
 
         self.backup = f'{self.app}/ops/backup_db.sh'
@@ -98,11 +127,17 @@ class DeployScriptTests(SimpleTestCase):
         self._git('push', '-q', 'origin', f'HEAD:{branch}', cwd=self.dev)
         return self._git('rev-parse', 'HEAD', cwd=self.dev)
 
-    def _deploy(self, *args, **env):
-        # A script that ignores DEPLOY_APP would act on the real app folder.
-        self.assertIn('APP=${DEPLOY_APP:-', SCRIPT.read_text())
-        return subprocess.run(['bash', str(SCRIPT), *args], env=self._env() | self.env | env,
+    def _run(self, script, *args, **env):
+        return subprocess.run(['bash', str(script), *args], env=self._env() | self.env | env,
                               capture_output=True, text=True, timeout=120)
+
+    def _deploy(self, *args, **env):
+        # A script that ignores DEPLOY_APP is not run at all; one that leaves
+        # the scratch folder some other way is stopped by the stand-ins.
+        self.assertIn('APP=${DEPLOY_APP:-', SCRIPT.read_text())
+        run = self._run(SCRIPT, *args, **env)
+        self.assertNotIn('GUARD:', '\n'.join(self._calls()), run.stderr)
+        return run
 
     def _head(self):
         return self._git('rev-parse', 'HEAD', cwd=self.app)
@@ -117,21 +152,27 @@ class DeployScriptTests(SimpleTestCase):
             self.assertIn(text, run.stderr)
         self.assertEqual(self._calls(), [])
 
+    WHOLE_DEPLOY = [
+        'sudo -n {backup}',
+        'source venv/bin/activate',
+        'pip install -q -r requirements.txt',
+        'python manage.py migrate --noinput',
+        'python manage.py collectstatic --noinput -v0',
+        'sudo -n systemctl restart attendance',
+        'systemctl is-active attendance',
+        'curl',
+    ]
+
+    def _whole_deploy(self):
+        return [line.format(backup=self.backup) for line in self.WHOLE_DEPLOY]
+
     # -- the deploy --------------------------------------------------------
 
     def test_deploys_main_backup_first_restart_last(self):
         run = self._deploy()
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(self._head(), self.second)
-        self.assertEqual(self._calls(), [
-            f'sudo -n {self.backup}',
-            'pip install -q -r requirements.txt',
-            'python manage.py migrate --noinput',
-            'python manage.py collectstatic --noinput -v0',
-            'sudo -n systemctl restart attendance',
-            'systemctl is-active attendance',
-            'curl',
-        ])
+        self.assertEqual(self._calls(), self._whole_deploy())
         self.assertIn('deploy OK', run.stdout)
 
     def test_deploys_the_commit_that_was_tested_not_a_later_one(self):
@@ -139,10 +180,20 @@ class DeployScriptTests(SimpleTestCase):
         self.assertEqual(self._deploy(GITHUB_SHA=self.second).returncode, 0)
         self.assertEqual(self._head(), self.second)
 
-    def test_an_older_run_never_moves_the_server_backwards(self):
+    def test_an_old_job_run_again_changes_nothing_and_restarts_nothing(self):
         self.assertEqual(self._deploy().returncode, 0)
-        self.assertEqual(self._deploy(GITHUB_SHA=self.first).returncode, 0)  # an old job run again
-        self.assertEqual(self._head(), self.second)
+        self.calls.unlink()
+        run = self._deploy(GITHUB_SHA=self.first)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn('Nothing to deploy', run.stdout)
+        self.assertEqual((self._calls(), self._head()), ([], self.second))
+
+    def test_the_same_commit_again_runs_the_whole_deploy_again(self):
+        # How a deploy that stopped after the pull gets finished.
+        self.assertEqual(self._deploy().returncode, 0)
+        self.calls.unlink()
+        self.assertEqual(self._deploy(GITHUB_SHA=self.second).returncode, 0)
+        self.assertEqual((self._calls(), self._head()), (self._whole_deploy(), self.second))
 
     def test_a_commit_that_is_not_on_main_is_refused(self):
         self._git('checkout', '-q', '-b', 'side', cwd=self.dev)
@@ -163,6 +214,11 @@ class DeployScriptTests(SimpleTestCase):
                 run = self._deploy(**answer)
                 self.assertNotEqual(run.returncode, 0)
                 self.assertIn('deploy FAILED', run.stderr)
+
+    def test_a_service_that_did_not_come_back_fails_the_deploy(self):
+        run = self._deploy(SERVICE_DOWN='yes')
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn('deploy FAILED: attendance is not running', run.stderr)
 
     # -- the checks that come before anything is changed --------------------
 
@@ -188,21 +244,33 @@ class DeployScriptTests(SimpleTestCase):
         self.assertEqual(self._head(), self.first)
 
     def test_sudo_that_would_ask_for_a_password_stops_it_before_the_backup(self):
+        restart = '/usr/bin/systemctl restart attendance'
         for rules in (
-            '    (ALL : ALL) ALL\n',                         # the server on 7 Dec 2026
-            f'    (root) NOPASSWD: {self.backup}\n',         # the restart would fail, after the migration
-            f'    (root) NOPASSWD: {self.backup}, /usr/bin/systemctl restart attendance-new\n',
-            '    (root) NOPASSWD: /usr/bin/systemctl restart attendance\n',
+            '    (ALL : ALL) ALL\n',                           # the server on 7 Dec 2026
+            f'    (root) NOPASSWD: {self.backup}\n',           # the restart would fail, after the migration
+            f'    (root) NOPASSWD: {self.backup}, {restart}-new\n',     # a different service
+            f'    (root) NOPASSWD: {restart}\n',               # no backup
+            f'    (root) NOPASSWD: {restart}, PASSWD: ALL\n',  # "ALL" here still asks for a password
+            f'    (www-data) NOPASSWD: {self.backup}, {restart}\n',     # not as root
         ):
             with self.subTest(rules=rules.strip()):
                 self.rules.write_text(rules)
                 self._assert_stopped_untouched(self._deploy(), 'password-free sudo')
                 self.assertEqual(self._head(), self.first)
 
-    def test_password_free_sudo_for_everything_is_enough(self):
-        self.rules.write_text('    (ALL : ALL) ALL\n    (ALL) NOPASSWD: ALL\n')
-        self.assertEqual(self._deploy().returncode, 0)
-        self.assertEqual(self._head(), self.second)
+    def test_password_free_sudo_is_recognised_in_its_usual_shapes(self):
+        restart = 'systemctl restart attendance'
+        for rules in (
+            f'    (root) NOPASSWD: {self.backup}, /usr/bin/{restart}\n',
+            f'    (root) NOPASSWD: /bin/{restart}, {self.backup}\n',
+            f'    (ALL : ALL) ALL\n    (root) NOPASSWD: {self.backup}\n    (root) NOPASSWD: /usr/bin/{restart}\n',
+            f'    (ALL) SETENV: NOPASSWD: {self.backup}, /usr/bin/{restart}\n',
+            '    (ALL : ALL) ALL\n    (ALL) NOPASSWD: ALL\n',
+        ):
+            with self.subTest(rules=rules.strip()):
+                self.rules.write_text(rules)
+                run = self._deploy('--check')
+                self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_commits_made_on_the_server_stop_it_before_the_backup(self):
         (self.app / 'hotfix.txt').write_text('made on the server\n')
@@ -216,12 +284,53 @@ class DeployScriptTests(SimpleTestCase):
         (self.app / 'version.txt').write_text('edited on the server\n')
         self._assert_stopped_untouched(self._deploy(), 'uncommitted changes', 'version.txt')
 
-    def test_a_mistyped_option_does_not_deploy(self):
-        self._assert_stopped_untouched(self._deploy('--chek'), 'unknown option')
-        self.assertEqual(self._head(), self.first)
+    def test_git_failing_is_not_read_as_a_clean_folder(self):
+        (self.app / '.git' / 'index').write_bytes(b'not an index')
+        self._assert_stopped_untouched(self._deploy(), 'git cannot read')
+
+    def test_a_mistyped_or_extra_option_does_not_deploy(self):
+        for options in (['--chek'], ['--check', '--now'], ['', '--check']):
+            with self.subTest(options=options):
+                self._assert_stopped_untouched(self._deploy(*options), 'option')
+                self.assertEqual(self._head(), self.first)
 
     def test_check_says_what_would_deploy_and_changes_nothing(self):
         run = self._deploy('--check')
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn(self.second[:7], run.stdout)
         self.assertEqual((self._calls(), self._head()), ([], self.first))
+
+    # -- the harness itself --------------------------------------------------
+
+    def test_a_script_that_leaves_the_scratch_folder_is_stopped_at_its_first_command(self):
+        """A copy of the script with the app folder hard-coded. "Outside" here is
+        the developer's clone, with the scratch folder narrowed to app/, so a
+        failure of this test still touches nothing real."""
+        hard_coded = self.tmp / 'deploy-hard-coded.sh'
+        hard_coded.write_text(SCRIPT.read_text().replace(
+            'APP=${DEPLOY_APP:-/home/ubuntu/attendance}', f'APP={self.dev}'))
+        self.assertIn(f'APP={self.dev}\n', hard_coded.read_text())
+        before = self._git('rev-parse', 'HEAD', cwd=self.dev)
+
+        run = self._run(hard_coded, SCRATCH=str(self.app))
+
+        self.assertNotEqual(run.returncode, 0, run.stdout)
+        calls = self._calls()
+        self.assertTrue(calls and all(line.startswith('GUARD:') for line in calls), calls)
+        self.assertEqual(self._git('rev-parse', 'HEAD', cwd=self.dev), before)
+
+    def test_the_git_stand_in_refuses_any_path_outside_the_scratch_folder(self):
+        env = self._env() | self.env | {'SCRATCH': str(self.app)}
+        git = str(self.stubs / 'git')
+        outside = (
+            ['-C', str(self.dev), 'status'],
+            ['-C', '..', 'status'],
+            [f'--git-dir={self.dev}/.git', 'log'],
+            ['push', str(self.tmp / 'origin.git'), 'HEAD:refs/heads/from-the-server'],
+        )
+        for args in outside:
+            with self.subTest(args=args):
+                self.assertEqual(subprocess.run([git, *args], cwd=self.app, env=env, capture_output=True).returncode, 97)
+        self.assertEqual(len(self._calls()), len(outside))
+        inside = subprocess.run([git, 'rev-parse', 'HEAD'], cwd=self.app, env=env, capture_output=True, text=True)
+        self.assertEqual(inside.stdout.strip(), self.first)

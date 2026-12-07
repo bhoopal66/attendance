@@ -1,8 +1,9 @@
 name: Test and deploy
 
-# Every push and PR runs the test suite. On main, once tests pass, the live
-# server deploys itself (ops/deploy.sh): the commit the tests ran on, not a
-# later one. Can also be run by hand from the Actions tab.
+# Every push to main and every pull request runs the test suite. On main,
+# once tests pass, the live server deploys itself (ops/deploy.sh): the commit
+# the tests ran on, not a later one. Can also be run by hand from the Actions
+# tab.
 #
 # DEPLOYS ARE OFF until the one-time setup below is done; until then only the
 # tests run. Two things come before any of it:
