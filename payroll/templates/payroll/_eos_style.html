@@ -1,4 +1,14 @@
 <style>
+.eos-steps{display:flex;list-style:none;margin:0 0 10px;padding:0;gap:0}
+.eos-step{flex:1;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#9ca3af;position:relative;padding-right:12px}
+.eos-step:not(:last-child)::after{content:"";flex:1;height:2px;background:#e5e7eb;margin-left:6px}
+.eos-step.done:not(:last-child)::after{background:#F97316}
+.eos-dot{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:2px solid #d1d5db;background:#fff;font-size:12px;flex:none}
+.eos-step.done{color:#9a3412}.eos-step.done .eos-dot{background:#F97316;border-color:#F97316;color:#fff}
+.eos-step.current{color:#111827}.eos-step.current .eos-dot{border-color:#F97316;color:#F97316}
+.eos-step.off{color:#d1d5db}.eos-step.off .eos-dot{border-color:#e5e7eb;background:#f9fafb;color:#d1d5db}
+.eos-next{background:#fff7ed;border-left:4px solid #F97316;padding:8px 12px;font-size:13px}
+.eos-next.blocked{background:#fef2f2;border-left-color:#b91c1c}
 .eos-wrap{max-width:1180px;margin:0 auto;padding:16px}
 .eos-card{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:16px;margin-bottom:16px}
 .eos-h{font-size:18px;font-weight:600;margin:0 0 8px}

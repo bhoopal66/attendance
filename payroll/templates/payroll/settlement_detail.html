@@ -4,6 +4,12 @@
 {% include "payroll/_eos_style.html" %}
 <div class="eos-wrap">
   {% if messages %}{% for m in messages %}<div class="{% if m.tags == 'error' %}eos-alert{% else %}eos-warn{% endif %}">{{ m }}</div>{% endfor %}{% endif %}
+  <div class="eos-card eos-flow">
+    <ol class="eos-steps">
+      {% for st in workflow.steps %}<li class="eos-step {{ st.state }}{% if workflow.cancelled %} off{% endif %}"><span class="eos-dot">{% if st.state == "done" %}&#10003;{% else %}{{ forloop.counter }}{% endif %}</span>{{ st.label }}</li>{% endfor %}
+    </ol>
+    <div class="eos-next{% if workflow.blocked %} blocked{% endif %}"><b>Next step:</b> {{ workflow.next }}</div>
+  </div>
   <div class="eos-card">
     <h1 class="eos-h">Final settlement #{{ fs.pk }} — {{ fs.person }} <span class="eos-badge b-{{ fs.status }}">{{ fs.get_status_display }}</span></h1>
     <div class="eos-kv" style="margin-top:8px">

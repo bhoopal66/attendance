@@ -167,6 +167,56 @@ def settlement_new(request, kind, pk):
     return render(request, "payroll/settlement_form.html", ctx)
 
 
+
+# ---------------------------------------------------------------- workflow
+
+WORKFLOW_STEPS = ("Draft", "Approved", "Paid", "Closed")
+_STEP_OF_STATUS = {"draft": 0, "approved": 1, "partly_paid": 1, "paid": 2,
+                   "reopened": 2, "closed": 3}
+
+
+def settlement_workflow(fs, unevaluated, user_is_hr=False):
+    """The step bar on the settlement page: where it stands and what to do next.
+
+    Reads only the settlement's own state and repeats the same checks the
+    actions enforce (services_eos.approve / close), so the bar never promises
+    a step the button will refuse."""
+    from .eos_rules import UNEVALUATED as REGIME_UNEVALUATED
+    cur = _STEP_OF_STATUS.get(fs.status)
+    steps = [{"label": label,
+              "state": ("done" if cur is not None and (i < cur or fs.status == "closed")
+                        else "current" if i == cur else "todo")}
+             for i, label in enumerate(WORKFLOW_STEPS)]
+    blocked = False
+    money = f"{fs.currency} {fs.outstanding:,.2f}"
+    if fs.status == "draft":
+        if unevaluated:
+            blocked = True
+            nxt = ("Fill in the missing amounts below (" +
+                   ", ".join(l.label or l.code for l in unevaluated) + "), then approve.")
+        elif fs.regime == REGIME_UNEVALUATED:
+            blocked = True
+            nxt = (f"Cannot approve yet: {fs.regime_reason}. Set the employee's labour jurisdiction, "
+                   "then cancel this draft and start a new one.")
+        else:
+            nxt = "Check the lines, then press Approve settlement."
+    elif fs.status in ("approved", "partly_paid"):
+        nxt = f"Record the payment of {money} below. Each payment makes a voucher."
+    elif fs.status in ("paid", "reopened"):
+        if fs.status == "reopened" and fs.outstanding > 0:
+            nxt = f"Correct the settlement and record the remaining {money}."
+        elif fs.can_close:
+            nxt = "Press Close settlement." if user_is_hr else "HR can close this settlement now."
+        elif fs.close_eligible_from:
+            nxt = f"Nothing to do now. HR can close it from {fs.close_eligible_from:%d %b %Y}."
+        else:
+            nxt = "Nothing to do now."
+    elif fs.status == "closed":
+        nxt = "Finished. Only an admin can re-open it for correction."
+    else:  # cancelled
+        nxt = "Cancelled. Start a new settlement from the employee if one is still needed."
+    return {"steps": steps, "next": nxt, "blocked": blocked, "cancelled": fs.status == "cancelled"}
+
 # ---------------------------------------------------------------- detail & actions
 
 @login_required
@@ -187,6 +237,7 @@ def settlement_detail(request, pk):
         "calc": fs.calculation,
         "close_eligible_from": fs.close_eligible_from, "can_close": fs.can_close,
         "user_is_hr": is_hr(request.user), "user_is_admin": is_admin(request.user),
+        "workflow": settlement_workflow(fs, [l for l in lines if l.status == "unevaluated"], is_hr(request.user)),
     })
 
 
