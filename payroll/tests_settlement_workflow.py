@@ -27,7 +27,7 @@ class SettlementWorkflowTests(SimpleTestCase):
     def test_draft_ready_to_approve(self):
         w = settlement_workflow(fs("draft"), [])
         self.assertEqual(states(w), ["current", "todo", "todo", "todo"])
-        self.assertIn("Approve", w["next"])
+        self.assertIn("Send for approval", w["next"])
         self.assertFalse(w["blocked"])
 
     def test_draft_with_missing_amounts_is_blocked_and_names_them(self):

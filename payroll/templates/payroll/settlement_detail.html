@@ -9,6 +9,34 @@
       {% for st in workflow.steps %}<li class="eos-step {{ st.state }}{% if workflow.cancelled %} off{% endif %}"><span class="eos-dot">{% if st.state == "done" %}&#10003;{% else %}{{ forloop.counter }}{% endif %}</span>{{ st.label }}</li>{% endfor %}
     </ol>
     <div class="eos-next{% if workflow.blocked %} blocked{% endif %}"><b>Next step:</b> {{ workflow.next }}</div>
+    {% if approval %}
+    <div class="eos-approval">
+      <div class="eos-sub" style="margin-bottom:6px">Approval sent by {{ approval.submitted_by }} · {{ approval.submitted_at|date:"d M Y H:i" }} — {{ approval.get_status_display }}</div>
+      <ol class="eos-appr-steps">
+        {% for st in approval_steps %}
+        <li class="appr-{{ st.decision }}"><b>{{ st.sequence }}. {{ st.label|default:st.role_required }}</b>
+          {% if st.decision == "pending" %}<span class="eos-badge b-draft">Waiting</span>
+          {% elif st.decision == "approved" %}<span class="eos-badge b-paid">Approved</span> <span class="eos-stamp">{{ st.decided_by }} · {{ st.decided_at|date:"d M Y H:i" }}</span>
+          {% else %}<span class="eos-badge b-cancelled">Rejected</span> <span class="eos-stamp">{{ st.decided_by }} · {{ st.decided_at|date:"d M Y H:i" }}</span>{% endif %}
+          {% if st.comments %}<span class="eos-sub"> — {{ st.comments }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+      {% if approval.apply_error %}<div class="eos-alert">{{ approval.apply_error }}</div>{% endif %}
+      {% if approval.status == "pending" %}
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
+        {% if can_decide %}
+        <form method="post" action="{% url 'settlement_approval_decide' fs.pk %}" style="display:flex;gap:6px;flex:1">{% csrf_token %}
+          <input name="comments" placeholder="Comment (required to reject)" style="flex:1;padding:7px;border:1px solid #d1d5db;border-radius:6px">
+          <button class="eos-btn" name="decision" value="approve">Approve</button>
+          <button class="eos-btn danger" name="decision" value="reject">Reject</button>
+        </form>
+        {% endif %}
+        <form method="post" action="{% url 'settlement_approval_withdraw' fs.pk %}">{% csrf_token %}<button class="eos-btn sec">Withdraw request</button></form>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
   </div>
   <div class="eos-card">
     <h1 class="eos-h">Final settlement #{{ fs.pk }} — {{ fs.person }} <span class="eos-badge b-{{ fs.status }}">{{ fs.get_status_display }}</span></h1>
@@ -83,7 +111,7 @@
 
   <div class="eos-card" style="display:flex;gap:10px">
     {% if fs.status == "draft" %}
-      <form method="post" action="{% url 'settlement_approve' fs.pk %}">{% csrf_token %}<button class="eos-btn" {% if unevaluated %}disabled title="Resolve unevaluated lines first"{% endif %}>Approve settlement</button></form>
+      {% if not approval or approval.status != "pending" %}<form method="post" action="{% url 'settlement_approve' fs.pk %}">{% csrf_token %}<button class="eos-btn" {% if workflow.blocked %}disabled title="{{ workflow.next }}"{% endif %}>Send for approval</button></form>{% endif %}
       <form method="post" action="{% url 'settlement_cancel' fs.pk %}" style="display:flex;gap:6px">{% csrf_token %}<input name="reason" placeholder="Cancellation reason" required><button class="eos-btn danger">Cancel</button></form>
     {% elif fs.status == "approved" %}
       <form method="post" action="{% url 'settlement_cancel' fs.pk %}" style="display:flex;gap:6px">{% csrf_token %}<input name="reason" placeholder="Cancellation reason" required><button class="eos-btn danger">Cancel (no payments yet)</button></form>
