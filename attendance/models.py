@@ -2340,12 +2340,14 @@ class UserProfile(models.Model):
     ROLE_EXEC_DIRECTOR = 'exec_director'
     ROLE_MANAGER = 'manager'
     ROLE_IT = 'it'
+    ROLE_ACCOUNTS = 'accounts'
     ROLE_CHOICES = [
         (ROLE_NONE, '— none —'),
         (ROLE_HR_ADMIN, 'HR Admin'),
         (ROLE_EXEC_DIRECTOR, 'Executive Director'),
         (ROLE_MANAGER, 'Manager'),
         (ROLE_IT, 'IT'),
+        (ROLE_ACCOUNTS, 'Accounts'),
     ]
     role = models.CharField(
         max_length=20, choices=ROLE_CHOICES, default=ROLE_NONE, blank=True,

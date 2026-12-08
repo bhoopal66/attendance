@@ -17,6 +17,7 @@ from attendance.views.utils import section_required
 
 from . import services_eos as S
 from . import services_eos_absence as ABS
+from . import services_settlement_approval as SA
 from .models_eos import FinalSettlement, SettlementPayment, EXIT_TYPES, SETTLEMENT_PAYMENT_METHODS
 
 _gate = user_passes_test(section_required("payroll"), login_url="/report/")
@@ -155,6 +156,7 @@ def settlement_new(request, kind, pk):
                        exit_type=request.POST.get("exit_type", "resignation"))
             return render(request, "payroll/settlement_form.html", ctx)
         try:
+            SA.require_preparer(request.user)
             fs = S.create_settlement(person, rdate, request.user.get_username(),
                                      exit_type=request.POST.get("exit_type", "resignation"),
                                      unpaid_days=unpaid, include_unpaid_salary=inc,
@@ -166,6 +168,66 @@ def settlement_new(request, kind, pk):
         return redirect("settlement_detail", pk=fs.pk)
     return render(request, "payroll/settlement_form.html", ctx)
 
+
+
+# ---------------------------------------------------------------- workflow
+
+WORKFLOW_STEPS = ("Draft", "Approved", "Paid", "Closed")
+_STEP_OF_STATUS = {"draft": 0, "approved": 1, "partly_paid": 1, "paid": 2,
+                   "reopened": 2, "closed": 3}
+
+
+def settlement_workflow(fs, unevaluated, user_is_hr=False, approval=None):
+    """The step bar on the settlement page: where it stands and what to do next.
+
+    Reads only the settlement's own state and repeats the same checks the
+    actions enforce (services_eos.approve / close), so the bar never promises
+    a step the button will refuse."""
+    from .eos_rules import UNEVALUATED as REGIME_UNEVALUATED
+    cur = _STEP_OF_STATUS.get(fs.status)
+    steps = [{"label": label,
+              "state": ("done" if cur is not None and (i < cur or fs.status == "closed")
+                        else "current" if i == cur else "todo")}
+             for i, label in enumerate(WORKFLOW_STEPS)]
+    blocked = False
+    money = f"{fs.currency} {fs.outstanding:,.2f}"
+    pending = approval is not None and approval.status == "pending" and fs.status == "draft"
+    if pending:
+        step = approval.pending_step
+        who = (step.label or step.role_required) if step else "an approver"
+        nxt = f"Waiting for {who} to approve."
+    elif fs.status == "draft":
+        if unevaluated:
+            blocked = True
+            nxt = ("Fill in the missing amounts below (" +
+                   ", ".join(l.label or l.code for l in unevaluated) + "), then approve.")
+        elif fs.regime == REGIME_UNEVALUATED:
+            blocked = True
+            nxt = (f"Cannot approve yet: {fs.regime_reason}. Set the employee's labour jurisdiction, "
+                   "then cancel this draft and start a new one.")
+        else:
+            nxt = "Accounts checks the lines, then presses Send for approval (HR check, then Admin)."
+            if approval is not None and approval.status == "rejected":
+                rej = approval.steps.filter(decision="rejected").first()
+                if rej:
+                    nxt = (f"Rejected by {rej.decided_by}: {rej.comments} "
+                           "Make the changes, then send it for approval again.")
+    elif fs.status in ("approved", "partly_paid"):
+        nxt = f"Record the payment of {money} below. Each payment makes a voucher."
+    elif fs.status in ("paid", "reopened"):
+        if fs.status == "reopened" and fs.outstanding > 0:
+            nxt = f"Correct the settlement and record the remaining {money}."
+        elif fs.can_close:
+            nxt = "Press Close settlement." if user_is_hr else "HR can close this settlement now."
+        elif fs.close_eligible_from:
+            nxt = f"Nothing to do now. HR can close it from {fs.close_eligible_from:%d %b %Y}."
+        else:
+            nxt = "Nothing to do now."
+    elif fs.status == "closed":
+        nxt = "Finished. Only an admin can re-open it for correction."
+    else:  # cancelled
+        nxt = "Cancelled. Start a new settlement from the employee if one is still needed."
+    return {"steps": steps, "next": nxt, "blocked": blocked, "cancelled": fs.status == "cancelled"}
 
 # ---------------------------------------------------------------- detail & actions
 
@@ -179,6 +241,12 @@ def settlement_detail(request, pk):
     from .eos_rules import payment_position, PAYMENT_WINDOW_DAYS
     from datetime import timedelta
     pos = payment_position(fs.net_amount, tuple(p.amount for p in payments))
+    approval = SA.latest_request(fs)
+    can_decide = False
+    if approval is not None and approval.status == "pending":
+        step = approval.pending_step
+        can_decide = (SA.can_decide_step(request.user, step)
+                      and request.user.get_username() != approval.submitted_by)
     return render(request, "payroll/settlement_detail.html", {
         "fs": fs, "lines": lines, "payments": payments, "paid": paid, "position": pos,
         "unevaluated": [l for l in lines if l.status == "unevaluated"],
@@ -187,6 +255,10 @@ def settlement_detail(request, pk):
         "calc": fs.calculation,
         "close_eligible_from": fs.close_eligible_from, "can_close": fs.can_close,
         "user_is_hr": is_hr(request.user), "user_is_admin": is_admin(request.user),
+        "approval": approval, "approval_steps": list(approval.steps.all()) if approval else [],
+        "can_decide": can_decide, "can_prepare": SA.can_prepare(request.user),
+        "workflow": settlement_workflow(fs, [l for l in lines if l.status == "unevaluated"], is_hr(request.user),
+                                        approval=approval),
     })
 
 
@@ -201,6 +273,8 @@ def settlement_add_line(request, pk):
     try:
         if amount is None:
             raise S.SettlementError("Amount is required.")
+        SA.require_preparer(request.user)
+        SA.guard_editable(fs)
         S.add_manual_line(fs, request.POST.get("label", ""), amount, request.POST.get("reason", ""),
                           request.user.get_username())
         messages.success(request, "Line added.")
@@ -218,6 +292,8 @@ def settlement_resolve_line(request, pk):
     try:
         if amount is None:
             raise S.SettlementError("Amount is required.")
+        SA.require_preparer(request.user)
+        SA.guard_editable(fs)
         S.resolve_unevaluated(fs, request.POST.get("code", ""), amount, request.POST.get("reason", ""),
                               request.user.get_username())
         messages.success(request, "Line resolved.")
@@ -230,10 +306,50 @@ def settlement_resolve_line(request, pk):
 @_gate
 @require_POST
 def settlement_approve(request, pk):
+    """Accounts sends the draft for approval (HR check, then Admin). The settlement itself is
+    approved by the applier once the last step says yes (services_settlement_approval)."""
     fs = get_object_or_404(FinalSettlement, pk=pk)
     try:
-        S.approve(fs, request.user.get_username())
-        messages.success(request, f"Settlement #{fs.pk} approved. Net {fs.currency} {fs.net_amount:,.2f}.")
+        SA.require_preparer(request.user)
+        req = SA.submit(fs, request.user.get_username())
+        step = req.pending_step
+        messages.success(request, f"Settlement #{fs.pk} sent for approval. "
+                                  f"Waiting for {step.label or step.role_required}.")
+    except S.SettlementError as e:
+        messages.error(request, str(e))
+    return redirect("settlement_detail", pk=pk)
+
+
+@login_required
+@_gate
+@require_POST
+def settlement_approval_decide(request, pk):
+    fs = get_object_or_404(FinalSettlement, pk=pk)
+    approved = request.POST.get("decision") == "approve"
+    try:
+        req = SA.decide(fs, request.user, approved, request.POST.get("comments", ""))
+        fs.refresh_from_db()
+        if not approved:
+            messages.success(request, "Rejected. The settlement is back in draft.")
+        elif fs.status == "draft":
+            step = req.pending_step
+            messages.success(request, f"Approved your step. Now waiting for {step.label or step.role_required}.")
+        else:
+            messages.success(request, f"Settlement #{fs.pk} approved. Net {fs.currency} {fs.net_amount:,.2f}.")
+    except S.SettlementError as e:
+        messages.error(request, str(e))
+    return redirect("settlement_detail", pk=pk)
+
+
+@login_required
+@_gate
+@require_POST
+def settlement_approval_withdraw(request, pk):
+    fs = get_object_or_404(FinalSettlement, pk=pk)
+    try:
+        SA.require_preparer(request.user)
+        SA.withdraw(fs, request.user.get_username(), request.POST.get("reason", ""))
+        messages.success(request, "Approval request withdrawn. You can change the settlement and send it again.")
     except S.SettlementError as e:
         messages.error(request, str(e))
     return redirect("settlement_detail", pk=pk)
@@ -245,7 +361,10 @@ def settlement_approve(request, pk):
 def settlement_cancel(request, pk):
     fs = get_object_or_404(FinalSettlement, pk=pk)
     try:
+        SA.require_preparer(request.user)
         S.cancel(fs, request.user.get_username(), request.POST.get("reason", ""))
+        if SA.pending_request(fs) is not None:
+            SA.withdraw(fs, request.user.get_username(), "settlement cancelled")
         messages.success(request, "Settlement cancelled.")
     except S.SettlementError as e:
         messages.error(request, str(e))
