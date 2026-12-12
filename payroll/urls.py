@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from . import views_tracker
 from . import views_payroll_run
 from . import views_performance
 from . import views_profitability
@@ -40,6 +41,7 @@ urlpatterns = [
     path('api/recalculate/', views.recalculate_summaries, name='recalculate_summaries'),
     # Upload submission XLSX
     path('api/upload-submissions/', views.upload_submissions, name='upload_submissions'),
+    path('api/tracker-import/', views_tracker.tracker_import, name='tracker_import'),
     # Payroll employee database
     path('employees/', views.payroll_employees, name='payroll_employees'),
     path('api/employee/<str:emp_type>/<int:employee_id>/update/', views.payroll_employee_update, name='payroll_employee_update'),

@@ -2837,8 +2837,16 @@ def upload_submissions(request):
         year, month, matched, len(unmatched_agents), len(unmatched_banks), request.user.username,
     )
 
+    # Upload register (phase 4, 12 Dec 2026).
+    from attendance.models import UploadRecord
+    from attendance.services_upload_register import register as _register_upload
+    _reg = _register_upload(request.user, UploadRecord.KIND_BANK_COUNTS, uploaded_file,
+                            period=f'{year}-{month:02d}', rows_saved=saved, rows_held=held,
+                            note=(f'{len(unmatched_agents)} unmatched agents, {len(unmatched_banks)} unmatched banks'
+                                  if (unmatched_agents or unmatched_banks) else ''))
     return JsonResponse({
         'success': True,
+        'duplicate_warning': (_reg.note if _reg is not None and 'Same file as upload' in _reg.note else ''),
         'stats': {
             'matched': matched,
             'saved': saved,

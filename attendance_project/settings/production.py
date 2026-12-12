@@ -76,3 +76,8 @@ SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 # ------------------------------------
 _log_dir = BASE_DIR / 'logs'
 _log_dir.mkdir(exist_ok=True)
+
+# Submission Tracker API from .env (see base.py).
+SUBMISSION_TRACKER_URL = _env_vars.get('SUBMISSION_TRACKER_URL', SUBMISSION_TRACKER_URL)
+SUBMISSION_TRACKER_API_KEY = _env_vars.get('SUBMISSION_TRACKER_API_KEY', SUBMISSION_TRACKER_API_KEY)
+SUBMISSION_TRACKER_COUNTS_PATH = _env_vars.get('SUBMISSION_TRACKER_COUNTS_PATH', SUBMISSION_TRACKER_COUNTS_PATH)

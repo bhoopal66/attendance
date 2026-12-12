@@ -3706,3 +3706,45 @@ class AttendanceMarkRequest(models.Model):
     @property
     def is_inhouse(self):
         return self.employee_id is not None
+
+
+class UploadRecord(models.Model):
+    """Register of every source-data upload (phase 4, 12 Dec 2026): who
+    uploaded which file, its fingerprint, the period and how many rows it
+    changed. Append-only; pay data must be traceable to the file it came from."""
+    KIND_FINGERPRINT = 'fingerprint'
+    KIND_FINGERPRINT_MULTIDAY = 'fingerprint_multiday'
+    KIND_CALLS_DAILY = 'calls_daily'
+    KIND_CALLS_MONTHLY = 'calls_monthly'
+    KIND_BANK_COUNTS = 'bank_counts'
+    KIND_TRACKER = 'tracker'
+    KIND_CHOICES = [
+        (KIND_FINGERPRINT, 'Fingerprint (one day)'),
+        (KIND_FINGERPRINT_MULTIDAY, 'Fingerprint (many days)'),
+        (KIND_CALLS_DAILY, 'Call statistics (one day)'),
+        (KIND_CALLS_MONTHLY, 'Call statistics (month)'),
+        (KIND_BANK_COUNTS, 'Bank counts file'),
+        (KIND_TRACKER, 'Submission Tracker import'),
+    ]
+    STATUS_OK = 'ok'
+    STATUS_FAILED = 'failed'
+    STATUS_CHOICES = [(STATUS_OK, 'Processed'), (STATUS_FAILED, 'Failed')]
+
+    kind = models.CharField(max_length=30, choices=KIND_CHOICES)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_OK)
+    file_name = models.CharField(max_length=255, blank=True, default='')
+    file_size = models.PositiveIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, blank=True, default='', db_index=True)
+    period = models.CharField(max_length=40, blank=True, default='',
+                              help_text='The day or month the file covers, as chosen on upload')
+    rows_saved = models.PositiveIntegerField(default=0)
+    rows_held = models.PositiveIntegerField(default=0, help_text='Held for approval')
+    note = models.TextField(blank=True, default='')
+    uploaded_by = models.CharField(max_length=150)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-uploaded_at', '-id']
+
+    def __str__(self):
+        return f'{self.get_kind_display()} {self.file_name} by {self.uploaded_by}'

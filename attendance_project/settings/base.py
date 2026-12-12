@@ -140,3 +140,12 @@ LOGGING = {
         },
     },
 }
+
+# Submission Tracker API (phase 4, 12 Dec 2026). Set both in the server's .env;
+# never commit the key. Empty = the import is switched off.
+#   SUBMISSION_TRACKER_URL=https://tracker.example/            (base URL)
+#   SUBMISSION_TRACKER_API_KEY=...                              (sent as a Bearer token)
+#   SUBMISSION_TRACKER_COUNTS_PATH=api/bank-counts              (optional)
+SUBMISSION_TRACKER_URL = os.environ.get('SUBMISSION_TRACKER_URL', '')
+SUBMISSION_TRACKER_API_KEY = os.environ.get('SUBMISSION_TRACKER_API_KEY', '')
+SUBMISSION_TRACKER_COUNTS_PATH = os.environ.get('SUBMISSION_TRACKER_COUNTS_PATH', 'api/bank-counts')

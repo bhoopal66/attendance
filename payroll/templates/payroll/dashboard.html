@@ -3562,6 +3562,7 @@ three shapes.
         <div id="uploadSubsResult" style="display:none;padding:10px;border-radius:8px;font-size:0.82rem;margin-bottom:12px;"></div>
         <div class="form-actions">
             <button class="btn btn-secondary" onclick="closeModal('uploadSubsModal')">Close</button>
+            <button class="btn btn-secondary" id="trackerImportBtn" onclick="runTrackerImport()" title="Approvers only: imports this month's counts straight from the Submission Tracker">Import from Submission Tracker</button>
             <button class="btn btn-primary" id="uploadSubsBtn" onclick="submitSubsUpload()">Upload</button>
         </div>
     </div>
@@ -5426,7 +5427,8 @@ async function submitSubsUpload() {
         const st = data.stats;
         let html = `<strong>${st.saved} count(s) saved.</strong>`;
         if (st.locked) html += `<br><strong>${st.locked} count(s) not changed</strong>: that month is already paid, frozen or approved.`;
-        if (st.held_for_approval) html += `<br><strong>${st.held_for_approval} change(s) to counts already saved are waiting for an approver.</strong> Those counts stay as they were until approved.`;
+        if (st.held_for_approval) html += `<br><strong>${st.held_for_approval} count(s) are waiting for an approver.</strong> Nothing changes for them until approved.`;
+        if (data.duplicate_warning) html += `<br><strong>${escapeHtml(data.duplicate_warning)}</strong> Check that the right file was chosen.`;
         if (st.unmatched_agents.length) html += `<br>Not matched to an employee: ${st.unmatched_agents.map(escapeHtml).join(', ')}`;
         if (st.unmatched_banks.length) html += `<br>Banks not found: ${st.unmatched_banks.map(escapeHtml).join(', ')}`;
         out.innerHTML = html;
@@ -5434,6 +5436,29 @@ async function submitSubsUpload() {
         if (st.saved) setTimeout(() => location.reload(), 2500);
     } catch (e) {
         out.textContent = 'Request failed. Please try again.'; btn.disabled = false; btn.textContent = 'Upload';
+    }
+}
+
+async function runTrackerImport() {
+    const out = document.getElementById('uploadSubsResult');
+    const btn = document.getElementById('trackerImportBtn');
+    btn.disabled = true; btn.textContent = 'Importing…';
+    out.style.display = 'block';
+    try {
+        const r = await fetch('/payroll/api/tracker-import/', {method: 'POST', headers: {'X-CSRFToken': getCsrf(), 'Content-Type': 'application/json'},
+                                                              body: JSON.stringify({year: SELECTED_YEAR, month: SELECTED_MONTH})});
+        const data = await r.json();
+        if (!data.success) { out.textContent = 'Error: ' + (data.error || 'import failed'); btn.disabled = false; btn.textContent = 'Import from Submission Tracker'; return; }
+        const st = data.stats;
+        let html = `<strong>${st.changed} count(s) updated from the Submission Tracker</strong> (${st.unchanged} unchanged).`;
+        if (st.locked) html += `<br><strong>${st.locked} count(s) not changed</strong>: that month is already paid, frozen or approved.`;
+        if (st.unmatched_agents.length) html += `<br>Not matched to an employee: ${st.unmatched_agents.map(escapeHtml).join(', ')}`;
+        if (st.unmatched_banks.length) html += `<br>Banks not found: ${st.unmatched_banks.map(escapeHtml).join(', ')}`;
+        out.innerHTML = html;
+        btn.textContent = 'Done';
+        if (st.changed) setTimeout(() => location.reload(), 2500);
+    } catch (e) {
+        out.textContent = 'Request failed. Please try again.'; btn.disabled = false; btn.textContent = 'Import from Submission Tracker';
     }
 }
 
