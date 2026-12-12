@@ -6481,6 +6481,14 @@ def mark_paid_salary(request):
             return JsonResponse({'error': 'Paid amount cannot be negative'}, status=400)
         amount_by_key[key] = amt
 
+    # Phase 5 (12 Dec 2026): money sent through the bank needs its evidence.
+    _bank_methods = {'wps', 'bank_transfer'}
+    _uses_bank = payment_method in _bank_methods or any(
+        sp['method'] in _bank_methods for sps in splits_by_key.values() for sp in sps)
+    if _uses_bank and not payment_reference:
+        return JsonResponse({'error': 'A WPS or bank transfer payment needs its bank or WPS reference '
+                                      '(the SIF / batch / transfer number). Enter it and try again.'}, status=400)
+
     from payroll.models import PayrollRun
     sealed = None
     _run = PayrollRun.objects.filter(year=year, month=month).first()
@@ -6957,6 +6965,10 @@ def add_partial_payment(request):
         new_total += amt
     if not new_splits:
         return JsonResponse({'error': 'At least one payment method with an amount is required'}, status=400)
+    if any(sp['method'] in ('wps', 'bank_transfer') for sp in new_splits) and not (
+            data.get('payment_reference') or '').strip():
+        return JsonResponse({'error': 'A WPS or bank transfer payment needs its bank or WPS reference '
+                                      '(the SIF / batch / transfer number). Enter it and try again.'}, status=400)
 
     emp_filter = (
         {'employee_id': emp_id, 'remote_employee': None} if emp_type == 'inhouse'

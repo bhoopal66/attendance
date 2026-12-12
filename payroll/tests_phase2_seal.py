@@ -55,7 +55,7 @@ class _Base(TestCase):
 
     def _pay(self):
         return self._post(self.acc, '/payroll/api/mark-paid/', {
-            'year': Y, 'month': M, 'payment_method': 'wps',
+            'year': Y, 'month': M, 'payment_method': 'wps', 'payment_reference': 'SIF-1',
             'employees': [{'id': self.e.id, 'type': 'inhouse'}]})
 
 

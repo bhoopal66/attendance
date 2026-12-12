@@ -3718,6 +3718,7 @@ class UploadRecord(models.Model):
     KIND_CALLS_MONTHLY = 'calls_monthly'
     KIND_BANK_COUNTS = 'bank_counts'
     KIND_TRACKER = 'tracker'
+    KIND_BANK_STATEMENT = 'bank_statement'
     KIND_CHOICES = [
         (KIND_FINGERPRINT, 'Fingerprint (one day)'),
         (KIND_FINGERPRINT_MULTIDAY, 'Fingerprint (many days)'),
@@ -3725,6 +3726,7 @@ class UploadRecord(models.Model):
         (KIND_CALLS_MONTHLY, 'Call statistics (month)'),
         (KIND_BANK_COUNTS, 'Bank counts file'),
         (KIND_TRACKER, 'Submission Tracker import'),
+        (KIND_BANK_STATEMENT, 'Bank statement (payment check)'),
     ]
     STATUS_OK = 'ok'
     STATUS_FAILED = 'failed'

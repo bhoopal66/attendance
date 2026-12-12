@@ -3752,6 +3752,8 @@ three shapes.
         </div>
         <label for="apPayDate" style="display:block;font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:4px;">Date paid</label>
         <input type="date" id="apPayDate" oninput="wpsDueNote('apPayDate', 'apDueNote')" style="width:100%;padding:7px 10px;font-size:0.82rem;border:1px solid #dbe3ec;border-radius:7px;margin-bottom:8px;">
+        <label for="apPayRef" style="display:block;font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:4px;">Bank / WPS reference (needed for WPS or bank transfer)</label>
+        <input type="text" id="apPayRef" maxlength="100" placeholder="e.g. WPS batch or transfer ref" style="width:100%;padding:7px 10px;font-size:0.82rem;border:1px solid #dbe3ec;border-radius:7px;margin-bottom:8px;">
         <div class="wps-due-note" id="apDueNote" role="status" aria-live="polite"></div>
         <div style="font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:6px;">Payment</div>
         <div class="e6-split-list" id="apSplitList"></div>
@@ -6077,6 +6079,7 @@ async function apSubmitPayment() {
                 year: SELECTED_YEAR, month: SELECTED_MONTH,
                 employee_type: _apContext.empType, employee_id: _apContext.empId,
                 splits, payment_date: payDate,
+                payment_reference: (document.getElementById('apPayRef') || {}).value || '',
             }),
         });
         const data = await r.json();

@@ -37,7 +37,8 @@ class BalanceCarryTests(TestCase):
         if amount is not None:
             emp['amount'] = str(amount)
         return self._post('/payroll/api/mark-paid/', {
-            'year': year, 'month': month, 'payment_method': 'wps', 'employees': [emp]})
+            'year': year, 'month': month, 'payment_method': 'wps', 'payment_reference': 'SIF-1',
+            'employees': [emp]})
 
     def _rec(self, month, year=2026):
         return PaidSalaryRecord.objects.get(employee=self.e, year=year, month=month)

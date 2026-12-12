@@ -1,0 +1,73 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Payment check {{ month_name }} {{ year }} · Taamul People{% endblock %}
+{% block page_title %}Payment check{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Payment check: {{ month_name }} {{ year }}</h1>
+    <p class="tp-sub">Every payment recorded for the month, with its evidence. Flags show what an auditor would ask about: a bank or WPS payment with no reference, a payment above the salary, a salary that differs from the figures sealed at approval, a payment HR hasn't confirmed or has queried. Upload the bank statement to match the totals per reference. <a href="{% url 'payroll_run_detail' year month %}">Back to the payroll run</a></p>
+    {% if not sealed %}<div class="tp-msg err">This month has no sealed figures (it was approved before sealing existed, or isn't approved yet), so payments can't be checked against approved salaries.</div>{% endif %}
+
+    <div class="tp-card"><div class="tp-body">
+        <strong>{{ rows|length }}</strong> payments · salaries {{ totals.final|floatformat:2 }} · paid {{ totals.paid|floatformat:2 }} · through the bank {{ totals.bank|floatformat:2 }} ·
+        <strong {% if totals.flagged %}style="color:#b91c1c;"{% endif %}>{{ totals.flagged }} flagged</strong>
+        <div class="tp-muted">Confirmed {{ states.confirmed|default:0 }} · Awaiting HR {{ states.recorded|default:0 }} · Queried {{ states.queried|default:0 }}</div>
+    </div></div>
+
+    <div class="tp-card">
+        <div class="tp-head">Match a bank statement</div>
+        <div class="tp-body">
+            {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
+            <form method="post" enctype="multipart/form-data">{% csrf_token %}
+                <input type="file" name="statement" accept=".csv" required aria-label="Bank statement CSV">
+                <button class="tp-btn" type="submit">Check against statement</button>
+                <span class="tp-muted">CSV with a "reference" column and an "amount" column. The file is kept in the upload register, not stored.</span>
+            </form>
+            {% if statement %}
+            <table class="tp-table" style="margin-top:10px;">
+                <tr><th>Reference</th><th>In the app</th><th>On the statement</th><th>Result</th></tr>
+                {% for s in statement %}
+                <tr><td>{{ s.ref }}</td><td>{{ s.app|default_if_none:"—" }}</td><td>{{ s.statement|default_if_none:"—" }}</td>
+                    <td>{% if s.status == 'Matched' %}Matched{% else %}<strong style="color:#b91c1c;">{{ s.status }}</strong>{% endif %}</td></tr>
+                {% endfor %}
+            </table>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Totals per bank / WPS reference</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Reference</th><th>People</th><th>Amount through the bank</th></tr>
+                {% for r in refs %}<tr><td>{{ r.ref }}</td><td>{{ r.people }}</td><td>{{ r.amount|floatformat:2 }}</td></tr>
+                {% empty %}<tr><td colspan="3" class="tp-muted">No bank references recorded.</td></tr>{% endfor %}
+            </table>
+        </div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Payments</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Employee</th><th>Salary</th><th>Approved</th><th>Paid</th><th>Method</th><th>Reference</th><th>Recorded</th><th>HR</th><th>Flags</th></tr>
+                {% for r in rows %}
+                <tr>
+                    <td>{{ r.person.name }}</td>
+                    <td>{{ r.rec.final_salary|floatformat:2 }} {{ r.rec.currency }}</td>
+                    <td>{{ r.approved|default_if_none:"—" }}</td>
+                    <td>{{ r.rec.effective_amount_paid|floatformat:2 }}</td>
+                    <td>{{ r.rec.get_payment_method_display|default:"—" }}</td>
+                    <td>{{ r.rec.payment_reference|default:"—" }}</td>
+                    <td>{{ r.rec.paid_by|default:"—" }}<div class="tp-muted">{{ r.rec.payment_date|date:"d M Y"|default:"" }}</div></td>
+                    <td>{% if r.rec.payment_state == 'confirmed' %}Confirmed by {{ r.rec.confirmed_by }}{% elif r.rec.payment_state == 'queried' %}<strong style="color:#b91c1c;">Queried</strong>{% else %}Awaiting{% endif %}</td>
+                    <td>{% for f in r.flags %}<div style="color:#b91c1c;font-size:0.78rem;">{{ f }}</div>{% empty %}<span class="tp-muted">—</span>{% endfor %}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="9" class="tp-muted">No payments recorded for this month.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

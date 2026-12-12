@@ -40,7 +40,8 @@ class PaymentConfirmationTests(TestCase):
         emp = {'id': self.e.id, 'type': 'inhouse'}
         emp.update(extra.pop('emp', {}))
         return self._post(user or self.acc, '/payroll/api/mark-paid/', dict(
-            {'year': 2026, 'month': 11, 'payment_method': 'wps', 'employees': [emp]}, **extra))
+            {'year': 2026, 'month': 11, 'payment_method': 'wps', 'payment_reference': 'SIF-1',
+             'employees': [emp]}, **extra))
 
     def _confirm(self, user):
         return self._post(user, '/payroll/api/confirm-payment/', {

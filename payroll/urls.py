@@ -1,6 +1,7 @@
 from django.urls import path
 from . import views
 from . import views_tracker
+from . import views_payment_recon
 from . import views_payroll_run
 from . import views_performance
 from . import views_profitability
@@ -90,6 +91,7 @@ urlpatterns = [
 
     # Phase 9 — Payroll Run lifecycle
     path('run/<int:year>/<int:month>/', views_payroll_run.payroll_run_detail, name='payroll_run_detail'),
+    path('payments/<int:year>/<int:month>/', views_payment_recon.payment_check, name='payment_check'),
     # Phase 10 — Team Performance
     path('performance/<int:year>/<int:month>/', views_performance.team_performance, name='payroll_team_performance'),
     # Phase 11 — Profitability
