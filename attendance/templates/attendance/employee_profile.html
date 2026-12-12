@@ -358,6 +358,7 @@ instead of nine screens down.
     <nav id="profileRail" aria-label="Profile sections"></nav>
 
     <div class="section-grid">
+      {% include "attendance/includes/profile_section_pending_requests.html" %}
       {% include "attendance/includes/profile_section_personal.html" %}
       {% include "attendance/includes/profile_section_contact.html" %}
       {% include "attendance/includes/profile_section_identity.html" %}
@@ -447,9 +448,10 @@ async function saveSection(sectionId, formEl) {
         if (data.ok) {
             cancelSection(sectionId);
             updateCompleteness(data.completeness);
-            showToast('Saved successfully', 'success');
-            // Refresh page so view-mode data shows updated values
-            setTimeout(() => location.reload(), 600);
+            showToast(data.message || 'Saved successfully', 'success');
+            // Refresh page so view-mode data shows updated values. A change
+            // sent for approval gets longer, so its message can be read.
+            setTimeout(() => location.reload(), data.pending_approval ? 3500 : 600);
         } else {
             showToast(data.error || 'Save failed', 'error');
         }

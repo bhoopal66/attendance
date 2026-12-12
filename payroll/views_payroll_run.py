@@ -16,7 +16,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_http_methods
 
-from attendance.views.utils import section_required
+from attendance.views.utils import is_super_admin, section_required
 
 logger = logging.getLogger('attendance')
 
@@ -230,9 +230,54 @@ def payroll_run_detail(request, year, month):
         'exception_report': exception_report,
         'next_action':      run.next_action_label,
         'next_status':      run.next_status,
+        'can_reopen':       is_super_admin(request.user),
         'today':            date.today(),
     }
     return render(request, 'payroll/payroll_run.html', context)
+
+
+def can_approve_run(user):
+    """The Approve step is the Director's (HRMS workflow, Flow 2 step 5):
+    a user with the Executive Director role, or a super admin."""
+    from attendance.views.utils import is_super_admin
+    profile = getattr(user, 'profile', None)
+    return is_super_admin(user) or bool(
+        profile and getattr(profile, 'role', '') == 'exec_director')
+
+
+def advance_refusal(user, run, override_reason=''):
+    """Why this user may not move the run on now, or None if they may.
+
+    Only the step into Approved is guarded. Blockers in the exception centre
+    stop it ("clear the exception centre, advance the run"); a super admin may
+    go past them with a written reason, which is audited.
+    """
+    from attendance.views.utils import is_super_admin
+    from payroll.models import PayrollRun
+
+    if run.status != PayrollRun.STATUS_REVIEW:
+        return None
+    if not can_approve_run(user):
+        return {'forbidden': True, 'error': (
+            'Approving the payroll is the Director\'s step. Ask a user with the '
+            'Executive Director role, or a super admin.')}
+    blockers = _build_exception_report(run.year, run.month).get('blockers') or []
+    if not blockers:
+        return None
+    names = ', '.join(b.get('check', '') for b in blockers)
+    if not is_super_admin(user):
+        return {'error': 'The exception centre still has blockers: %s. Clear them first.' % names}
+    if not override_reason:
+        return {'needs_override': True, 'error': (
+            'The exception centre still has blockers: %s. Clear them, or give a '
+            'reason to approve anyway.' % names)}
+    try:
+        from attendance.audit import log_audit
+        log_audit(actor=user.username, action='payroll_run.approve_over_blockers',
+                  instance=run, note='Blockers: %s. Reason: %s' % (names, override_reason))
+    except Exception:                                           # noqa: BLE001
+        logger.exception('audit of blocker override failed')
+    return None
 
 
 def _handle_transition(request, run):
@@ -271,7 +316,14 @@ def _handle_transition(request, run):
     # Draft. Permitted at any stage, including Paid and Posted — an explicit
     # decision, not an oversight. Requires a typed reason.
     if action == 'reopen':
+        from attendance.views.utils import is_super_admin
         from payroll.services_payroll_rerun import reopen_run
+        if not is_super_admin(request.user):
+            # Re-running deletes the month's paid records. Like deleting an
+            # employee, that is a super admin's call only.
+            return JsonResponse({'ok': False, 'error': (
+                'Only a super admin can re-run a month: it deletes the '
+                "month's paid records.")}, status=403)
         username = request.user.username if request.user.is_authenticated else 'system'
         try:
             result = reopen_run(run.year, run.month, username,
@@ -291,6 +343,10 @@ def _handle_transition(request, run):
         return JsonResponse({'ok': False, 'error': 'Unknown action.'}, status=400)
 
     username = request.user.username if request.user.is_authenticated else 'system'
+    refusal = advance_refusal(request.user, run,
+                              (request.POST.get('override_reason') or '').strip())
+    if refusal is not None:
+        return JsonResponse(dict(refusal, ok=False), status=403 if refusal.get('forbidden') else 409)
     ok, result = run.advance(username)
 
     if ok:

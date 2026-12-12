@@ -17,23 +17,23 @@ Never modifies a chain that already exists — your edits win over these default
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+# HR, then Director (bhoopal, 12 Dec 2026) — the same chain
+# services_hr_requests.ensure_default_chains installs on first use.
 DEFAULTS = {
     'assignment_change': (
         'Promotion, transfer and manager change',
-        [(1, 'manager', 'Reporting manager'),
-         (2, 'hr_admin', 'HR'),
-         (3, 'exec_director', 'Director')],
+        [(1, 'hr_admin', 'HR'),
+         (2, 'exec_director', 'Director')],
     ),
     'salary_revision': (
         'Salary revision',
-        [(1, 'manager', 'Reporting manager'),
-         (2, 'hr_admin', 'HR'),
-         (3, 'exec_director', 'Director')],
+        [(1, 'hr_admin', 'HR'),
+         (2, 'exec_director', 'Director')],
     ),
     'status_change': (
         'Employment status change',
-        [(1, 'manager', 'Reporting manager'),
-         (2, 'hr_admin', 'HR')],
+        [(1, 'hr_admin', 'HR'),
+         (2, 'exec_director', 'Director')],
     ),
 }
 

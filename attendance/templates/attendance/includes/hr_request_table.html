@@ -1,0 +1,42 @@
+<table class="tp-table">
+    <tr><th>Employee</th><th>Change</th><th>From</th><th>Sent by</th><th>Steps</th><th>{% if show_decide %}Decision{% else %}Status{% endif %}</th></tr>
+    {% for item in items %}{% with r=item.req %}
+    <tr>
+        <td>{{ r.person.name }}<div class="tp-muted">{% if r.employee_id %}In-house{% else %}Remote{% endif %}</div></td>
+        <td><strong>{{ item.label }}</strong><div>{{ r.summary }}</div>{% if r.reason %}<div class="tp-muted">{{ r.reason|linebreaksbr }}</div>{% endif %}</td>
+        <td>{{ r.effective_date|date:"d M Y"|default:"—" }}</td>
+        <td>{{ r.submitted_by|default:"—" }}<div class="tp-muted">{{ r.submitted_at|date:"d M H:i" }}</div></td>
+        <td>
+            {% for s in item.steps %}
+            <div class="tp-muted">{{ s.sequence }}. {{ s.label|default:s.role_required }}:
+                {% if s.decision == 'approved' %}<span style="color:#047857;">approved</span> by {{ s.decided_by }}
+                {% elif s.decision == 'rejected' %}<span style="color:#b91c1c;">rejected</span> by {{ s.decided_by }}{% if s.comments %} ({{ s.comments }}){% endif %}
+                {% else %}waiting{% endif %}</div>
+            {% endfor %}
+        </td>
+        <td>
+            {% if show_decide and item.can_decide %}
+            <form method="post" style="display:inline;">{% csrf_token %}
+                <input type="hidden" name="request_id" value="{{ r.pk }}"><input type="hidden" name="action" value="approve">
+                <button class="tp-btn" type="submit">Approve{% if item.step %} as {{ item.step.label|default:item.step.role_required }}{% endif %}</button></form>
+            <form method="post" style="display:inline-flex;gap:6px;margin-top:6px;">{% csrf_token %}
+                <input type="hidden" name="request_id" value="{{ r.pk }}"><input type="hidden" name="action" value="reject">
+                <input type="text" name="reason" required maxlength="255" placeholder="Reason" aria-label="Reason for rejecting"
+                       style="padding:6px 8px;border:1px solid #d6d3d1;border-radius:8px;font-size:0.8rem;width:150px;">
+                <button class="tp-btn secondary" type="submit">Reject</button></form>
+            {% else %}
+            {{ r.get_status_display }}
+            {% if r.status == 'approved' %}{% if r.applied_at %}<div class="tp-muted">Applied {{ r.applied_at|date:"d M H:i" }}</div>{% elif r.apply_error %}<div style="color:#b91c1c;font-size:0.8rem;">Approved, NOT applied: {{ r.apply_error }}</div>{% endif %}{% endif %}
+            {% if r.status == 'pending' and item.step %}<div class="tp-muted">Waiting on {{ item.step.label|default:item.step.role_required }}</div>{% endif %}
+            {% endif %}
+            {% if item.can_cancel %}
+            <form method="post" style="margin-top:6px;">{% csrf_token %}
+                <input type="hidden" name="request_id" value="{{ r.pk }}"><input type="hidden" name="action" value="cancel">
+                <button class="tp-btn secondary" type="submit">Withdraw</button></form>
+            {% endif %}
+        </td>
+    </tr>
+    {% endwith %}{% empty %}
+    <tr><td colspan="6" class="tp-muted">{{ empty }}</td></tr>
+    {% endfor %}
+</table>

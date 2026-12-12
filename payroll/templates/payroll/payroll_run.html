@@ -333,10 +333,12 @@
             <span class="fully-posted-msg">✓ This payroll run is fully posted.</span>
             {% endif %}
 
+            {% if can_reopen %}
             <button class="btn-reopen" id="btn-reopen" onclick="reopenRun()"
                     title="Delete this month's locked figures and start the run again">
                 ⟲ Re-run this month
             </button>
+            {% endif %}
         </div>
 
         {% if run.reopened_count %}
@@ -504,9 +506,9 @@
     var RUN_URL = "{% url 'payroll_run_detail' year=year month=month %}";
     var CSRF    = "{{ csrf_token }}";
 
-    window.advanceRun = function () {
+    window.advanceRun = function (overrideReason) {
         var btn = document.getElementById('btn-advance');
-        if (!btn || btn.disabled) return;
+        if (!btn || (btn.disabled && !overrideReason)) return;
         btn.disabled = true;
         btn.textContent = 'Processing…';
 
@@ -516,12 +518,20 @@
                 'Content-Type': 'application/x-www-form-urlencoded',
                 'X-CSRFToken': CSRF,
             },
-            body: 'action=advance',
+            body: 'action=advance' + (overrideReason
+                ? '&override_reason=' + encodeURIComponent(overrideReason) : ''),
         })
         .then(function (r) { return r.json(); })
         .then(function (json) {
             if (json.ok) {
                 window.location.reload();
+            } else if (json.needs_override) {
+                // Super admin only: approve over blockers with a written,
+                // audited reason. An empty answer approves nothing.
+                var reason = prompt(json.error + '\n\nReason for approving anyway:');
+                if (reason && reason.trim()) { advanceRun(reason.trim()); return; }
+                btn.disabled = false;
+                btn.textContent = btn.getAttribute('data-label') || 'Advance';
             } else {
                 alert('Could not advance: ' + (json.error || 'unknown error'));
                 btn.disabled = false;
