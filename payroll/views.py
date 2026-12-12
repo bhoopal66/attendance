@@ -3137,6 +3137,12 @@ def delete_deduction_entry(request, deduction_id):
         entry = DeductionEntry.objects.get(id=deduction_id)
     except DeductionEntry.DoesNotExist:
         return JsonResponse({'success': False, 'error': 'Deduction not found'}, status=404)
+    if (entry.note or '').startswith('[os-carry:'):
+        # Deleting it would lose the balance: the source month no longer
+        # counts it as owed. Change the source month's payment instead.
+        return JsonResponse({'success': False, 'error': (
+            'This is a balance moved from an earlier part-paid month. To change it, '
+            'change or unmark that month\'s payment.')}, status=409)
 
     logger.info("DeductionEntry deleted: id=%s by %s", deduction_id, request.user.username)
     entry.delete()
@@ -4370,6 +4376,7 @@ def payroll_dashboard(request):
         row['pay_status'] = 'partial' if rec.is_partial else 'paid'
         row['amount_paid'] = float(rec.effective_amount_paid)
         row['balance_due'] = float(rec.balance_due)
+        row['carried_to'] = rec.carried_label
         row['paid_at'] = rec.paid_at
         row['paid_by'] = rec.paid_by
         row['paid_snapshot'] = snap
@@ -4426,6 +4433,7 @@ def payroll_dashboard(request):
         row['pay_status'] = 'partial' if rec.is_partial else 'paid'
         row['amount_paid'] = float(rec.effective_amount_paid)
         row['balance_due'] = float(rec.balance_due)
+        row['carried_to'] = rec.carried_label
         row['payment_method'] = rec.payment_method
         row['payment_splits'] = rec.payment_splits
         row['payment_splits_json'] = json.dumps(rec.payment_splits) if rec.payment_splits else 'null'
@@ -4913,7 +4921,8 @@ def payroll_dashboard(request):
                 _owed = float(_fr.get('final_salary', 0))
                 _paid_amt = 0.0
                 _outstanding = _owed
-            elif _rec.is_partial:
+            elif _rec.is_partial and _rec.balance_due > 0:
+                # A balance moved to a later month is owed there, not here.
                 # Read from the locked record, not the frozen snapshot row:
                 # `balance_due` is measured against the final_salary that was
                 # actually charged at payment time, and only the record has it.
@@ -4943,7 +4952,7 @@ def payroll_dashboard(request):
     if (selected_year, selected_month) not in _frozen_ym:
         for _fr in final_rows:
             _status = _fr.get('pay_status', 'unpaid')
-            if _status == 'paid':
+            if _status == 'paid' or (_status == 'partial' and _fr.get('carried_to')):
                 continue
             _emp = _fr['employee']
             _owed = float(_fr.get('final_salary', 0))
@@ -6542,15 +6551,19 @@ def mark_paid_salary(request):
         }
 
         if emp_type == 'inhouse':
-            PaidSalaryRecord.objects.update_or_create(
+            _rec, _ = PaidSalaryRecord.objects.update_or_create(
                 employee_id=emp.id, remote_employee=None, year=year, month=month,
                 defaults=_defaults,
             )
         else:
-            PaidSalaryRecord.objects.update_or_create(
+            _rec, _ = PaidSalaryRecord.objects.update_or_create(
                 remote_employee_id=emp.id, employee=None, year=year, month=month,
                 defaults=_defaults,
             )
+        # Anything left unpaid moves to the next open month's pay as a
+        # Previous Month Balance (bhoopal, 12 Dec 2026).
+        from payroll import services_balance_carry
+        services_balance_carry.sync(_rec, request.user.username)
 
         _sync_wps_shortfall_advance(
             emp, emp_type, year, month, _final_dec, _amount_paid,
@@ -6584,19 +6597,30 @@ def mark_paid_salary(request):
     def _process(emp, emp_type):
         """Lock one employee. A failure is reported, never silently swallowed."""
         nonlocal count
+        from payroll import services_balance_carry
+        _fk = {'employee': emp} if emp_type == 'inhouse' else {'remote_employee': emp}
+        _why = services_balance_carry.blocker(
+            PaidSalaryRecord.objects.filter(year=year, month=month, **_fk).first())
+        if _why:
+            skipped.append(f'{emp.name}: not changed, because {_why}.')
+            return
         try:
-            p_start, p_end, p_days, p_hols = _emp_period_mp(emp)
-            if emp_type == 'inhouse' and emp.department == 'Admin':
-                row = _get_inhouse_payroll_row(emp, year, month, p_start, p_end, p_hols, days_in_period=p_days)
-            else:
-                row = _get_sales_payroll_row(emp, year, month, emp_type, banks, p_days, p_hols, period_start=p_start, period_end=p_end)
-            cat, carryover_in, total_ded, total_add = _compute_deductions(emp, emp_type, p_start, p_end, p_days)
-            _save_snapshot(emp, emp_type, row, cat, carryover_in, total_ded, total_add, p_start, p_end, p_days, p_hols)
+            with transaction.atomic():
+                _mark_one(emp, emp_type)
         except Exception as exc:
             logger.exception('mark_paid_salary failed for %s %s (%s/%s)', emp_type, emp.id, month, year)
             skipped.append(f'{emp.name}: payroll calculation failed — {exc}')
             return
         count += 1
+
+    def _mark_one(emp, emp_type):
+        p_start, p_end, p_days, p_hols = _emp_period_mp(emp)
+        if emp_type == 'inhouse' and emp.department == 'Admin':
+            row = _get_inhouse_payroll_row(emp, year, month, p_start, p_end, p_hols, days_in_period=p_days)
+        else:
+            row = _get_sales_payroll_row(emp, year, month, emp_type, banks, p_days, p_hols, period_start=p_start, period_end=p_end)
+        cat, carryover_in, total_ded, total_add = _compute_deductions(emp, emp_type, p_start, p_end, p_days)
+        _save_snapshot(emp, emp_type, row, cat, carryover_in, total_ded, total_add, p_start, p_end, p_days, p_hols)
 
     # Process inhouse employees
     if inhouse_ids:
@@ -6653,6 +6677,7 @@ def unmark_paid_salary(request):
 
     from attendance.audit import log_audit
     from attendance.models import AuditLog
+    from payroll import services_balance_carry
     actor = request.user.username
     removed = 0
     try:
@@ -6678,10 +6703,14 @@ def unmark_paid_salary(request):
                     if entry is None:
                         # No audit row means no record of what was paid: keep it.
                         raise RuntimeError('audit write failed')
+                    # Its carried balance goes too, unless that month is paid.
+                    services_balance_carry.undo(rec)
                     rec.delete()
                     removed += 1
     except RuntimeError:
         return JsonResponse({'error': 'Could not write the audit record, so the paid lock was kept. Try again.'}, status=500)
+    except services_balance_carry.CarryLocked as exc:
+        return JsonResponse({'error': f'Paid lock kept: {exc}. Unmark that month first.'}, status=409)
 
     # A no-op unmark used to report success, leaving the UI to reload onto an
     # unchanged row with nothing to explain it.
@@ -6756,6 +6785,10 @@ def add_partial_payment(request):
 
     if not rec.is_partial:
         return JsonResponse({'error': 'This employee is already paid in full for this month.'}, status=400)
+    if rec.carried_to:
+        return JsonResponse({'error': (
+            f'This balance was moved to {rec.carried_label} pay as a Previous Month Balance. '
+            f'Pay it with {rec.carried_label}.')}, status=409)
 
     # A record with no split history yet was paid via a single method — fold
     # that original payment in as the first entry so the ledger is complete.
