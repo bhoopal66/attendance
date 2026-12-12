@@ -55,6 +55,7 @@ urlpatterns = [
     path('api/salary-cycle-default/<int:default_id>/delete/', views_salary_cycle.salary_cycle_default_delete, name='salary_cycle_default_delete'),
     # Pay Cycle Management page — Groups + Company Default
     path('pay-cycle/', views_salary_cycle.pay_cycle_management, name='pay_cycle_management'),
+    path('api/pay-cycle-bulk/', views_salary_cycle.salary_cycle_bulk_set, name='salary_cycle_bulk_set'),
     path('api/pay-cycle-groups/', views_salary_cycle.salary_cycle_groups_list, name='salary_cycle_groups_list'),
     path('api/pay-cycle-groups/<str:group_key>/add/', views_salary_cycle.salary_cycle_group_add, name='salary_cycle_group_add'),
     path('api/pay-cycle-groups/<str:group_key>/<int:entry_id>/delete/', views_salary_cycle.salary_cycle_group_delete, name='salary_cycle_group_delete'),

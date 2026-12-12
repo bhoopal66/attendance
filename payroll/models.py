@@ -558,6 +558,27 @@ class DeductionEntry(models.Model):
             Decimal('0.01'), rounding=ROUND_HALF_UP
         )
 
+    def amount_at(self, month_idx):
+        """This entry's amount in one month (month_idx = year*12 + month-1).
+
+        Every month takes installment_amount except the last, which takes
+        what is left, so the months always add up to total_amount exactly
+        (1000 over 3 = 333.33 + 333.33 + 333.34, not 999.99). Zero outside
+        the split range.
+        """
+        start = self.start_year * 12 + (self.start_month - 1)
+        n = max(1, self.split_months)
+        if not (start <= month_idx < start + n):
+            return Decimal('0')
+        if n == 1:
+            return self.total_amount
+        if month_idx == start + n - 1:
+            return self.total_amount - self.installment_amount * (n - 1)
+        return self.installment_amount
+
+    def amount_in(self, year, month):
+        return self.amount_at(year * 12 + (month - 1))
+
     def end_month_year(self):
         """Returns (year, month) of the last installment month."""
         end_idx = self.start_year * 12 + (self.start_month - 1) + self.split_months - 1
@@ -873,6 +894,17 @@ class PaidSalaryRecord(models.Model):
             "timestamp the record was created in the system."
         ),
     )
+    # bhoopal, 12 Dec 2026: an outstanding balance is added to the next open
+    # month as a Previous Month Balance addition (services_balance_carry), and
+    # recorded here so this month no longer counts it as owed.
+    balance_carried = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal('0.00'),
+        help_text="Part of the balance moved to a later month's pay as a Previous Month Balance.",
+    )
+    carried_to = models.CharField(
+        max_length=7, blank=True,
+        help_text="YYYY-MM of the month the balance was moved to; blank if none.",
+    )
     payment_splits = models.JSONField(
         null=True, blank=True,
         help_text=(
@@ -909,8 +941,20 @@ class PaidSalaryRecord(models.Model):
     @property
     def balance_due(self):
         """Outstanding amount still owed on this month's salary. Never negative —
-        an overpayment is not a negative balance, it is a separate matter."""
-        return max(Decimal('0.00'), self.final_salary - self.effective_amount_paid)
+        an overpayment is not a negative balance, it is a separate matter.
+        A balance carried to a later month (balance_carried) is owed there,
+        not here, so it is not counted twice."""
+        return max(Decimal('0.00'),
+                   self.final_salary - self.effective_amount_paid - (self.balance_carried or 0))
+
+    @property
+    def carried_label(self):
+        """'Dec 2026' when this month's balance was carried, else ''."""
+        if not self.carried_to:
+            return ''
+        import calendar as _cal
+        y, m = self.carried_to.split('-')
+        return f'{_cal.month_abbr[int(m)]} {y}'
 
 
 # ============================================================

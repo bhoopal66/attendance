@@ -783,3 +783,36 @@ def delete_latest_default(default_id, actor=''):
                   note='removed default pay cycle effective %s' % row.effective_date)
     except Exception:                                             # noqa: BLE001
         logger.exception('salary cycle default delete audit failed')
+
+
+# ------------------------------------------------- new remote employees
+
+REMOTE_CYCLE_DAY = 1
+
+
+def start_new_remote_on_calendar_month(employee):
+    """Put a newly created remote employee on the calendar-month cycle.
+
+    bhoopal, 12 Dec 2026: remote staff are paid 1st to last day, UAE staff
+    21st to 20th, and a new remote employee starts on day 1 whatever the Pay
+    Cycle page says. The model default alone is not enough: the merged
+    timeline lets an older group or company entry (e.g. "Sales (Performance)
+    from 2026-07-21: day 21") govern the new person. So, when that would
+    happen, write their own override for day 1 dated their joining date (or
+    today), which outranks every earlier entry.
+
+    Leaves alone a remote employee created with a different day on purpose
+    (the field was set to something other than 1), and does nothing when day
+    1 already resolves. Returns the override row, or None.
+    """
+    if getattr(employee, 'extension_id', None) is None:
+        return None
+    if employee.salary_cycle_start_day != REMOTE_CYCLE_DAY:
+        return None
+    eff = employee.joining_date or datetime.date.today()
+    if current_cycle_start_day(employee, as_of=eff) == REMOTE_CYCLE_DAY:
+        return None
+    return set_employee_cycle_override(
+        employee, REMOTE_CYCLE_DAY, eff, actor='system',
+        note='New remote employee: calendar-month pay (1st to last day)',
+        allow_noop_skip=False)

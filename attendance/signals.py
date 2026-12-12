@@ -121,6 +121,19 @@ def register():
         AnnualLeave, AttendanceRecord, Holiday, LeaveRequest,
     )
 
+    from .models import RemoteEmployee
+
+    @receiver(post_save, sender=RemoteEmployee, weak=False, dispatch_uid='remote_cycle_new')
+    def _remote_created(sender, instance, created, raw=False, **kwargs):
+        # New remote staff are paid on the calendar month (bhoopal, 12 Dec 2026).
+        if created and not raw:
+            try:
+                from .services_salary_cycle import start_new_remote_on_calendar_month
+                start_new_remote_on_calendar_month(instance)
+            except Exception:
+                logger.exception('Could not set calendar-month pay cycle for new remote employee %s',
+                                  instance.pk)
+
     @receiver(post_save, sender=AttendanceRecord, weak=False, dispatch_uid='summary_att_save')
     @receiver(post_delete, sender=AttendanceRecord, weak=False, dispatch_uid='summary_att_del')
     @_safe

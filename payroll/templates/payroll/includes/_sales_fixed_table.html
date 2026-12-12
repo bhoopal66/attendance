@@ -43,9 +43,9 @@ one renders an empty table rather than silently reusing the other tab's):
                 <thead>
                     <tr>
                         <th rowspan="2">Name</th>
-                        <th class="text-center e6-grp e6-grp-gross" colspan="5" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
-                        <th class="text-center e6-grp" colspan="3" title="Days in the pay period, and the deduction they price out to at the daily rate.">ATTENDANCE</th>
-                        <th class="text-center e6-grp e6-grp-inc" colspan="3" title="DSA commission earned, plus adjustments recorded against this month.">EARNINGS &amp; ADJUSTMENTS</th>
+                        <th class="text-center e6-grp e6-grp-gross" colspan="5" data-cg="gross" data-cg-mode="keep" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
+                        <th class="text-center e6-grp" colspan="3" data-cg="att" data-cg-mode="keep" title="Days in the pay period, and the deduction they price out to at the daily rate.">ATTENDANCE</th>
+                        <th class="text-center e6-grp e6-grp-inc" colspan="3" data-cg="earn" data-cg-mode="sum" data-cg-label="Net adj." title="DSA commission earned, plus adjustments recorded against this month.">EARNINGS &amp; ADJUSTMENTS</th>
                         <th class="text-center e6-grp e6-grp-net" colspan="2" title="Net payroll for the period, in the currency the employee is actually paid in.">NET PAYROLL</th>
                         <th class="text-center" rowspan="2">Actions</th>
                     </tr>
@@ -60,7 +60,7 @@ one renders an empty table rather than silently reusing the other tab's):
                         <th class="text-right e6-sub sub-total">Deduction</th>
                         <th class="text-right e6-sub e6-sub-add grp-edge">Commission</th>
                         <th class="text-right e6-sub e6-sub-add">Incentives</th>
-                        <th class="text-right e6-sub e6-sub-add">Reductions</th>
+                        <th class="text-right e6-sub e6-sub-add" data-cg-sign="-1">Reductions</th>
                         <th class="text-right e6-sub e6-sub-net grp-edge th-aed">Net (AED)</th>
                         <th class="text-right e6-sub e6-sub-net th-inr" title="₹ = INR (blue) · Rs. = NPR (amber)">Net (INR/NPR)</th>
                     </tr>

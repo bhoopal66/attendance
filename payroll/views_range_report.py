@@ -150,7 +150,7 @@ def _entry_breakdowns(records, ded_codes, add_codes):
             if not e.is_active_in(y, m):
                 continue
             cell = out[(key[0], key[1], y, m)]
-            cell[e.category] = round(cell.get(e.category, 0.0) + float(e.installment_amount), 2)
+            cell[e.category] = round(cell.get(e.category, 0.0) + float(e.amount_in(y, m)), 2)
     return dict(out)
 
 

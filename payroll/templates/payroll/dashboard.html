@@ -822,6 +822,11 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
 }
 .gp-toggle:hover { text-decoration: underline; }
 .gp-caret { font-size: 0.7rem; line-height: 1; }
+/* Column groups (cgInit): the open/close-all bar above each table. */
+.cg-bar { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; font-size: 0.75rem; color: #6b6a63; }
+.cg-bar-note { margin-right: auto; }
+.cg-bar-btn { background: #fff; border: 1px solid #e1e0d9; border-radius: 6px; padding: 3px 10px; font: inherit; color: #3f3e39; cursor: pointer; }
+.cg-bar-btn:hover { border-color: #f97316; color: #c2410c; }
 .tbl-compact thead .e6-grp-inc { background: #f4f1fd; color: #4a3aa7; }
 /* Net Payroll — its own hue so the three currency columns read as one group
    and are not mistaken for the deduction columns beside them. */
@@ -2326,10 +2331,10 @@ three shapes.
                                 <th rowspan="2">Employee</th>
                                 <th class="text-center" rowspan="2">Status</th>
                                 <th id="gpGroupHead" class="text-center e6-grp e6-grp-gross" colspan="5" title="Salary structure components. These columns sum to the Gross Total."><button type="button" id="gpToggleBtn" class="gp-toggle" onclick="gpToggleDetail()" aria-expanded="true" title="Show or hide the Basic / Housing / Transport / Other breakdown"><span class="gp-caret" aria-hidden="true">&#9662;</span> GROSS PAY</button></th>
-                                <th class="text-center e6-grp e6-grp-net" colspan="6" title="Gross pay after attendance scaling — the base the deductions apply to. Split by the currency the employee is actually paid in; the Total column restates all three in AED at this month's exchange rate. Late and Leave sit here to show the attendance already priced into these figures: where they read &quot;in net&quot;, the reduction is inside the Net Payroll amount beside them and is deliberately not deducted a second time.">NET PAYROLL</th>
-                                <th class="text-center e6-grp" colspan="4" title="Every deduction category, itemized. The Total also counts the Late and Leave columns shown under NET PAYROLL on the rows where those carry a figure — an employee whose salary is not attendance-scaled is charged for the time there. Where those columns read &quot;in net&quot;, nothing is charged and nothing is in this Total.">DEDUCTIONS</th>
-                                <th class="text-center e6-grp e6-grp-inc" colspan="{{ addition_cols_meta|length|add:1 }}" title="Every addition category, itemized. These columns sum exactly to the Total.">ADDITIONS</th>
-                                <th class="text-center e6-grp e6-grp-leave" colspan="2" title="Leave already paid inside Net Payroll. Shown for information only — NOT added again, and excluded from every total on this table. Paid public holidays are different: they are real money added, and appear in ADDITIONS.">PAID LEAVE (already in Net Payroll)</th>
+                                <th class="text-center e6-grp e6-grp-net" colspan="6" data-cg="net" data-cg-mode="keep" title="Gross pay after attendance scaling — the base the deductions apply to. Split by the currency the employee is actually paid in; the Total column restates all three in AED at this month's exchange rate. Late and Leave sit here to show the attendance already priced into these figures: where they read &quot;in net&quot;, the reduction is inside the Net Payroll amount beside them and is deliberately not deducted a second time.">NET PAYROLL</th>
+                                <th class="text-center e6-grp" colspan="4" data-cg="ded" data-cg-mode="keep" title="Every deduction category, itemized. The Total also counts the Late and Leave columns shown under NET PAYROLL on the rows where those carry a figure — an employee whose salary is not attendance-scaled is charged for the time there. Where those columns read &quot;in net&quot;, nothing is charged and nothing is in this Total.">DEDUCTIONS</th>
+                                <th class="text-center e6-grp e6-grp-inc" colspan="{{ addition_cols_meta|length|add:1 }}" data-cg="add" data-cg-mode="keep" title="Every addition category, itemized. These columns sum exactly to the Total.">ADDITIONS</th>
+                                <th class="text-center e6-grp e6-grp-leave" colspan="2" data-cg="leave" data-cg-mode="sum" data-cg-paren="1" data-cg-label="Total" title="Leave already paid inside Net Payroll. Shown for information only — NOT added again, and excluded from every total on this table. Paid public holidays are different: they are real money added, and appear in ADDITIONS.">PAID LEAVE (already in Net Payroll)</th>
                                 <th class="text-right" rowspan="2" style="color:#b45309;">Carryover Out</th>
                                 <th class="text-right th-aed" rowspan="2">Net Salary (AED)</th>
                                 <th class="text-right th-inr" rowspan="2" title="₹ = INR (blue) · Rs. = NPR (amber)">Net Salary (INR/NPR)</th>
@@ -2411,7 +2416,7 @@ three shapes.
                                     {% elif row.pay_status == 'partial' %}
                                     <button type="button" class="pay-state ps-partial"
                                         onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')"
-                                        title="Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} of {{ row.final_salary|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.">
+                                        title="Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} of {{ row.final_salary|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.">
                                         &#189; Partial
                                     </button>
                                     {% else %}
@@ -2714,9 +2719,9 @@ three shapes.
                     {% endcomment %}
                     <tr>
                         <th rowspan="2">Name</th>
-                        <th class="text-center e6-grp e6-grp-gross" colspan="5" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
-                        <th class="text-center e6-grp" colspan="5" title="Days in the pay period, and the deduction they price out to at the daily rate.">ATTENDANCE</th>
-                        <th class="text-center e6-grp e6-grp-inc" colspan="3" title="Adjustments recorded against this month, plus DSA commission.">ADJUSTMENTS</th>
+                        <th class="text-center e6-grp e6-grp-gross" colspan="5" data-cg="gross" data-cg-mode="keep" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
+                        <th class="text-center e6-grp" colspan="5" data-cg="att" data-cg-mode="keep" title="Days in the pay period, and the deduction they price out to at the daily rate.">ATTENDANCE</th>
+                        <th class="text-center e6-grp e6-grp-inc" colspan="3" data-cg="adj" data-cg-mode="sum" data-cg-label="Net adj." title="Adjustments recorded against this month, plus DSA commission.">ADJUSTMENTS</th>
                         <th class="text-center e6-grp e6-grp-net" colspan="2" title="Net payroll for the period, in the currency the employee is actually paid in.">NET PAYROLL</th>
                         <th class="text-center" rowspan="2">Actions</th>
                     </tr>
@@ -2732,7 +2737,7 @@ three shapes.
                         <th class="text-right e6-sub">Late</th>
                         <th class="text-right e6-sub sub-total">Deduction</th>
                         <th class="text-right e6-sub e6-sub-add grp-edge">Incentives</th>
-                        <th class="text-right e6-sub e6-sub-add">Reductions</th>
+                        <th class="text-right e6-sub e6-sub-add" data-cg-sign="-1">Reductions</th>
                         <th class="text-right e6-sub e6-sub-add">Commission</th>
                         <th class="text-right e6-sub e6-sub-net grp-edge th-aed">Net (AED)</th>
                         <th class="text-right e6-sub e6-sub-net th-inr" title="₹ = INR (blue) · Rs. = NPR (amber)">Net (INR/NPR)</th>
@@ -2776,7 +2781,7 @@ three shapes.
                         <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-center">
                             <div class="act-cell">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
                             <button type="button" class="icon-btn" aria-label="Adjustments" onclick="openAdjModal('{{ row.employee.id }}','inhouse','{{ row.employee.name }}')" title="Adjustments — what was recorded for this month. Closed to new entries; additions go through Deductions &amp; Additions."><svg><use href="#i-adjust"/></svg></button>
                             <a href="{% url 'download_payslip' 'inhouse' row.employee.id %}?month={{ selected_month }}&year={{ selected_year }}" class="icon-btn" aria-label="Payslip" title="Payslip"><svg><use href="#i-payslip"/></svg></a>
                             </div>
@@ -2846,9 +2851,9 @@ three shapes.
                 <thead>
                     <tr>
                         <th rowspan="2">Name</th>
-                        <th class="text-center e6-grp e6-grp-gross" colspan="5" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
-                        <th class="text-center e6-grp" colspan="3" title="Days in the pay period, and the deduction they price out to at the daily rate.">ATTENDANCE</th>
-                        <th class="text-center e6-grp e6-grp-inc" colspan="2" title="Adjustments recorded against this month.">ADJUSTMENTS</th>
+                        <th class="text-center e6-grp e6-grp-gross" colspan="5" data-cg="gross" data-cg-mode="keep" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
+                        <th class="text-center e6-grp" colspan="3" data-cg="att" data-cg-mode="keep" title="Days in the pay period, and the deduction they price out to at the daily rate.">ATTENDANCE</th>
+                        <th class="text-center e6-grp e6-grp-inc" colspan="2" data-cg="adj" data-cg-mode="sum" data-cg-label="Net adj." title="Adjustments recorded against this month.">ADJUSTMENTS</th>
                         <th class="text-center e6-grp e6-grp-net" colspan="2" title="Net payroll for the period, in the currency the employee is actually paid in.">NET PAYROLL</th>
                         <th class="text-center" rowspan="2">Actions</th>
                     </tr>
@@ -2862,7 +2867,7 @@ three shapes.
                         <th class="text-right e6-sub">Absent Days</th>
                         <th class="text-right e6-sub sub-total">Deduction</th>
                         <th class="text-right e6-sub e6-sub-add grp-edge">Incentives</th>
-                        <th class="text-right e6-sub e6-sub-add">Reductions</th>
+                        <th class="text-right e6-sub e6-sub-add" data-cg-sign="-1">Reductions</th>
                         <th class="text-right e6-sub e6-sub-net grp-edge th-aed">Net (AED)</th>
                         <th class="text-right e6-sub e6-sub-net th-inr" title="₹ = INR (blue) · Rs. = NPR (amber)">Net (INR/NPR)</th>
                     </tr>
@@ -2909,7 +2914,7 @@ three shapes.
                         <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-center">
                             <div class="act-cell">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
                             <button type="button" class="icon-btn" aria-label="Adjustments" onclick="openAdjModal('{{ row.employee.id }}','remote','{{ row.employee.name }}')" title="Adjustments — what was recorded for this month. Closed to new entries; additions go through Deductions &amp; Additions."><svg><use href="#i-adjust"/></svg></button>
                             </div>
                         </td>
@@ -2990,10 +2995,10 @@ three shapes.
                     {% endcomment %}
                     <tr>
                         <th rowspan="2">Name</th>
-                        <th class="text-center e6-grp e6-grp-gross" colspan="5" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
+                        <th class="text-center e6-grp e6-grp-gross" colspan="5" data-cg="gross" data-cg-mode="keep" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
                         <th class="text-right" rowspan="2">Daily Rate</th>
-                        <th class="text-center e6-grp" colspan="5" title="How the pay period's days were classified.">ATTENDANCE</th>
-                        <th class="text-center e6-grp" colspan="{{ banks|length|default:'1' }}" title="Accounts funded per bank this month. Hitting the target pays full salary; accounts beyond it earn commission.">BANK SUBMISSIONS</th>
+                        <th class="text-center e6-grp" colspan="5" data-cg="att" data-cg-mode="list" data-cg-label="Days" title="How the pay period's days were classified.">ATTENDANCE</th>
+                        <th class="text-center e6-grp" colspan="{{ banks|length|default:'1' }}" data-cg="banks" data-cg-mode="sum" data-cg-label="Accounts" title="Accounts funded per bank this month. Hitting the target pays full salary; accounts beyond it earn commission.">BANK SUBMISSIONS</th>
                         <th class="text-right e6-grp e6-grp-inc" rowspan="2" title="Commission on accounts achieved ABOVE the target, at the flat overflow rate. The accounts up to the target earn no commission — they are what buys the full salary under the target override. Added on top of Net Payroll in the Payroll Summary.">Commission</th>
                         <th class="text-right e6-grp e6-grp-net" rowspan="2" title="Method 2 attendance pay for the period, before commission, deductions and additions. The Payroll Summary adds commission on top.">Net Payroll</th>
                         <th class="text-center" rowspan="2">Actions</th>
@@ -3004,11 +3009,11 @@ three shapes.
                         <th class="text-right e6-sub e6-sub-gross gp-col">Transport</th>
                         <th class="text-right e6-sub e6-sub-gross gp-col">Other</th>
                         <th class="text-right e6-sub e6-sub-gross gp-col sub-total" title="Basic + Housing + Transport + Other — the gross salary">Gross Total</th>
-                        <th class="text-right e6-sub grp-edge">Leave Days</th>
-                        <th class="text-right e6-sub">Half Days</th>
-                        <th class="text-right e6-sub">Proportional Days</th>
-                        <th class="text-right e6-sub">Full Days</th>
-                        <th class="text-right e6-sub">Non-Working (Paid)</th>
+                        <th class="text-right e6-sub grp-edge" data-cg-abbr="L">Leave Days</th>
+                        <th class="text-right e6-sub" data-cg-abbr="H">Half Days</th>
+                        <th class="text-right e6-sub" data-cg-abbr="P">Proportional Days</th>
+                        <th class="text-right e6-sub" data-cg-abbr="F">Full Days</th>
+                        <th class="text-right e6-sub" data-cg-abbr="NW">Non-Working (Paid)</th>
                         {% for bank in banks %}<th class="text-right e6-sub{% if forloop.first %} grp-edge{% endif %}">{{ bank.name }}</th>{% empty %}<th class="text-right e6-sub grp-edge">Accounts</th>{% endfor %}
                     </tr>
                 </thead>
@@ -3062,7 +3067,7 @@ three shapes.
                         </td>
                         <td class="text-center">
                             <div class="act-cell">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','remote')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','remote')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
                             <button type="button" class="icon-btn" aria-label="Edit bank submissions" onclick="openBankModal('{{ row.employee.id }}','remote','{{ row.employee.name }}')" title="Edit bank submissions"><svg><use href="#i-edit"/></svg></button>
                             </div>
                         </td>
@@ -3156,10 +3161,10 @@ three shapes.
                     {% endcomment %}
                     <tr>
                         <th rowspan="2">Name</th>
-                        <th class="text-center e6-grp e6-grp-gross" colspan="5" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
+                        <th class="text-center e6-grp e6-grp-gross" colspan="5" data-cg="gross" data-cg-mode="keep" title="Salary structure components. These columns sum to the Gross Total.">GROSS PAY</th>
                         <th class="text-right e6-grp" rowspan="2">Deductions</th>
-                        <th class="text-center e6-grp" colspan="{{ banks|length|default:'1' }}" title="Accounts funded per bank this month.">BANK SUBMISSIONS</th>
-                        <th class="text-center e6-grp e6-grp-inc" colspan="2" title="Commission earned on those accounts, plus adjustments recorded against this month.">EARNINGS</th>
+                        <th class="text-center e6-grp" colspan="{{ banks|length|default:'1' }}" data-cg="banks" data-cg-mode="sum" data-cg-label="Accounts" title="Accounts funded per bank this month.">BANK SUBMISSIONS</th>
+                        <th class="text-center e6-grp e6-grp-inc" colspan="2" data-cg="earn" data-cg-mode="sum" data-cg-label="Total" title="Commission earned on those accounts, plus adjustments recorded against this month.">EARNINGS</th>
                         <th class="text-center e6-grp e6-grp-net" colspan="2" title="Net payroll for the period, in the currency the employee is actually paid in.">NET PAYROLL</th>
                         <th class="text-center" rowspan="2">Actions</th>
                     </tr>
@@ -3218,7 +3223,7 @@ three shapes.
                         <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-center">
                             <div class="act-cell">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
                             <button type="button" class="icon-btn" aria-label="Edit bank submissions" onclick="openBankModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')" title="Edit bank submissions"><svg><use href="#i-edit"/></svg></button>
                             <button type="button" class="icon-btn" aria-label="Adjustments" onclick="openAdjModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')" title="Adjustments — what was recorded for this month. Closed to new entries; additions go through Deductions &amp; Additions."><svg><use href="#i-adjust"/></svg></button>
                             </div>
@@ -3839,6 +3844,181 @@ three shapes.
 
 {% block extra_js %}
 <script>
+/* ── Column groups: open / close a band of columns ─────────────────────
+   bhoopal, 12 Dec 2026: rarely read columns fold into their group, and a
+   closed group shows one summary column instead. Nothing is removed: every
+   cell stays in the page and the group header opens it again. A group is
+   marked in the markup on its band header (row 0):
+     data-cg="key"        the group's name, unique within its table
+     data-cg-mode="keep"  closed = only the group's last column (its total)
+                  "sum"   closed = one added column summing the group per row
+                          (a sub-header with data-cg-sign="-1" is subtracted)
+                  "list"  closed = one added column listing the non-zero
+                          values, labelled by each sub-header's data-cg-abbr
+     data-cg-label        the added column's heading
+     data-cg-paren="1"    show the sum in brackets, as the group's cells do
+   Rows whose cells don't line up one-per-column (an empty-table message) are
+   left alone. Closed is the default; each choice is remembered per browser.
+   This runs before the rest of this script, so the Summary table's subtotal
+   rows are built from rows that already carry the added cells. */
+(function cgInit() {
+    function store(k, v) {
+        try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {}
+        return null;
+    }
+    function num(cell) {
+        var t = (cell.textContent || '').replace(/[^0-9.\-]/g, '');
+        if (!t || t === '-' || t === '.') return 0;
+        var v = parseFloat(t);
+        return isNaN(v) ? 0 : v;
+    }
+    function fmt(v, dp) {
+        return v.toLocaleString('en-US', {minimumFractionDigits: dp, maximumFractionDigits: dp});
+    }
+    function cellsByCol(tr, ncols) {
+        var out = [], col = 0;
+        for (var i = 0; i < tr.cells.length; i++) {
+            var c = tr.cells[i], span = c.colSpan || 1;
+            for (var k = 0; k < span; k++) out[col + k] = span === 1 ? c : null;
+            col += span;
+        }
+        return col === ncols ? out : null;
+    }
+    var css = [];
+    document.querySelectorAll('table[id]').forEach(function (table) {
+        var heads = table.querySelectorAll('thead th[data-cg]');
+        if (!heads.length || !table.tHead || table.tHead.rows.length < 2) return;
+        var row0 = table.tHead.rows[0], row1 = table.tHead.rows[1];
+        var tid = table.id, groups = [], col = 0, sub = 0;
+        Array.prototype.forEach.call(row0.cells, function (th) {
+            var span = th.colSpan || 1;
+            if ((th.rowSpan || 1) >= 2) { col += span; return; }
+            if (th.dataset.cg) {
+                groups.push({th: th, key: th.dataset.cg, mode: th.dataset.cgMode || 'keep',
+                             start: col, n: span,
+                             subs: Array.prototype.slice.call(row1.cells, sub, sub + span)});
+            }
+            col += span; sub += span;
+        });
+        var ncols = col;
+        var bodyRows = [];
+        Array.prototype.forEach.call(table.tBodies, function (tb) {
+            Array.prototype.forEach.call(tb.rows, function (r) { bodyRows.push(r); });
+        });
+        var footRows = table.tFoot ? Array.prototype.slice.call(table.tFoot.rows) : [];
+        var maps = bodyRows.concat(footRows).map(function (r) { return [r, cellsByCol(r, ncols)]; })
+                           .filter(function (p) { return p[1]; });
+
+        groups.forEach(function (g) {
+            var dcls = 'cg-d-' + g.key, xcls = 'cg-x-' + g.key;
+            var signs = g.subs.map(function (h) { return h.dataset.cgSign === '-1' ? -1 : 1; });
+            var abbrs = g.subs.map(function (h) { return h.dataset.cgAbbr || ''; });
+            var hide = g.mode === 'keep' ? g.n - 1 : g.n;
+            g.subs.forEach(function (h, i) { if (i < hide) h.classList.add(dcls); });
+            if (g.mode !== 'keep') {
+                var sh = document.createElement('th');
+                sh.className = 'text-right e6-sub grp-edge ' + xcls;
+                sh.textContent = g.th.dataset.cgLabel || 'Total';
+                row1.insertBefore(sh, g.subs[0]);
+            }
+            maps.forEach(function (p) {
+                var tr = p[0], cells = p[1].slice(g.start, g.start + g.n);
+                cells.forEach(function (c, i) { if (c && i < hide) c.classList.add(dcls); });
+                if (g.mode === 'keep' || cells.some(function (c) { return !c; })) return;
+                var isFoot = tr.parentNode.tagName === 'TFOOT';
+                var td = document.createElement('td');
+                td.className = 'text-right num grp-edge ' + xcls;
+                if (g.mode === 'list') {
+                    var parts = [];
+                    cells.forEach(function (c, i) {
+                        var v = num(c);
+                        if (v) parts.push((abbrs[i] ? abbrs[i] + ' ' : '') + (Math.round(v * 100) / 100));
+                    });
+                    td.textContent = parts.length ? parts.join(' · ') : '—';
+                } else {
+                    var total = 0, digits = false, aed = 0, aedOk = true;
+                    cells.forEach(function (c, i) {
+                        if (/[0-9]/.test(c.textContent)) digits = true;
+                        total += signs[i] * num(c);
+                        var a = c.dataset.aed;
+                        if (a === undefined || a === '') aedOk = false;
+                        else aed += signs[i] * (parseFloat(a) || 0);
+                    });
+                    var whole = cells.every(function (c) { return !/\./.test(c.textContent); });
+                    var txt = digits ? fmt(total, whole ? 0 : 2) : '—';
+                    td.textContent = (g.th.dataset.cgParen === '1' && digits) ? '(' + txt + ')' : txt;
+                    /* Carry an AED equivalent when every cell has one, so the
+                       Summary table's subtotals and AED footer treat it like
+                       any other converted column. */
+                    if (cells.every(function (c) { return c.dataset.aed !== undefined; })) {
+                        td.dataset.aed = aedOk ? String(Math.round(aed * 100) / 100) : '';
+                    }
+                    if (isFoot && cells.every(function (c) { return c.classList.contains('aed-total'); })) {
+                        td.classList.add('aed-total');
+                    }
+                }
+                td.title = 'Closed group: ' + g.subs.map(function (h) { return h.textContent.trim(); }).join(', ')
+                         + '. Open the group header to see each column.';
+                tr.insertBefore(td, cells[0]);
+            });
+            css.push('#' + tid + '.cgc-' + g.key + ' .' + dcls + '{display:none}');
+            css.push('#' + tid + ':not(.cgc-' + g.key + ') .' + xcls + '{display:none}');
+
+            var label = g.th.innerHTML;
+            g.th.innerHTML = '';
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'gp-toggle';
+            btn.innerHTML = '<span class="gp-caret" aria-hidden="true"></span> ' + label;
+            g.th.appendChild(btn);
+            g.apply = function (open) {
+                table.classList.toggle('cgc-' + g.key, !open);
+                g.th.colSpan = open ? g.n : 1;
+                btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                btn.querySelector('.gp-caret').innerHTML = open ? '&#9662;' : '&#9656;';
+                btn.title = open ? 'Close this group to its summary' : 'Open this group to see every column';
+            };
+            g.storeKey = 'pdCG:' + tid + ':' + g.key;
+            btn.addEventListener('click', function () {
+                var open = table.classList.contains('cgc-' + g.key);
+                g.apply(open);
+                store(g.storeKey, open ? '1' : '0');
+            });
+            g.apply(store(g.storeKey) === '1');
+        });
+
+        /* One bar per table to open or close all of its groups at once. On
+           the Summary table it drives GROSS PAY's own toggle too. */
+        var wrap = table.closest('.table-wrap');
+        if (wrap && groups.length) {
+            var bar = document.createElement('div');
+            bar.className = 'cg-bar';
+            bar.innerHTML = '<span class="cg-bar-note">Column groups are closed to their totals. Click a group header to open it.</span>';
+            [['Open all groups', true], ['Close all groups', false]].forEach(function (b) {
+                var x = document.createElement('button');
+                x.type = 'button';
+                x.className = 'cg-bar-btn';
+                x.textContent = b[0];
+                x.addEventListener('click', function () {
+                    groups.forEach(function (g) { g.apply(b[1]); store(g.storeKey, b[1] ? '1' : '0'); });
+                    if (tid === 'finalTable' && typeof _gpApply === 'function') {
+                        _gpApply(b[1]);
+                        store('pdGrossPayExpanded', b[1] ? '1' : '0');
+                    }
+                });
+                bar.appendChild(x);
+            });
+            wrap.parentNode.insertBefore(bar, wrap);
+        }
+    });
+    if (css.length) {
+        var st = document.createElement('style');
+        st.textContent = css.join('\n');
+        document.head.appendChild(st);
+    }
+})();
+
+
 const BANKS = {{ banks_json|safe }};
 const ALL_EMPLOYEES = {{ all_employees_json|safe }};
 const SELECTED_MONTH = {{ selected_month }};
@@ -3906,6 +4086,7 @@ PAID_SNAPSHOTS['{{ row.employee_type }}_{{ row.employee.id }}'] = {
     history: {{ row.payment_history_json|default:"null"|safe }},
     amount_paid: {{ row.amount_paid|default:"0" }},
     balance_due: {{ row.balance_due|default:"0" }},
+    carried_to: '{{ row.carried_to|default:""|escapejs }}',
     is_partial: {{ row.is_partial|yesno:"true,false" }},
     snap: {{ row.paid_snapshot_json|default:"{}"|safe }}
 };
@@ -4077,6 +4258,8 @@ function _ftMakeRow(cls, templateRow) {
            keep four columns the rest of the table has hidden. */
         if (src.classList.contains('gp-detail')) td.classList.add('gp-detail');
         if (src.classList.contains('gp-total')) td.classList.add('gp-total');
+        /* Likewise the column-group classes (cgInit). */
+        src.classList.forEach(c => { if (c.indexOf('cg-') === 0) td.classList.add(c); });
         tr.appendChild(td);
     }
     return tr;
@@ -5670,9 +5853,10 @@ function openPaidDetail(empId, empType) {
             h.by_method.forEach(m => { paymentRows += row(`Total by ${m.method_label}`, `${curr} ${fmt(m.amount)}`); });
         }
         paymentRows += row('Paid so far', `${curr} ${fmt(h.paid)}`);
+        if (h.carried_to) paymentRows += row('Moved to next pay', `${curr} ${fmt(h.balance_carried)}<div class="muted" style="font-size:0.72rem;">added to ${h.carried_to} as Previous Month Balance</div>`);
         paymentRows += h.paid_in_full
             ? row('Balance due', 'Paid in full', 'val-positive')
-            : row('Balance due', `${curr} ${fmt(h.balance_due)}`, 'val-negative');
+            : row('Balance due', `${curr} ${fmt(h.balance_due)}`, h.balance_due > 0 ? 'val-negative' : '');
         paymentRows += row('Wages due (WPS)', `${dmy(h.due_date)}<div class="muted" style="font-size:0.72rem;">1st of the next month</div>`);
         paymentRows += row('Paid by the due date', `${h.on_time_pct}%${h.below_on_time_threshold ? ' · below the 85% WPS minimum' : ''}`,
             h.below_on_time_threshold ? 'val-negative' : 'val-positive');
@@ -5695,7 +5879,7 @@ function openPaidDetail(empId, empType) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
             <span class="paid-badge">&#10003; ${rec.is_partial ? 'PARTIALLY PAID' : 'PAID'}</span>
             <span class="muted" style="font-size:0.8rem;">Locked ${rec.paid_at}${rec.paid_by ? ' by ' + rec.paid_by : ''}</span>
-            ${rec.is_partial ? `<button type="button" class="btn btn-success btn-sm" style="margin-left:auto;" onclick="openAddPaymentModal('${empType}', ${empId})">+ Add Payment</button>` : ''}
+            ${rec.is_partial && !rec.carried_to ? `<button type="button" class="btn btn-success btn-sm" style="margin-left:auto;" onclick="openAddPaymentModal('${empType}', ${empId})">+ Add Payment</button>` : ''}
         </div>
         <table style="width:100%;border-collapse:collapse;">
             ${paymentRows ? sep(h ? 'Payments this month' : 'Payment') + paymentRows : ''}
