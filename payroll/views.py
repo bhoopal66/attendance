@@ -501,6 +501,8 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
             employee=emp, date__gte=month_start, date__lte=month_end
         )}
         full_days = half_days = late_days = absent_days = 0
+        from attendance.services_summary import DayScorer
+        _scorer = DayScorer(emp, month_start, month_end)
         _unemployed = not_employed_dates(emp, month_start, month_end)
         _c = month_start
         while _c <= month_end:
@@ -524,21 +526,21 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
                     full_days += 1
                 else:
                     half_days += 1
-            elif _r and _r.is_manual_half_day:
-                # Marked by hand as a half day (Training Day scores the
-                # same). Ahead of every other test:
-                # WFH, the fixed-salary shortcut and the after-noon punch rule
-                # all read the day off its evidence, and this is that evidence
-                # being overridden on purpose. Same precedence as the calendar
-                # report and services_summary.compute.
-                half_days += 1
-            elif _r and (_r.first_in or _r.is_work_from_home):
-                if _r.is_work_from_home or emp.is_fixed_salary:
-                    full_days += 1
-                elif _r.first_in > datetime.time(12, 0):
+            elif (_r and _c not in _approved_leave_dates
+                  and _scorer.score(_r)[0] is not None):
+                # Punched day: scored by the SAME rule as the calendar and the
+                # 1st-of-month cycle (services_summary.DayScorer): hand-marked
+                # half first, WFH, fixed salary, a punch-in with no punch-out
+                # is not attendance, after 12:00 (not Saturday) is a half day,
+                # late after the shift start beyond 3 ten-minute graces.
+                # bhoopal, 12 Dec 2026: one set of rules for both cycles.
+                _kind, _late, _manual = _scorer.last
+                if _kind == 'half':
                     half_days += 1
                 else:
                     full_days += 1
+                if _late:
+                    late_days += 1
             elif _r and _r.is_paid_leave:
                 pass  # admin-marked paid leave — not deducted
             elif _c not in _approved_leave_dates:
