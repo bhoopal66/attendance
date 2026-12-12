@@ -19,6 +19,7 @@ import logging
 
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
@@ -46,7 +47,7 @@ def _get_employee(emp_type, employee_id):
         if emp_type == 'inhouse':
             return Employee.objects.get(id=employee_id)
         return RemoteEmployee.objects.get(id=employee_id)
-    except (Employee.DoesNotExist, RemoteEmployee.DoesNotExist):
+    except (Employee.DoesNotExist, RemoteEmployee.DoesNotExist, ValueError, TypeError):
         return None
 
 
@@ -175,7 +176,96 @@ def pay_cycle_management(request):
         {'key': key, 'label': label, 'employee_count': len(counts.get(key, []))}
         for key, label in SECTION_LABELS.items()
     ]
-    return render(request, 'payroll/pay_cycle_management.html', {'groups': groups})
+    return render(request, 'payroll/pay_cycle_management.html', {
+        'groups': groups, 'people': _bulk_people(),
+    })
+
+
+def _bulk_people():
+    """Active employees for the Selected employees tab: kind, name, ID,
+    payroll group and the cycle day in force today."""
+    from attendance.models import Employee, RemoteEmployee
+    from payroll.services_payroll_engine import SECTION_LABELS, classify_employees_bulk
+
+    out = []
+    for model, kind, ident in ((Employee, 'inhouse', 'person_id'),
+                               (RemoteEmployee, 'remote', 'extension_id')):
+        emps = list(model.objects.filter(is_active=True).order_by('name'))
+        groups = classify_employees_bulk(emps)  # keyed by pk: one kind per call
+        for e in emps:
+            out.append({
+                'type': kind, 'id': e.pk, 'name': e.name,
+                'ident': e.tcr_id or getattr(e, ident),
+                'kind_label': 'In-house' if kind == 'inhouse' else 'Remote',
+                'group': SECTION_LABELS.get(groups.get(e.pk), '—'),
+                'day': e.salary_cycle_start_day,
+            })
+    out.sort(key=lambda r: r['name'].lower())
+    return out
+
+
+@login_required
+@user_passes_test(section_required('payroll'), login_url='/report/')
+@require_http_methods(["POST"])
+def salary_cycle_bulk_set(request):
+    """Set one pay cycle day for a chosen set of employees (bhoopal, 12 Dec 2026).
+
+    Writes one dated personal entry per person through
+    set_employee_cycle_override (audited, same as the profile's own entry),
+    so each person's profile timeline shows it. People already on that day
+    on the effective date are skipped, not given a duplicate entry. A note
+    is required: it is the only record of why a whole batch moved.
+    """
+    from attendance.services_salary_cycle import (
+        current_cycle_start_day, set_employee_cycle_override,
+    )
+
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
+
+    note = (data.get('note') or '').strip()
+    if not note:
+        return JsonResponse({'success': False, 'error': 'Give a reason for this change.'}, status=400)
+    people = data.get('people') or []
+    if not isinstance(people, list) or not people:
+        return JsonResponse({'success': False, 'error': 'Choose at least one employee.'}, status=400)
+    if len(people) > 1000:
+        return JsonResponse({'success': False, 'error': 'Too many employees in one change.'}, status=400)
+    try:
+        day = int(data.get('cycle_start_day'))
+        eff = datetime.date.fromisoformat(data.get('effective_date') or '')
+    except (TypeError, ValueError):
+        return JsonResponse({'success': False, 'error': 'Choose a cycle day and an effective date.'},
+                            status=400)
+
+    changed, skipped, warnings, errors = [], [], [], []
+    with transaction.atomic():
+        for p in people:
+            emp = _get_employee((p or {}).get('type'), (p or {}).get('id'))
+            if emp is None:
+                errors.append(f"Employee {p!r} not found")
+                continue
+            if current_cycle_start_day(emp, as_of=eff) == day:
+                skipped.append(emp.name)
+                continue
+            try:
+                row = set_employee_cycle_override(
+                    emp, day, eff, actor=request.user.username,
+                    note=f'{note} (bulk change)', allow_noop_skip=False)
+            except ValidationError as e:
+                return JsonResponse({'success': False,
+                                     'error': f'{emp.name}: ' + '; '.join(e.messages)}, status=400)
+            changed.append(emp.name)
+            if getattr(row, 'warning', None):
+                warnings.append(f'{emp.name}: {row.warning}')
+    if errors:
+        logger.warning('Bulk pay cycle change: %s', '; '.join(errors))
+    return JsonResponse({
+        'success': True, 'changed': len(changed), 'skipped': len(skipped),
+        'skipped_names': skipped, 'warnings': warnings, 'not_found': len(errors),
+    })
 
 
 # ---------------------------------------------------------------- groups
