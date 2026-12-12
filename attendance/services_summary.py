@@ -38,6 +38,103 @@ def _month_bounds(year, month):
     )
 
 
+class DayScorer:
+    """How one punched in-house day scores: 'full', 'half' or None (no
+    attendance evidence), plus whether it was late.
+
+    ONE rule for the calendar, the 1st-of-month payroll cycle (via compute())
+    and the 21st cross-month payroll cycle (payroll.views._get_inhouse_payroll_row).
+    Until 12 Dec 2026 the cross-month branch kept its own copy, which applied
+    no late deduction, paid a punch-in with no punch-out as a full day and
+    made a Saturday after-noon arrival a half day; the same month paid AED
+    9,000 on one cycle and 8,370 on the other (bhoopal chose one set of rules).
+
+    Stateful: the 10-minute grace is allowed at most 3 times per scoring run
+    (a calendar month for compute(), a pay period for payroll). Leave,
+    half-day leave, paid-leave and employment-window handling stay with the
+    caller, which decides those before asking about the punches.
+    """
+
+    GRACE_PER_RUN = 3
+
+    def __init__(self, employee, start, end):
+        from .views.utils import (
+            get_active_special_periods_for_month, get_employee_shift_for_date,
+            get_saturday_shift,
+        )
+        self.employee = employee
+        self._shift_for = get_employee_shift_for_date
+        self._shift_cache = {}
+        self.sat_start, self.sat_end = get_saturday_shift()
+        self.special_periods = get_active_special_periods_for_month(start, end)
+        self.grace_uses = 0
+        self.last = (None, False, False)
+
+    def _emp_shift(self, date):
+        # Resolved once per calendar month, at its 1st, as compute() always has.
+        key = (date.year, date.month)
+        if key not in self._shift_cache:
+            self._shift_cache[key] = self._shift_for(
+                self.employee, datetime.date(date.year, date.month, 1))
+        return self._shift_cache[key]
+
+    def score(self, record):
+        """Returns (kind, late, manual) for a record on a working day, and
+        keeps it in self.last. Call once per day, in date order (the grace
+        allowance is counted as days are scored).
+
+        kind: 'full' | 'half' | None. manual: the half day was marked by hand.
+        """
+        self.last = self._score(record)
+        return self.last
+
+    def _score(self, record):
+        if record.is_manual_half_day:
+            return 'half', False, True
+        if record.is_work_from_home:
+            return 'full', False, False
+        if self.employee.is_fixed_salary:
+            return ('full' if record.first_in else None), False, False
+        total_secs = record.work_duration.total_seconds() if record.work_duration else 0
+        if total_secs == 0:
+            # A blank row, or a punch-in with no punch-out: not attendance.
+            return None, False, False
+
+        is_saturday = record.date.weekday() == 5
+        arrived_after_noon = bool(
+            record.first_in and record.first_in.hour >= 12 and not is_saturday)
+
+        active_period = next(
+            (p for p in self.special_periods if p.start_date <= record.date <= p.end_date),
+            None)
+        if is_saturday:
+            if active_period and active_period.sat_shift_start:
+                day_shift_start = active_period.sat_shift_start
+            else:
+                day_shift_start = self.sat_start
+        elif active_period:
+            day_shift_start = active_period.shift_start
+        else:
+            day_shift_start = self._emp_shift(record.date)[0]
+
+        grace_cutoff = (
+            datetime.datetime.combine(datetime.date.min, day_shift_start)
+            + datetime.timedelta(minutes=10)
+        ).time()
+        fi_hm = (record.first_in.hour, record.first_in.minute) if record.first_in else None
+        shift_hm = (day_shift_start.hour, day_shift_start.minute)
+        grace_hm = (grace_cutoff.hour, grace_cutoff.minute)
+        in_grace_window = fi_hm is not None and shift_hm < fi_hm <= grace_hm
+        if in_grace_window:
+            self.grace_uses += 1
+            time_in_ok = self.grace_uses <= self.GRACE_PER_RUN
+        else:
+            time_in_ok = bool(fi_hm is not None and fi_hm <= shift_hm)
+
+        late = bool(record.first_in and not time_in_ok and not arrived_after_noon)
+        return ('half' if arrived_after_noon else 'full'), late, False
+
+
 def compute(employee, year, month, holiday_dates=None):
     """Compute one employee's monthly attendance aggregates. Pure — writes nothing.
 
@@ -53,11 +150,7 @@ def compute(employee, year, month, holiday_dates=None):
     Holiday once per employee.
     """
     from .models import AnnualLeave, AttendanceRecord, Holiday
-    from .views.utils import (
-        get_active_special_periods_for_month, get_approved_leave_days,
-        get_employee_shift_for_date, get_half_day_leave_dates,
-        get_saturday_shift,
-    )
+    from .views.utils import get_approved_leave_days, get_half_day_leave_dates
 
     month_start, month_end, days_in_month = _month_bounds(year, month)
 
@@ -65,10 +158,6 @@ def compute(employee, year, month, holiday_dates=None):
         holiday_dates = set(Holiday.objects.filter(
             date__gte=month_start, date__lte=month_end
         ).values_list('date', flat=True))
-
-    emp_shift_start, emp_shift_end = get_employee_shift_for_date(employee, month_start)
-    sat_start, sat_end = get_saturday_shift()
-    special_periods = get_active_special_periods_for_month(month_start, month_end)
 
     total_workdays = sum(
         1 for day in range(1, days_in_month + 1)
@@ -87,12 +176,11 @@ def compute(employee, year, month, holiday_dates=None):
     half_days = 0
     manual_half_days = 0
     paid_leave_count = 0
-    grace_uses = 0  # the 10-min grace is allowed at most 3 times per month
+    scorer = DayScorer(employee, month_start, month_end)
 
     for record in records:
         weekday = record.date.weekday()
         is_sunday = weekday == 6
-        is_saturday = weekday == 5
         is_holiday = record.date in holiday_dates
         is_paid_leave = record.date.day in approved_leave_days
 
@@ -114,83 +202,16 @@ def compute(employee, year, month, holiday_dates=None):
                 working_days += 1
             continue
 
-        # Marked by hand as a half day (or a training day, which scores
-        # identically). Checked before every other rule — WFH, the
-        # fixed-salary shortcut and the after-noon punch rule all decide the
-        # day from evidence, and this is someone overriding that evidence on
-        # purpose. Counted as worked (at half value by the half_days column)
-        # and never also as late.
-        if record.is_manual_half_day:
-            working_days += 1
-            half_days += 1
-            manual_half_days += 1
+        kind, late, manual = scorer.score(record)
+        if kind is None:
             continue
-
-        # WFH: always a full working day, punch times irrelevant.
-        if record.is_work_from_home:
-            working_days += 1
-            continue
-
-        total_secs = record.work_duration.total_seconds() if record.work_duration else 0
-
-        # Fixed salary: punch-in alone = present, no late/half-day penalty.
-        if employee.is_fixed_salary:
-            if record.first_in:
-                working_days += 1
-            continue
-
-        # A blank row (uploaded with no punch) is not attendance evidence.
-        if total_secs == 0:
-            continue
-
         working_days += 1
-
-        arrived_after_noon = (
-            record.first_in and record.first_in.hour >= 12 and not is_saturday
-        )
-
-        # Resolve the shift for this specific day (respects SpecialShiftPeriod).
-        active_period = next(
-            (p for p in special_periods if p.start_date <= record.date <= p.end_date),
-            None
-        )
-        if is_saturday:
-            if active_period and active_period.sat_shift_start:
-                day_shift_start = active_period.sat_shift_start
-                day_shift_end = active_period.sat_shift_end
-            else:
-                day_shift_start = sat_start
-                day_shift_end = sat_end
-        else:
-            if active_period:
-                day_shift_start = active_period.shift_start
-                day_shift_end = active_period.shift_end
-            else:
-                day_shift_start = emp_shift_start
-                day_shift_end = emp_shift_end
-
-        grace_cutoff = (
-            datetime.datetime.combine(datetime.date.min, day_shift_start)
-            + datetime.timedelta(minutes=10)
-        ).time()
-        # Compare on hour:minute only (ignore seconds).
-        fi_hm = (record.first_in.hour, record.first_in.minute) if record.first_in else None
-        shift_hm = (day_shift_start.hour, day_shift_start.minute)
-        grace_hm = (grace_cutoff.hour, grace_cutoff.minute)
-        in_grace_window = (
-            fi_hm is not None and fi_hm > shift_hm and fi_hm <= grace_hm
-        )
-        if in_grace_window:
-            grace_uses += 1
-            time_in_ok = grace_uses <= 3
-        else:
-            time_in_ok = bool(fi_hm is not None and fi_hm <= shift_hm)
-
-        if record.first_in and not time_in_ok and not arrived_after_noon:
-            late_days += 1
-
-        if arrived_after_noon:
+        if kind == 'half':
             half_days += 1
+            if manual:
+                manual_half_days += 1
+        if late:
+            late_days += 1
 
     # Approved leave with no attendance record at all still counts as paid.
     record_dates = {r.date for r in records}

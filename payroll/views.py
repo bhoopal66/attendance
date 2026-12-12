@@ -501,6 +501,8 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
             employee=emp, date__gte=month_start, date__lte=month_end
         )}
         full_days = half_days = late_days = absent_days = 0
+        from attendance.services_summary import DayScorer
+        _scorer = DayScorer(emp, month_start, month_end)
         _unemployed = not_employed_dates(emp, month_start, month_end)
         _c = month_start
         while _c <= month_end:
@@ -524,21 +526,21 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
                     full_days += 1
                 else:
                     half_days += 1
-            elif _r and _r.is_manual_half_day:
-                # Marked by hand as a half day (Training Day scores the
-                # same). Ahead of every other test:
-                # WFH, the fixed-salary shortcut and the after-noon punch rule
-                # all read the day off its evidence, and this is that evidence
-                # being overridden on purpose. Same precedence as the calendar
-                # report and services_summary.compute.
-                half_days += 1
-            elif _r and (_r.first_in or _r.is_work_from_home):
-                if _r.is_work_from_home or emp.is_fixed_salary:
-                    full_days += 1
-                elif _r.first_in > datetime.time(12, 0):
+            elif (_r and _c not in _approved_leave_dates
+                  and _scorer.score(_r)[0] is not None):
+                # Punched day: scored by the SAME rule as the calendar and the
+                # 1st-of-month cycle (services_summary.DayScorer): hand-marked
+                # half first, WFH, fixed salary, a punch-in with no punch-out
+                # is not attendance, after 12:00 (not Saturday) is a half day,
+                # late after the shift start beyond 3 ten-minute graces.
+                # bhoopal, 12 Dec 2026: one set of rules for both cycles.
+                _kind, _late, _manual = _scorer.last
+                if _kind == 'half':
                     half_days += 1
                 else:
                     full_days += 1
+                if _late:
+                    late_days += 1
             elif _r and _r.is_paid_leave:
                 pass  # admin-marked paid leave — not deducted
             elif _c not in _approved_leave_dates:
@@ -1896,10 +1898,10 @@ def freeze_payroll(request):
     for emp in _payroll_inhouse:
         cat = {c: 0.0 for c in _ALL_CATS}
         for ded_entry in active_by_emp.get(('inhouse', emp.id), []):
-            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         for dupe_id in _inhouse_dupe_ids.get(emp.id, []):
             for ded_entry in active_by_emp.get(('inhouse', dupe_id), []):
-                cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+                cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         summary = inhouse_summaries.get(emp.id)
         if emp.salary and emp.payroll_type != 'performance':
             daily = float(emp.salary) / days_in_month
@@ -1930,10 +1932,10 @@ def freeze_payroll(request):
     for emp in _ded_remote_employees:
         cat = {c: 0.0 for c in _ALL_CATS}
         for ded_entry in active_by_emp.get(('remote', emp.id), []):
-            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         for dupe_id in _remote_dupe_ids.get(emp.id, []):
             for ded_entry in active_by_emp.get(('remote', dupe_id), []):
-                cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+                cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         total_ded = round(sum(cat[c] for c in _DED_COLS), 2)
         carryover_in = float(carryover_by_emp.get(('remote', emp.id), 0))
         for dupe_id in _remote_dupe_ids.get(emp.id, []):
@@ -3135,6 +3137,12 @@ def delete_deduction_entry(request, deduction_id):
         entry = DeductionEntry.objects.get(id=deduction_id)
     except DeductionEntry.DoesNotExist:
         return JsonResponse({'success': False, 'error': 'Deduction not found'}, status=404)
+    if (entry.note or '').startswith('[os-carry:'):
+        # Deleting it would lose the balance: the source month no longer
+        # counts it as owed. Change the source month's payment instead.
+        return JsonResponse({'success': False, 'error': (
+            'This is a balance moved from an earlier part-paid month. To change it, '
+            'change or unmark that month\'s payment.')}, status=409)
 
     logger.info("DeductionEntry deleted: id=%s by %s", deduction_id, request.user.username)
     entry.delete()
@@ -3433,7 +3441,7 @@ def download_payslip(request, emp_type, emp_id):
     for entry in deduction_entries:
         start_idx = entry.start_year * 12 + (entry.start_month - 1)
         if start_idx <= target_idx < start_idx + entry.split_months:
-            amt = float(entry.installment_amount)
+            amt = float(entry.amount_at(target_idx))
             if entry.category == 'advance':
                 advance_ded += amt
             elif entry.category in ('paid_leave', 'last_month_balance', 'other_addition'):
@@ -3956,7 +3964,7 @@ def payroll_dashboard(request):
         # Progress is measured against the month being *viewed* (not today), so
         # the column reads as "where this entry stands in the selected month".
         installments_done = max(0, min(entry.split_months, target_idx - start_idx + 1))
-        installment_amt = float(entry.installment_amount)
+        installment_amt = float(entry.amount_at(target_idx))
         all_deductions_list.append({
             'id': entry.id,
             'employee': emp_obj,
@@ -4054,7 +4062,7 @@ def payroll_dashboard(request):
     for emp in all_payroll_inhouse:
         cat = {c: 0.0 for c in _ALL_CATS}
         for ded_entry in active_by_emp.get(('inhouse', emp.id), []):
-            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         # Auto-fill leave/late for attendance-based employees using pre-computed payroll row
         if emp.salary and emp.payroll_type != 'performance':
             emp_p_start, emp_p_end, emp_p_days, _ = _emp_period(emp)
@@ -4083,7 +4091,7 @@ def payroll_dashboard(request):
     for emp in all_payroll_remote:
         cat = {c: 0.0 for c in _ALL_CATS}
         for ded_entry in active_by_emp.get(('remote', emp.id), []):
-            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         carryover_in = carryover_by_emp.get(('remote', emp.id), 0.0)
         total_ded = round(sum(cat[c] for c in _DED_COLS) + carryover_in, 2)
         total_add = round(sum(cat[c] for c in _ADD_COLS), 2)
@@ -4368,6 +4376,7 @@ def payroll_dashboard(request):
         row['pay_status'] = 'partial' if rec.is_partial else 'paid'
         row['amount_paid'] = float(rec.effective_amount_paid)
         row['balance_due'] = float(rec.balance_due)
+        row['carried_to'] = rec.carried_label
         row['paid_at'] = rec.paid_at
         row['paid_by'] = rec.paid_by
         row['paid_snapshot'] = snap
@@ -4424,6 +4433,7 @@ def payroll_dashboard(request):
         row['pay_status'] = 'partial' if rec.is_partial else 'paid'
         row['amount_paid'] = float(rec.effective_amount_paid)
         row['balance_due'] = float(rec.balance_due)
+        row['carried_to'] = rec.carried_label
         row['payment_method'] = rec.payment_method
         row['payment_splits'] = rec.payment_splits
         row['payment_splits_json'] = json.dumps(rec.payment_splits) if rec.payment_splits else 'null'
@@ -4911,7 +4921,8 @@ def payroll_dashboard(request):
                 _owed = float(_fr.get('final_salary', 0))
                 _paid_amt = 0.0
                 _outstanding = _owed
-            elif _rec.is_partial:
+            elif _rec.is_partial and _rec.balance_due > 0:
+                # A balance moved to a later month is owed there, not here.
                 # Read from the locked record, not the frozen snapshot row:
                 # `balance_due` is measured against the final_salary that was
                 # actually charged at payment time, and only the record has it.
@@ -4941,7 +4952,7 @@ def payroll_dashboard(request):
     if (selected_year, selected_month) not in _frozen_ym:
         for _fr in final_rows:
             _status = _fr.get('pay_status', 'unpaid')
-            if _status == 'paid':
+            if _status == 'paid' or (_status == 'partial' and _fr.get('carried_to')):
                 continue
             _emp = _fr['employee']
             _owed = float(_fr.get('final_salary', 0))
@@ -6427,7 +6438,7 @@ def mark_paid_salary(request):
     def _compute_deductions(emp, emp_type, p_start, p_end, p_days):
         cat = {c: 0.0 for c in _ALL_CATS}
         for ded_entry in active_by_emp.get((emp_type, emp.id), []):
-            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         carryover_in = carryover_by_emp.get((emp_type, emp.id), 0.0)
         if emp_type == 'inhouse':
             summary = inhouse_summaries.get(emp.id)
@@ -6540,15 +6551,19 @@ def mark_paid_salary(request):
         }
 
         if emp_type == 'inhouse':
-            PaidSalaryRecord.objects.update_or_create(
+            _rec, _ = PaidSalaryRecord.objects.update_or_create(
                 employee_id=emp.id, remote_employee=None, year=year, month=month,
                 defaults=_defaults,
             )
         else:
-            PaidSalaryRecord.objects.update_or_create(
+            _rec, _ = PaidSalaryRecord.objects.update_or_create(
                 remote_employee_id=emp.id, employee=None, year=year, month=month,
                 defaults=_defaults,
             )
+        # Anything left unpaid moves to the next open month's pay as a
+        # Previous Month Balance (bhoopal, 12 Dec 2026).
+        from payroll import services_balance_carry
+        services_balance_carry.sync(_rec, request.user.username)
 
         _sync_wps_shortfall_advance(
             emp, emp_type, year, month, _final_dec, _amount_paid,
@@ -6582,19 +6597,30 @@ def mark_paid_salary(request):
     def _process(emp, emp_type):
         """Lock one employee. A failure is reported, never silently swallowed."""
         nonlocal count
+        from payroll import services_balance_carry
+        _fk = {'employee': emp} if emp_type == 'inhouse' else {'remote_employee': emp}
+        _why = services_balance_carry.blocker(
+            PaidSalaryRecord.objects.filter(year=year, month=month, **_fk).first())
+        if _why:
+            skipped.append(f'{emp.name}: not changed, because {_why}.')
+            return
         try:
-            p_start, p_end, p_days, p_hols = _emp_period_mp(emp)
-            if emp_type == 'inhouse' and emp.department == 'Admin':
-                row = _get_inhouse_payroll_row(emp, year, month, p_start, p_end, p_hols, days_in_period=p_days)
-            else:
-                row = _get_sales_payroll_row(emp, year, month, emp_type, banks, p_days, p_hols, period_start=p_start, period_end=p_end)
-            cat, carryover_in, total_ded, total_add = _compute_deductions(emp, emp_type, p_start, p_end, p_days)
-            _save_snapshot(emp, emp_type, row, cat, carryover_in, total_ded, total_add, p_start, p_end, p_days, p_hols)
+            with transaction.atomic():
+                _mark_one(emp, emp_type)
         except Exception as exc:
             logger.exception('mark_paid_salary failed for %s %s (%s/%s)', emp_type, emp.id, month, year)
             skipped.append(f'{emp.name}: payroll calculation failed — {exc}')
             return
         count += 1
+
+    def _mark_one(emp, emp_type):
+        p_start, p_end, p_days, p_hols = _emp_period_mp(emp)
+        if emp_type == 'inhouse' and emp.department == 'Admin':
+            row = _get_inhouse_payroll_row(emp, year, month, p_start, p_end, p_hols, days_in_period=p_days)
+        else:
+            row = _get_sales_payroll_row(emp, year, month, emp_type, banks, p_days, p_hols, period_start=p_start, period_end=p_end)
+        cat, carryover_in, total_ded, total_add = _compute_deductions(emp, emp_type, p_start, p_end, p_days)
+        _save_snapshot(emp, emp_type, row, cat, carryover_in, total_ded, total_add, p_start, p_end, p_days, p_hols)
 
     # Process inhouse employees
     if inhouse_ids:
@@ -6651,6 +6677,7 @@ def unmark_paid_salary(request):
 
     from attendance.audit import log_audit
     from attendance.models import AuditLog
+    from payroll import services_balance_carry
     actor = request.user.username
     removed = 0
     try:
@@ -6676,10 +6703,14 @@ def unmark_paid_salary(request):
                     if entry is None:
                         # No audit row means no record of what was paid: keep it.
                         raise RuntimeError('audit write failed')
+                    # Its carried balance goes too, unless that month is paid.
+                    services_balance_carry.undo(rec)
                     rec.delete()
                     removed += 1
     except RuntimeError:
         return JsonResponse({'error': 'Could not write the audit record, so the paid lock was kept. Try again.'}, status=500)
+    except services_balance_carry.CarryLocked as exc:
+        return JsonResponse({'error': f'Paid lock kept: {exc}. Unmark that month first.'}, status=409)
 
     # A no-op unmark used to report success, leaving the UI to reload onto an
     # unchanged row with nothing to explain it.
@@ -6754,6 +6785,10 @@ def add_partial_payment(request):
 
     if not rec.is_partial:
         return JsonResponse({'error': 'This employee is already paid in full for this month.'}, status=400)
+    if rec.carried_to:
+        return JsonResponse({'error': (
+            f'This balance was moved to {rec.carried_label} pay as a Previous Month Balance. '
+            f'Pay it with {rec.carried_label}.')}, status=409)
 
     # A record with no split history yet was paid via a single method — fold
     # that original payment in as the first entry so the ledger is complete.

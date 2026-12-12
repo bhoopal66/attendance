@@ -2411,7 +2411,7 @@ three shapes.
                                     {% elif row.pay_status == 'partial' %}
                                     <button type="button" class="pay-state ps-partial"
                                         onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')"
-                                        title="Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} of {{ row.final_salary|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.">
+                                        title="Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} of {{ row.final_salary|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.">
                                         &#189; Partial
                                     </button>
                                     {% else %}
@@ -2776,7 +2776,7 @@ three shapes.
                         <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-center">
                             <div class="act-cell">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
                             <button type="button" class="icon-btn" aria-label="Adjustments" onclick="openAdjModal('{{ row.employee.id }}','inhouse','{{ row.employee.name }}')" title="Adjustments — what was recorded for this month. Closed to new entries; additions go through Deductions &amp; Additions."><svg><use href="#i-adjust"/></svg></button>
                             <a href="{% url 'download_payslip' 'inhouse' row.employee.id %}?month={{ selected_month }}&year={{ selected_year }}" class="icon-btn" aria-label="Payslip" title="Payslip"><svg><use href="#i-payslip"/></svg></a>
                             </div>
@@ -2909,7 +2909,7 @@ three shapes.
                         <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-center">
                             <div class="act-cell">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
                             <button type="button" class="icon-btn" aria-label="Adjustments" onclick="openAdjModal('{{ row.employee.id }}','remote','{{ row.employee.name }}')" title="Adjustments — what was recorded for this month. Closed to new entries; additions go through Deductions &amp; Additions."><svg><use href="#i-adjust"/></svg></button>
                             </div>
                         </td>
@@ -3062,7 +3062,7 @@ three shapes.
                         </td>
                         <td class="text-center">
                             <div class="act-cell">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','remote')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','remote')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
                             <button type="button" class="icon-btn" aria-label="Edit bank submissions" onclick="openBankModal('{{ row.employee.id }}','remote','{{ row.employee.name }}')" title="Edit bank submissions"><svg><use href="#i-edit"/></svg></button>
                             </div>
                         </td>
@@ -3218,7 +3218,7 @@ three shapes.
                         <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-center">
                             <div class="act-cell">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, balance {{ row.balance_due|floatformat:2|intcomma }} due. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
                             <button type="button" class="icon-btn" aria-label="Edit bank submissions" onclick="openBankModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')" title="Edit bank submissions"><svg><use href="#i-edit"/></svg></button>
                             <button type="button" class="icon-btn" aria-label="Adjustments" onclick="openAdjModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')" title="Adjustments — what was recorded for this month. Closed to new entries; additions go through Deductions &amp; Additions."><svg><use href="#i-adjust"/></svg></button>
                             </div>
@@ -3906,6 +3906,7 @@ PAID_SNAPSHOTS['{{ row.employee_type }}_{{ row.employee.id }}'] = {
     history: {{ row.payment_history_json|default:"null"|safe }},
     amount_paid: {{ row.amount_paid|default:"0" }},
     balance_due: {{ row.balance_due|default:"0" }},
+    carried_to: '{{ row.carried_to|default:""|escapejs }}',
     is_partial: {{ row.is_partial|yesno:"true,false" }},
     snap: {{ row.paid_snapshot_json|default:"{}"|safe }}
 };
@@ -5670,9 +5671,10 @@ function openPaidDetail(empId, empType) {
             h.by_method.forEach(m => { paymentRows += row(`Total by ${m.method_label}`, `${curr} ${fmt(m.amount)}`); });
         }
         paymentRows += row('Paid so far', `${curr} ${fmt(h.paid)}`);
+        if (h.carried_to) paymentRows += row('Moved to next pay', `${curr} ${fmt(h.balance_carried)}<div class="muted" style="font-size:0.72rem;">added to ${h.carried_to} as Previous Month Balance</div>`);
         paymentRows += h.paid_in_full
             ? row('Balance due', 'Paid in full', 'val-positive')
-            : row('Balance due', `${curr} ${fmt(h.balance_due)}`, 'val-negative');
+            : row('Balance due', `${curr} ${fmt(h.balance_due)}`, h.balance_due > 0 ? 'val-negative' : '');
         paymentRows += row('Wages due (WPS)', `${dmy(h.due_date)}<div class="muted" style="font-size:0.72rem;">1st of the next month</div>`);
         paymentRows += row('Paid by the due date', `${h.on_time_pct}%${h.below_on_time_threshold ? ' · below the 85% WPS minimum' : ''}`,
             h.below_on_time_threshold ? 'val-negative' : 'val-positive');
@@ -5695,7 +5697,7 @@ function openPaidDetail(empId, empType) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
             <span class="paid-badge">&#10003; ${rec.is_partial ? 'PARTIALLY PAID' : 'PAID'}</span>
             <span class="muted" style="font-size:0.8rem;">Locked ${rec.paid_at}${rec.paid_by ? ' by ' + rec.paid_by : ''}</span>
-            ${rec.is_partial ? `<button type="button" class="btn btn-success btn-sm" style="margin-left:auto;" onclick="openAddPaymentModal('${empType}', ${empId})">+ Add Payment</button>` : ''}
+            ${rec.is_partial && !rec.carried_to ? `<button type="button" class="btn btn-success btn-sm" style="margin-left:auto;" onclick="openAddPaymentModal('${empType}', ${empId})">+ Add Payment</button>` : ''}
         </div>
         <table style="width:100%;border-collapse:collapse;">
             ${paymentRows ? sep(h ? 'Payments this month' : 'Payment') + paymentRows : ''}

@@ -140,7 +140,7 @@ def recorded_deductions(employee, employee_type, year, month, extra=None):
             continue
         if not entry.is_active_in(year, month):
             continue
-        totals[entry.category] = totals.get(entry.category, ZERO) + entry.installment_amount
+        totals[entry.category] = totals.get(entry.category, ZERO) + entry.amount_in(year, month)
 
     co_kw = ({'employee': employee} if employee_type == 'inhouse'
              else {'remote_employee': employee})

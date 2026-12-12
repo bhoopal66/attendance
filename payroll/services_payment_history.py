@@ -63,13 +63,16 @@ def payment_history(rec):
             'balance_after': float(max(final - paid, Decimal('0'))),
             'days_late': max((d - due).days, 0) if d else None,
         })
-    balance = max(final - paid, Decimal('0'))
+    carried = Decimal(str(getattr(rec, 'balance_carried', 0) or 0))
+    balance = max(final - paid - carried, Decimal('0'))
     on_time_share = (on_time / final) if final > 0 else Decimal('1')
     return {
         'final_salary': float(final),
         'paid': float(min(paid, final)),
         'balance_due': float(balance),
-        'paid_in_full': balance == 0,
+        'paid_in_full': balance == 0 and carried == 0,
+        'balance_carried': float(carried),
+        'carried_to': getattr(rec, 'carried_label', '') or '',
         'due_date': due.isoformat(),
         'on_time_pct': float(round(on_time_share * 100, 1)),
         'below_on_time_threshold': on_time_share < ON_TIME_THRESHOLD,

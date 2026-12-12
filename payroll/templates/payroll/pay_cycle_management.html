@@ -214,6 +214,9 @@
         <button type="button" class="tab-btn" data-tab="company" onclick="pcmSwitchTab('company')">
             Company Default
         </button>
+        <button type="button" class="tab-btn" data-tab="selected" onclick="pcmSwitchTab('selected')">
+            Selected Employees <span class="tab-count">{{ people|length }}</span>
+        </button>
     </div>
 
     <!-- ── Groups tab ─────────────────────────────────────────────── -->
@@ -314,6 +317,90 @@
         </div>
     </div>
 
+    <!-- ── Selected Employees tab ─────────────────────────────────────── -->
+    <div class="tab-panel" id="pcm-panel-selected">
+        <div class="pcm-card">
+            <div class="pcm-card-header">
+                <span class="pcm-card-title">Change the pay cycle for chosen employees</span>
+                <span class="pill pill-grey">Each person gets their own dated entry, shown on their profile</span>
+            </div>
+            <div class="pcm-card-body">
+                <div class="pcm-form">
+                    <div class="pcm-field">
+                        <label>Cycle</label>
+                        <select id="bulkCycleDay" onchange="onBulkCycleChange()">
+                            <option value="1">Full month (1st → last day)</option>
+                            <option value="21">21st → 20th</option>
+                            <option value="custom">Custom</option>
+                        </select>
+                    </div>
+                    <div class="pcm-field" id="bulkCustomWrap" style="display:none;">
+                        <label>Start day</label>
+                        <input type="number" id="bulkCustomDay" min="2" max="28" placeholder="2–28">
+                    </div>
+                    <div class="pcm-field">
+                        <label>Effective date</label>
+                        <input type="date" id="bulkDate">
+                    </div>
+                    <div class="pcm-field note-field">
+                        <label>Reason (required)</label>
+                        <input type="text" id="bulkNote" maxlength="200" placeholder="Why these people are moving">
+                    </div>
+                    <div class="pcm-field" style="min-width:0;">
+                        <button type="button" class="btn-primary" id="bulkApplyBtn" onclick="applyBulkCycle()">Apply to 0 selected</button>
+                    </div>
+                </div>
+                <div class="pcm-form" style="margin-top:8px;">
+                    <div class="pcm-field note-field">
+                        <label>Search</label>
+                        <input type="search" id="bulkSearch" placeholder="Name or ID" oninput="filterBulk()">
+                    </div>
+                    <div class="pcm-field">
+                        <label>Kind</label>
+                        <select id="bulkKind" onchange="filterBulk()">
+                            <option value="">All</option>
+                            <option value="inhouse">In-house</option>
+                            <option value="remote">Remote</option>
+                        </select>
+                    </div>
+                    <div class="pcm-field">
+                        <label>Current cycle</label>
+                        <select id="bulkCurrent" onchange="filterBulk()">
+                            <option value="">Any</option>
+                            <option value="1">1st → last day</option>
+                            <option value="21">21st → 20th</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="pcm-table-wrap">
+                    <table class="pcm-table">
+                        <thead>
+                            <tr>
+                                <th><input type="checkbox" id="bulkAll" onchange="toggleBulkAll(this.checked)" aria-label="Select all shown"></th>
+                                <th>Name</th><th>ID</th><th>Kind</th><th>Group</th><th>Cycle today</th>
+                            </tr>
+                        </thead>
+                        <tbody id="bulkBody">
+                            {% for p in people %}
+                            <tr data-type="{{ p.type }}" data-id="{{ p.id }}" data-day="{{ p.day }}"
+                                data-search="{{ p.name|lower }} {{ p.ident|default:''|lower }}">
+                                <td><input type="checkbox" class="bulk-pick" onchange="updateBulkCount()" aria-label="Select {{ p.name }}"></td>
+                                <td>{{ p.name }}</td>
+                                <td>{{ p.ident|default:'—' }}</td>
+                                <td>{{ p.kind_label }}</td>
+                                <td>{{ p.group }}</td>
+                                <td>{% if p.day == 1 %}1st → last day{% elif p.day == 21 %}21st → 20th{% else %}Day {{ p.day }}{% endif %}</td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="6" class="pcm-empty">No active employees.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
 </div>
 
 <div class="toast" id="toast"></div>
@@ -394,6 +481,70 @@
                 document.getElementById(`groupHistoryBody-${key}`).innerHTML =
                     '<tr><td colspan="5" class="pcm-empty">Could not load history.</td></tr>';
             });
+        }
+    }
+
+    // ── Selected Employees ──
+    function onBulkCycleChange() {
+        document.getElementById('bulkCustomWrap').style.display =
+            document.getElementById('bulkCycleDay').value === 'custom' ? '' : 'none';
+    }
+    function bulkRows() { return Array.from(document.querySelectorAll('#bulkBody tr[data-id]')); }
+    function filterBulk() {
+        const q = document.getElementById('bulkSearch').value.trim().toLowerCase();
+        const kind = document.getElementById('bulkKind').value;
+        const cur = document.getElementById('bulkCurrent').value;
+        bulkRows().forEach(tr => {
+            const show = (!q || tr.dataset.search.includes(q))
+                && (!kind || tr.dataset.type === kind)
+                && (!cur || tr.dataset.day === cur);
+            tr.style.display = show ? '' : 'none';
+        });
+        document.getElementById('bulkAll').checked = false;
+    }
+    function toggleBulkAll(on) {
+        bulkRows().forEach(tr => {
+            if (tr.style.display !== 'none') tr.querySelector('.bulk-pick').checked = on;
+        });
+        updateBulkCount();
+    }
+    function chosenBulk() {
+        return bulkRows().filter(tr => tr.querySelector('.bulk-pick').checked)
+            .map(tr => ({type: tr.dataset.type, id: parseInt(tr.dataset.id)}));
+    }
+    function updateBulkCount() {
+        document.getElementById('bulkApplyBtn').textContent = `Apply to ${chosenBulk().length} selected`;
+    }
+    async function applyBulkCycle() {
+        const people = chosenBulk();
+        if (!people.length) { toast('Choose at least one employee.', 'error'); return; }
+        const sel = document.getElementById('bulkCycleDay').value;
+        const day = sel === 'custom' ? parseInt(document.getElementById('bulkCustomDay').value) : parseInt(sel);
+        if (isNaN(day) || day < 1 || day > 28) { toast('Please enter a valid start day (1–28).', 'error'); return; }
+        const date = document.getElementById('bulkDate').value;
+        if (!date) { toast('Please choose an effective date.', 'error'); return; }
+        const note = document.getElementById('bulkNote').value.trim();
+        if (!note) { toast('Give a reason for this change.', 'error'); return; }
+        const label = day === 1 ? '1st → last day' : (day === 21 ? '21st → 20th' : `day ${day}`);
+        if (!confirm(`Move ${people.length} employee(s) to ${label} from ${date}?`)) return;
+        try {
+            const res = await fetch('/payroll/api/pay-cycle-bulk/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrf() },
+                body: JSON.stringify({ people, cycle_start_day: day, effective_date: date, note }),
+            });
+            const data = await res.json();
+            if (data.success) {
+                let msg = `${data.changed} changed`;
+                if (data.skipped) msg += `, ${data.skipped} already on that cycle`;
+                if (data.warnings && data.warnings.length) msg += `. Note: ${data.warnings.length} touch a paid or frozen month (only future recalculation changes).`;
+                toast(msg, data.warnings && data.warnings.length ? 'error' : 'success');
+                setTimeout(() => location.reload(), 1800);
+            } else {
+                toast(data.error || 'Save failed.', 'error');
+            }
+        } catch {
+            toast('Network error. Please try again.', 'error');
         }
     }
 

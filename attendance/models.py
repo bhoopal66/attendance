@@ -1718,6 +1718,17 @@ class RemoteEmployee(BaseEmployee):
     """Remote employee tracked via phone call statistics."""
     extension_id = models.CharField(max_length=50, db_index=True)
 
+    # Remote staff are paid on the calendar month (bhoopal, 12 Dec 2026:
+    # "remote is 1 to last day of calendar and UAE employees is 21 to 20").
+    # Overrides BaseEmployee's default of 21. A new remote employee is also
+    # pinned to day 1 from joining by services_salary_cycle.
+    # start_new_remote_on_calendar_month, so an older Pay Cycle group entry
+    # saying 21 cannot put them on the UAE cycle.
+    salary_cycle_start_day = models.PositiveSmallIntegerField(
+        default=1,
+        help_text="Pay period start day. 1 = calendar month (1st to last day); 21 = 21st prev month to 20th current."
+    )
+
     # salary/designation and the whole 360° profile block now live on
     # BaseEmployee — see the note there.
 
