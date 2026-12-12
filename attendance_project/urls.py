@@ -8,6 +8,10 @@ admin.site.site_header = "Taamul People Admin"
 admin.site.site_title = "Taamul People"
 admin.site.index_title = "Administration"
 
+# Phase 7: payroll models are read-only in Django Admin except for a super admin.
+from attendance import admin_guard  # noqa: E402
+admin_guard.apply()
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include('attendance.urls')),

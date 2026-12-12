@@ -232,6 +232,75 @@ def _build_exception_report(year, month):
                          for r in _open if (r.employee or r.remote_employee)],
         })
 
+    # ── CHECK 7 (phase 7, 12 Dec 2026): inputs still waiting for a check ─────
+    import datetime as _dt
+    from payroll.models import (BankSubmissionChangeRequest as _BSR, DeductionCarryover as _DCO,
+                                DeductionEntry as _DE)
+    from payroll.services_run_workflow import months_of as _months_of
+    _pending_entries = [e for e in _DE.all_objects.filter(status='pending')
+                        .select_related('employee', 'remote_employee')
+                        if (year, month) in _months_of(e.start_year, e.start_month, e.split_months)]
+    if _pending_entries:
+        blockers.append({
+            'check':    'Additions/deductions awaiting HR check',
+            'severity': 'blocker',
+            'detail':   ('These hand entries touch this month but HR has not confirmed them, so the '
+                         'figures would change after approval. Confirm or reject them first.'),
+            'items':    ['%s: %s %s' % ((e.employee or e.remote_employee).name, e.get_category_display(),
+                                        e.total_amount) for e in _pending_entries],
+        })
+    _pending_waivers = list(_DCO.objects.filter(to_year=year, to_month=month, is_skipped=False)
+                            .exclude(waiver_requested_by='').select_related('employee', 'remote_employee'))
+    if _pending_waivers:
+        blockers.append({
+            'check':    'Balance waivers awaiting HR check',
+            'severity': 'blocker',
+            'detail':   'A waiver of a carried balance in this month has been asked for and not decided.',
+            'items':    ['%s: %s' % ((c.employee or c.remote_employee).name, c.overflow_amount)
+                         for c in _pending_waivers],
+        })
+    _pending_counts = list(_BSR.objects.filter(year=year, month=month, status='pending')
+                           .select_related('employee', 'remote_employee', 'bank'))
+    if _pending_counts:
+        blockers.append({
+            'check':    'Bank counts awaiting approval',
+            'severity': 'blocker',
+            'detail':   'Bank counts for this month are waiting for an approver; commission depends on them.',
+            'items':    ['%s: %s %s' % ((r.employee or r.remote_employee).name, r.bank.name,
+                                        r.new_submission_count) for r in _pending_counts],
+        })
+    from attendance.models import AttendanceMarkRequest as _AMR
+    _start = (_dt.date(year - 1, 12, 21) if month == 1 else _dt.date(year, month - 1, 21))
+    _end = (_dt.date(year + 1, 1, 1) if month == 12 else _dt.date(year, month + 1, 1)) - _dt.timedelta(days=1)
+    _pending_marks = list(_AMR.objects.filter(status='pending', date__gte=_start, date__lte=_end)
+                          .select_related('employee', 'remote_employee'))
+    if _pending_marks:
+        warnings.append({
+            'check':    'Attendance changes awaiting approval',
+            'severity': 'warning',
+            'detail':   ('Hand marks or typed punch times in this pay period are waiting at Approvals. '
+                         'Until approved, pay uses the uploaded attendance.'),
+            'items':    ['%s: %s' % (r.person.name, r.date.strftime('%d %b')) for r in _pending_marks],
+        })
+    from attendance.models import ApprovalRequest as _AR
+    _pending_bank = list(_AR.objects.filter(request_type='bank_details', status='pending')[:50])
+    if _pending_bank:
+        warnings.append({
+            'check':    'Bank detail changes awaiting approval',
+            'severity': 'warning',
+            'detail':   'Payments go to the old account until these are approved.',
+            'items':    [str(r) for r in _pending_bank],
+        })
+    _no_ref = [r for r in _PSR.objects.filter(year=year, month=month, payment_method__in=('wps', 'bank_transfer'),
+                                                payment_reference='').select_related('employee', 'remote_employee')]
+    if _no_ref:
+        warnings.append({
+            'check':    'Bank payments without a reference',
+            'severity': 'warning',
+            'detail':   'Recorded before references were required. Add the WPS or transfer reference.',
+            'items':    [(r.employee or r.remote_employee).name for r in _no_ref if (r.employee or r.remote_employee)],
+        })
+
     return {
         'blockers': blockers,
         'warnings': warnings,

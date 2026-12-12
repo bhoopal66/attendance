@@ -18,11 +18,14 @@ def entry_refusal(user):
     return None
 
 
-def confirm_refusal(user, maker):
+def confirm_refusal(user, maker, obj=None):
     if not wf.has_role(user, wf.ROLE_HR):
         return 'Checking and confirming is HR\'s step. Ask %s.' % wf._who(wf.ROLE_HR)
     if maker and maker == user.username:
         return 'You entered this, so someone else must confirm it.'
+    if obj is not None and wf.own_record(user, employee_id=getattr(obj, 'employee_id', None),
+                                         remote_employee_id=getattr(obj, 'remote_employee_id', None)):
+        return wf.OWN_RECORD_MSG
     return None
 
 
@@ -41,7 +44,7 @@ def _describe(entry):
 @transaction.atomic
 def confirm(entry, user):
     from .models import DeductionEntry
-    refused = confirm_refusal(user, entry.created_by)
+    refused = confirm_refusal(user, entry.created_by, entry)
     if refused:
         return refused
     if entry.status != DeductionEntry.STATUS_PENDING:
@@ -62,7 +65,7 @@ def confirm(entry, user):
 @transaction.atomic
 def reject(entry, user, reason):
     from .models import DeductionEntry
-    refused = confirm_refusal(user, entry.created_by)
+    refused = confirm_refusal(user, entry.created_by, entry)
     if refused:
         return refused
     if entry.status != DeductionEntry.STATUS_PENDING:
@@ -98,7 +101,7 @@ def request_waiver(co, user, reason):
 
 @transaction.atomic
 def confirm_waiver(co, user):
-    refused = confirm_refusal(user, co.waiver_requested_by)
+    refused = confirm_refusal(user, co.waiver_requested_by, co)
     if refused:
         return refused
     co.is_skipped = True

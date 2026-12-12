@@ -2381,6 +2381,13 @@ class UserProfile(models.Model):
         help_text="Sidebar page keys this user may access. Only enforced when Sections Restricted is checked."
     )
 
+    # Phase 7 (12 Dec 2026): the employee this login belongs to, so nobody
+    # approves, confirms or pays their own pay items.
+    employee = models.ForeignKey('Employee', on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name='login_profiles')
+    remote_employee = models.ForeignKey('RemoteEmployee', on_delete=models.SET_NULL, null=True,
+                                        blank=True, related_name='login_profiles')
+
     def __str__(self):
         return f"{self.user.username} profile"
 

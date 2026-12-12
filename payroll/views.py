@@ -6543,7 +6543,7 @@ def mark_paid_salary(request):
         request.user.username, year, month, emp_list,
         amount_by_key=amount_by_key, splits_by_key=splits_by_key,
         payment_method=payment_method, payment_date=payment_date,
-        payment_reference=payment_reference, sealed=sealed)
+        payment_reference=payment_reference, sealed=sealed, actor_user=request.user)
     count, skipped = _res['count'], _res['skipped']
     if skipped and not count:
         return JsonResponse(
@@ -6559,7 +6559,7 @@ class _SealMismatch(Exception):
 
 def _paid_salary_engine(actor, year, month, emp_list, *, amount_by_key=None,
                         splits_by_key=None, payment_method='', payment_date=None,
-                        payment_reference='', seal_only=False, sealed=None):
+                        payment_reference='', seal_only=False, sealed=None, actor_user=None):
     """Compute each listed person's month exactly as Mark as Paid does.
 
     seal_only=True returns {'inhouse:<id>': final_salary} without writing
@@ -6823,6 +6823,12 @@ def _paid_salary_engine(actor, year, month, emp_list, *, amount_by_key=None,
         if _existing is not None and _existing.confirmed_at:
             skipped.append(f'{emp.name}: not changed, because HR has already confirmed this payment.')
             return
+        if not seal_only and actor_user is not None:
+            from payroll.services_run_workflow import own_record
+            if own_record(actor_user, emp):
+                skipped.append(f'{emp.name}: not recorded, because this is your own salary. '
+                               f'Someone else in Accounts must record it.')
+                return
         _why = services_balance_carry.blocker(_existing)
         if _why:
             skipped.append(f'{emp.name}: not changed, because {_why}.')
@@ -7024,6 +7030,9 @@ def add_partial_payment(request):
     except PaidSalaryRecord.DoesNotExist:
         return JsonResponse({'error': 'No payment record found for this employee/month — use Mark as Paid first.'}, status=404)
 
+    from payroll.services_run_workflow import own_record as _own, OWN_RECORD_MSG as _OWN
+    if _own(request.user, employee_id=rec.employee_id, remote_employee_id=rec.remote_employee_id):
+        return JsonResponse({'error': _OWN}, status=403)
     if not rec.is_partial:
         return JsonResponse({'error': 'This employee is already paid in full for this month.'}, status=400)
     if rec.carried_to:

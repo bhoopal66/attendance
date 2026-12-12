@@ -31,6 +31,25 @@ def has_role(user, role):
     return is_super_admin(user) or user_role(user) == role
 
 
+def own_record(user, person=None, *, employee_id=None, remote_employee_id=None):
+    """True when this login is linked to the employee (phase 7): nobody
+    approves, confirms or pays their own pay items."""
+    profile = getattr(user, 'profile', None) if user is not None else None
+    if profile is None:
+        return False
+    if person is not None:
+        from attendance.models import Employee
+        if isinstance(person, Employee):
+            employee_id = person.pk
+        else:
+            remote_employee_id = person.pk
+    return bool((employee_id and profile.employee_id == employee_id) or
+                (remote_employee_id and profile.remote_employee_id == remote_employee_id))
+
+
+OWN_RECORD_MSG = 'This is your own pay item, so someone else must do this step.'
+
+
 def _who(role):
     return 'a user with the %s role, or a super admin' % ROLE_LABELS[role]
 
@@ -163,6 +182,8 @@ def confirm_refusal(user, rec):
         return 'Confirming payments is HR\'s step. Ask %s.' % _who(ROLE_HR)
     if rec.paid_by and rec.paid_by == user.username:
         return 'You recorded this payment, so someone else must confirm it.'
+    if own_record(user, employee_id=rec.employee_id, remote_employee_id=rec.remote_employee_id):
+        return OWN_RECORD_MSG
     return None
 
 

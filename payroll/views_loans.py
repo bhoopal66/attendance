@@ -304,7 +304,7 @@ def loan_activate(request):
         return JsonResponse({'success': False, 'error': 'Loan not found'}, status=404)
     # Phase 6: activating is HR's check, and not by whoever raised the loan.
     from . import services_deduction_confirm as _dc
-    _refused = _dc.confirm_refusal(request.user, loan.created_by)
+    _refused = _dc.confirm_refusal(request.user, loan.created_by, loan)
     if _refused:
         return JsonResponse({'success': False, 'error': _refused.replace('confirm it', 'activate it')}, status=403)
     # Phase 4 — check the monthly instalment against any active limit before
