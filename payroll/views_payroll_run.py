@@ -419,7 +419,16 @@ def _handle_transition(request, run):
                               (request.POST.get('override_reason') or '').strip())
     if refusal is not None:
         return JsonResponse(dict(refusal, ok=False), status=403 if refusal.get('forbidden') else 409)
+    # Phase 2: approval seals each person's figure; Mark as Paid then pays
+    # exactly that or refuses (bhoopal, 12 Dec 2026).
+    from payroll.models import PayrollRun as _PR
+    from payroll import services_run_workflow as _wf
+    _sealing = _PR.TRANSITIONS.get(run.status) == _PR.STATUS_APPROVED
+    if _sealing:
+        _figures, _failures = _wf.compute_seal(run.year, run.month)
     ok, result = run.advance(username)
+    if ok and _sealing:
+        _wf.store_seal(run, _figures, username, _failures)
 
     if ok:
         logger.info(

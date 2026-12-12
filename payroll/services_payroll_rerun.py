@@ -140,6 +140,8 @@ def reopen_run(year, month, actor, reason):
     for field in ('prepared_at', 'reviewed_at', 'checked_at', 'approved_at', 'locked_at',
                   'paid_at', 'posted_at'):
         setattr(run, field, None)
+    from payroll.services_run_workflow import clear_seal
+    clear_seal(run)
     run.reopened_count = (run.reopened_count or 0) + 1
     run.reopened_by = actor
     run.reopened_at = timezone.now()

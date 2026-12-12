@@ -849,11 +849,11 @@ class PaidSalaryRecord(models.Model):
     subsequent changes to attendance, employee settings, bank rates, or deductions.
     """
     employee = models.ForeignKey(
-        'attendance.Employee', null=True, blank=True, on_delete=models.CASCADE,
+        'attendance.Employee', null=True, blank=True, on_delete=models.PROTECT,
         related_name='paid_salary_records',
     )
     remote_employee = models.ForeignKey(
-        'attendance.RemoteEmployee', null=True, blank=True, on_delete=models.CASCADE,
+        'attendance.RemoteEmployee', null=True, blank=True, on_delete=models.PROTECT,
         related_name='paid_salary_records',
     )
     year = models.IntegerField()
@@ -1097,6 +1097,13 @@ class PayrollRun(models.Model):
         blank=True,
         help_text='Why the month was last re-opened. Required — re-opening discards '
                   'the locked figures, and that needs an explanation attached to it.')
+
+    # Sealed at approval (bhoopal, 12 Dec 2026, phase 2): each person's final
+    # salary as approved, keyed 'inhouse:<id>' / 'remote:<id>'. Mark as Paid
+    # refuses a figure that no longer matches. Cleared on send back / reopen.
+    sealed_figures = models.JSONField(default=dict, blank=True)
+    sealed_at = models.DateTimeField(null=True, blank=True)
+    sealed_by = models.CharField(max_length=150, blank=True)
 
     notes = models.TextField(blank=True, help_text='Free-text notes visible to all payroll staff')
     created_at = models.DateTimeField(auto_now_add=True)

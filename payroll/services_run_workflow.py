@@ -164,3 +164,67 @@ def confirm_refusal(user, rec):
     if rec.paid_by and rec.paid_by == user.username:
         return 'You recorded this payment, so someone else must confirm it.'
     return None
+
+
+# ── Phase 2: seal the month at approval (bhoopal, 12 Dec 2026) ─────────────
+
+def compute_seal(year, month):
+    """Every person on the month's roster with the final salary Mark as Paid
+    would record now: {'inhouse:<id>': amount}. Writes nothing. Anyone whose
+    calculation fails is left out and named in the second value, so paying
+    them later is refused until the month is reopened."""
+    from attendance.models import Employee, RemoteEmployee
+    from payroll.services import employed_in_month
+    from payroll.views import _paid_salary_engine
+    emp_list = ([{'type': 'inhouse', 'id': e.id}
+                 for e in employed_in_month(Employee.objects.all(), year, month)]
+                + [{'type': 'remote', 'id': e.id}
+                   for e in employed_in_month(RemoteEmployee.objects.all(), year, month)])
+    res = _paid_salary_engine('system', year, month, emp_list, seal_only=True)
+    return res['figures'], res['skipped']
+
+
+def store_seal(run, figures, actor, failures=()):
+    from django.utils import timezone
+    from attendance.audit import log_audit
+    from attendance.models import AuditLog
+    run.sealed_figures = {k: round(float(v), 2) for k, v in figures.items()}
+    run.sealed_at = timezone.now()
+    run.sealed_by = actor
+    run.save(update_fields=['sealed_figures', 'sealed_at', 'sealed_by'])
+    total = round(sum(run.sealed_figures.values()), 2)
+    note = f'Figures sealed at approval: {len(figures)} people, total {total:,.2f}'
+    if failures:
+        note += f'; {len(failures)} could not be calculated'
+    log_audit(actor, AuditLog.ACTION_TRANSITION, run,
+              changes={'sealed_people': [None, len(figures)], 'sealed_total': [None, total]},
+              note=note[:255])
+
+
+def clear_seal(run):
+    run.sealed_figures = {}
+    run.sealed_at = None
+    run.sealed_by = ''
+
+
+def months_of(start_year, start_month, split_months):
+    idx = int(start_year) * 12 + int(start_month) - 1
+    return [((i) // 12, (i) % 12 + 1) for i in range(idx, idx + max(1, int(split_months or 1)))]
+
+
+def closed_month_for(fk_kwargs, months):
+    """The first (year, month) in `months` that is approved, frozen or paid
+    for this person, or None. Money in such a month is already signed off."""
+    from payroll.models import PaidSalaryRecord
+    from payroll.services_contests import month_closed
+    for y, m in months:
+        if month_closed(y, m) or PaidSalaryRecord.objects.filter(year=y, month=m, **fk_kwargs).exists():
+            return (y, m)
+    return None
+
+
+def closed_month_message(ym, what='This entry'):
+    import calendar
+    y, m = ym
+    return (f'{what} touches {calendar.month_name[m]} {y}, which is already approved, '
+            'frozen or paid. Put it in an open month, or reopen that month first.')

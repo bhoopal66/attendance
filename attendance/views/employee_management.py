@@ -695,6 +695,22 @@ def _merge_inhouse_employees(keep, drop):
         )
 
 
+def _move_paid_records(keep, drop, fk):
+    """Paid salary records are protected (phase 2, 12 Dec 2026), so a merge
+    moves the dropped record's payments to the kept one. Returns an error if
+    both were paid for the same month, and moves nothing in that case."""
+    from payroll.models import PaidSalaryRecord
+    drop_qs = PaidSalaryRecord.objects.filter(**{fk: drop})
+    keep_months = set(PaidSalaryRecord.objects.filter(**{fk: keep}).values_list('year', 'month'))
+    clash = sorted(set(drop_qs.values_list('year', 'month')) & keep_months)
+    if clash:
+        y, m = clash[0]
+        return (f'Both records were paid for {m:02d}/{y}. Unmark one of those payments '
+                'before merging.')
+    drop_qs.update(**{fk: keep})
+    return None
+
+
 def _merge_remote_employees(keep, drop):
     """
     Transfer all records from drop → keep, then delete drop.
@@ -757,11 +773,17 @@ def merge_employees(request):
             keep = Employee.objects.get(id=keep_id)
             drop = Employee.objects.get(id=drop_id)
             drop_name = drop.name
+            _clash = _move_paid_records(keep, drop, 'employee')
+            if _clash:
+                return JsonResponse({'success': False, 'error': _clash}, status=409)
             _merge_inhouse_employees(keep, drop)
         else:
             keep = RemoteEmployee.objects.get(id=keep_id)
             drop = RemoteEmployee.objects.get(id=drop_id)
             drop_name = drop.name
+            _clash = _move_paid_records(keep, drop, 'remote_employee')
+            if _clash:
+                return JsonResponse({'success': False, 'error': _clash}, status=409)
             _merge_remote_employees(keep, drop)
     except (Employee.DoesNotExist, RemoteEmployee.DoesNotExist):
         return JsonResponse({'success': False, 'error': 'Employee not found'}, status=404)
@@ -812,6 +834,12 @@ def delete_employee(request):
         return JsonResponse({'success': False, 'error': 'Incorrect password'}, status=403)
 
     emp_name = emp.name
+    # Paid salary records are protected (phase 2, 12 Dec 2026): someone who
+    # was paid is deactivated, never deleted, so the payment history stays.
+    if emp.paid_salary_records.exists():
+        return JsonResponse({'success': False, 'error': (
+            f'{emp.name} has paid salary records, so they can\'t be deleted. '
+            'Deactivate them instead.')}, status=409)
     # AuditLog keeps no FK, so this row outlives the deleted employee.
     log_audit(request.user.username, AuditLog.ACTION_DELETE, emp,
               note=f'Employee deleted ({employee_type})')

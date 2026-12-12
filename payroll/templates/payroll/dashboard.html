@@ -4888,10 +4888,15 @@ async function dledWaive(coId, skip) {
              : 'This will restore the deduction so it is collected as normal again.',
         { okLabel: skip ? 'Waive' : 'Restore', danger: skip });
     if (!ok) return;
+    let reason = '';
+    if (skip) {
+        reason = (window.prompt('Why is this balance being waived? (required, kept in the audit log)') || '').trim();
+        if (!reason) return;
+    }
     const r = await fetch(`/payroll/api/carryover/${coId}/toggle-skip/`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCsrf()},
-        body: JSON.stringify({ skip: skip, reason: '' }),
+        body: JSON.stringify({ skip: skip, reason: reason }),
     });
     const data = await r.json();
     if (!data.success) { alert(data.error || 'Failed to update.'); return; }
