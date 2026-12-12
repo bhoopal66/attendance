@@ -42,12 +42,13 @@ class PaidLeaveApprovalTests(TestCase):
     def test_hr_paid_leave_mark_waits(self):
         res = self._mark(self.hr, is_paid_leave=True)
         self.assertTrue(res['pending_mark'])
-        rec = AttendanceRecord.objects.get(employee=self.emp, date=DAY)
-        self.assertFalse(rec.is_paid_leave)
+        # Since 12 Dec 2026 a held change on a day with no record creates none
+        # until it is approved (nothing changes before approval).
+        self.assertFalse(AttendanceRecord.objects.filter(employee=self.emp, date=DAY).exists())
         req = AttendanceMarkRequest.objects.get(status='pending')
         self.assertEqual(req.requested_mark, 'paid_leave')
         marks.approve(req, 'boss')
-        rec.refresh_from_db()
+        rec = AttendanceRecord.objects.get(employee=self.emp, date=DAY)
         self.assertTrue(rec.is_paid_leave)
 
     def test_super_admin_paid_leave_mark_applies(self):

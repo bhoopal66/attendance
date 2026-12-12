@@ -22,6 +22,11 @@ class MarkApprovalTests(TestCase):
                                            joining_date=datetime.date(2025, 1, 1))
         self.rem = RemoteEmployee.objects.create(extension_id='9', name='Rem A', salary=Decimal('3000'),
                                                  joining_date=datetime.date(2025, 1, 1))
+        # The day's punches are already on file (from the fingerprint upload),
+        # so these tests change only the mark. Typed punch changes are held
+        # too since 12 Dec 2026: see tests_phase4_source_data.
+        AttendanceRecord.objects.create(employee=self.emp, date=DAY, first_in=datetime.time(9, 0),
+                                        last_out=datetime.time(18, 0))
 
     def _inhouse(self, user, **flags):
         self.client.force_login(user)

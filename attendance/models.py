@@ -3662,11 +3662,12 @@ class AttendanceMarkRequest(models.Model):
     MARK_TRAINING = 'training'
     MARK_ABSENT = 'absent'
     MARK_PAID_LEAVE = 'paid_leave'   # in-house calendar Paid Leave (bhoopal, 6 Dec 2026)
+    MARK_WFH = 'wfh'                 # in-house Work From Home (phase 4, 12 Dec 2026)
     MARK_CHOICES = [
         (MARK_NONE, 'No mark (automatic)'), (MARK_PRESENT, 'Present'),
         (MARK_HALF_DAY, 'Half Day'),
         (MARK_TRAINING, 'Training'), (MARK_ABSENT, 'Absent'),
-        (MARK_PAID_LEAVE, 'Paid Leave'),
+        (MARK_PAID_LEAVE, 'Paid Leave'), (MARK_WFH, 'Work From Home'),
     ]
 
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, null=True, blank=True,
@@ -3682,6 +3683,14 @@ class AttendanceMarkRequest(models.Model):
     decided_by = models.CharField(max_length=150, blank=True)
     decided_at = models.DateTimeField(null=True, blank=True)
     decision_reason = models.CharField(max_length=255, blank=True)
+    # Phase 4 (bhoopal, 12 Dec 2026): pay comes from the fingerprint upload,
+    # so a typed in-house punch time is a correction that waits for approval
+    # too. Carried on the same request as the day's mark.
+    punch_change = models.BooleanField(default=False)
+    previous_first_in = models.TimeField(null=True, blank=True)
+    previous_last_out = models.TimeField(null=True, blank=True)
+    requested_first_in = models.TimeField(null=True, blank=True)
+    requested_last_out = models.TimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-requested_at']

@@ -144,19 +144,34 @@ def update_attendance(request):
         stored_mark = marks.inhouse_mark(existing)
         wanted_mark = (marks.Req.MARK_PAID_LEAVE if is_paid_leave
                        else marks.Req.MARK_TRAINING if is_training_day
-                       else marks.Req.MARK_HALF_DAY if is_half_day else marks.Req.MARK_NONE)
+                       else marks.Req.MARK_HALF_DAY if is_half_day
+                       else marks.Req.MARK_WFH if is_work_from_home else marks.Req.MARK_NONE)
+        # Phase 4 (bhoopal, 12 Dec 2026): typed punch times and WFH change pay
+        # too, so from anyone but an approver they wait with the mark.
+        old_in = existing.first_in if existing else None
+        old_out = existing.last_out if existing else None
+        punch_changed = (first_in_time, last_out_time) != (old_in, old_out)
         pending_mark = None
-        if wanted_mark != stored_mark:
-            if marks.needs_approval(request.user):
-                pending_mark = marks.request_mark(
-                    employee, True, record_date, stored_mark, wanted_mark, request.user.username)
-                is_half_day, is_training_day, is_paid_leave = marks.inhouse_flags(stored_mark)
-                # WFH is exclusive with the marks in the editor, so its flip
-                # belongs to the same pending change: keep it too.
-                if existing is not None:
-                    is_work_from_home = existing.is_work_from_home
-            else:
-                marks.supersede_pending(employee, True, record_date, request.user.username)
+        if (wanted_mark != stored_mark or punch_changed) and marks.needs_approval(request.user):
+            pending_mark = marks.request_mark(
+                employee, True, record_date, stored_mark, wanted_mark, request.user.username,
+                punch=((old_in, old_out, first_in_time, last_out_time) if punch_changed else None))
+            if existing is None:
+                return JsonResponse({
+                    'success': True, 'pending_mark': {'id': pending_mark.id,
+                                                      'requested': pending_mark.requested_mark},
+                    'message': 'Sent for approval. Nothing changes until an approver accepts it.'})
+            is_half_day, is_training_day, is_paid_leave = marks.inhouse_flags(stored_mark)
+            is_work_from_home = existing.is_work_from_home
+            first_in_time, last_out_time = old_in, old_out
+            work_duration = existing.work_duration
+        elif wanted_mark != stored_mark or punch_changed:
+            marks.supersede_pending(employee, True, record_date, request.user.username)
+            from ..audit import log_audit
+            log_audit(request.user.username, 'update', existing or employee,
+                      changes={'mark': [stored_mark, wanted_mark],
+                               'punch': [f'{old_in}-{old_out}', f'{first_in_time}-{last_out_time}']},
+                      note=f'Attendance edited directly for {record_date} by an approver')
 
         record, created = AttendanceRecord.objects.update_or_create(
             employee=employee,
@@ -181,7 +196,7 @@ def update_attendance(request):
 
         return JsonResponse({
             'success': True,
-            'message': ('Saved. The hand mark is waiting for an approver (a super admin or an admin with the Approvals section).'
+            'message': ('Sent for approval. The day stays as it was until an approver (a super admin or an admin with the Approvals section) accepts it.'
                         if pending_mark else 'Attendance updated successfully'),
             'pending_mark': ({'id': pending_mark.id, 'requested': pending_mark.requested_mark}
                              if pending_mark else None),
@@ -510,6 +525,9 @@ def update_remote_attendance(request):
             else:
                 marks.supersede_pending(employee, False, record_date, request.user.username)
         previous_mark = None if created else record.manual_status
+        figures_before = (None, None) if created else (
+            int(record.total_talk_duration.total_seconds() / 60) if record.total_talk_duration else 0,
+            record.answered_calls)
         if not created:
             # The form only carries whole minutes, so an unchanged figure must
             # not be written back: 33m47s would become 33m00s, and sub-minute
@@ -521,6 +539,17 @@ def update_remote_attendance(request):
             if mark_sent:
                 record.manual_status = manual_status
             record.save()
+
+        # Typed call figures change pay too: every change is audited (phase 4,
+        # 12 Dec 2026). The CSV upload stays the source; a hold is planned.
+        figures_after = (talk_minutes_int, int(answered_calls))
+        if figures_before != figures_after and (not created or figures_after != (0, 0)):
+            log_audit(
+                request.user.username, AuditLog.ACTION_UPDATE, record,
+                changes={'talk_minutes': [figures_before[0], figures_after[0]],
+                         'answered_calls': [figures_before[1], figures_after[1]]},
+                note=f'Remote call figures typed by hand: {date_str}',
+            )
 
         if previous_mark != record.manual_status:
             log_audit(
