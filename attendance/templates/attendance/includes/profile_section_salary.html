@@ -304,6 +304,12 @@
                 </div>
             </div>
 
+            {% if not can_edit_directly %}
+            <div class="form-row" style="padding:10px 12px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:0.82rem;">
+                This revision is sent for approval (HR, then Director). The salary does not change until it is approved.
+            </div>
+            {% endif %}
+
             <div class="form-row">
                 <label>Reason for Revision <span style="font-weight:400; color:var(--text-secondary);">(optional)</span></label>
                 <input type="text" name="revision_reason"

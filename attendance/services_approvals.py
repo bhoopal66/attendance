@@ -141,7 +141,11 @@ def _apply(request, actor=''):
         logger.error('no applier for approved request %s', request.pk)
         return
     try:
-        applier(request, actor=actor)
+        # A savepoint, so a failure part-way through leaves nothing half
+        # applied (an assignment row without the employee fields behind it),
+        # and a database error does not poison the decision's transaction.
+        with transaction.atomic():
+            applier(request, actor=actor)
         request.applied_at = timezone.now()
         request.apply_error = ''
         request.save(update_fields=['applied_at', 'apply_error'])
@@ -196,21 +200,49 @@ def _apply_assignment_change(request, actor=''):
     change_type = payload.pop('change_type', EmployeeAssignment.CHANGE_OTHER)
     person = request.person
 
-    # Managers arrive as ids in a frozen payload — resolve at apply time.
+    from attendance.models import Company
+
+    # Managers and the entity arrive as ids in a frozen payload — resolve at
+    # apply time.
     for key in ('reporting_manager', 'functional_manager'):
         if key in payload:
             payload[key] = Employee.objects.filter(pk=payload[key]).first() if payload[key] else None
+    if 'company' in payload and not isinstance(payload['company'], Company):
+        payload['company'] = (Company.objects.filter(pk=payload['company']).first()
+                              if payload['company'] else None)
 
     eff = request.effective_date
     if isinstance(eff, str):
         eff = datetime.date.fromisoformat(eff)
 
-    new = services_assignments.open_assignment(
-        person, eff, change_type, payload,
-        reason=request.reason, actor=actor or request.submitted_by,
-        approved_by=(request.steps.filter(decision='approved').last().decided_by
-                     if request.steps.filter(decision='approved').exists() else ''),
-        approved_at=request.decided_at)
+    if payload.get('department') not in (None, '', 'Sales', 'Admin'):
+        raise ValidationError(
+            'Department must be Sales or Admin (it decides the payroll section).')
+
+    approved_by = (request.steps.filter(decision='approved').last().decided_by
+                   if request.steps.filter(decision='approved').exists() else '')
+    current = services_assignments.current_assignment(person)
+    if current is not None and current.effective_from == eff:
+        # A second change on the same day as the arrangement now in force: a
+        # new row cannot start on the day the current one started, so the
+        # change is folded into it rather than refused after it was approved.
+        for field, value in payload.items():
+            setattr(current, field, value)
+        current.full_clean(exclude=['employee', 'remote_employee'])
+        current.save()
+        new = current
+    else:
+        new = services_assignments.open_assignment(
+            person, eff, change_type, payload,
+            reason=request.reason, actor=actor or request.submitted_by,
+            approved_by=approved_by, approved_at=request.decided_at)
+
+    # The employee row is what every screen and the payroll engine read, so an
+    # approved change that stopped at the assignment table would be approved
+    # and still invisible: the profile would show the old designation and
+    # payroll would keep the old department's section.
+    sync_employee_job_fields(person, payload, eff, request.reason,
+                             actor or request.submitted_by)
 
     services_timeline.record(
         person, eff,
@@ -220,3 +252,53 @@ def _apply_assignment_change(request, actor=''):
         detail=request.reason or '',
         source_model='EmployeeAssignment', source_id=new.pk, actor=actor)
     return new
+
+
+# Fields an assignment change may carry that also live on the employee row.
+JOB_FIELDS = ('designation', 'department', 'team', 'location', 'reporting_manager')
+
+
+def sync_employee_job_fields(person, changes, effective_date, reason, actor):
+    """Write approved job fields onto the employee and log each change.
+
+    Mirrors what the profile's Employment card writes (the EmploymentHistory
+    rows the History card reads), so a change made through approval looks the
+    same afterwards as one made directly.
+    """
+    from attendance.models import EmploymentHistory
+
+    def label(mgr):
+        return getattr(mgr, 'name', None) if mgr is not None else None
+
+    scope = _person(person)
+    changed = []
+    for field in JOB_FIELDS:
+        if field not in changes:
+            continue
+        new = changes[field]
+        if field == 'reporting_manager':
+            old = person.reporting_manager
+            if (old.pk if old else None) == (new.pk if new else None):
+                continue
+            person.reporting_manager = new
+            EmploymentHistory.objects.create(
+                change_type='reporting_manager', effective_date=effective_date,
+                previous_value=label(old), new_value=label(new),
+                reason=reason or '', changed_by=actor or '', **scope)
+        else:
+            new = new or None
+            if field == 'department' and new not in (None, 'Sales', 'Admin'):
+                raise ValidationError(
+                    'Department must be Sales or Admin (it decides the payroll section).')
+            old = getattr(person, field)
+            if old == new:
+                continue
+            setattr(person, field, new)
+            EmploymentHistory.objects.create(
+                change_type=field, effective_date=effective_date,
+                previous_value=old, new_value=new,
+                reason=reason or '', changed_by=actor or '', **scope)
+        changed.append(field)
+    if changed:
+        person.save(update_fields=changed)
+    return changed

@@ -24,17 +24,17 @@ already the frozen snapshot — and a SalaryStructure row is only created when
 the last approver has signed. A rejected revision therefore leaves no salary
 row at all, which is correct: it never existed.
 
-WHY PREVIOUS SALARY ROWS ARE NOT SUPERSEDED
--------------------------------------------
-The obvious move on approving a revision is to mark the old row 'superseded'.
-It would be a bug. `get_effective_salary_structure(employee, some_past_date)`
-filters on `status='approved'` AND `effective_from <= date` — superseding the
-old row makes every historical payslip find NO structure and refuse to print.
-Old rows stay approved; the latest effective_from wins. The history is the
-sequence of rows, not a flag on them.
+WHY PREVIOUS SALARY ROWS ARE SUPERSEDED, AND WHY THAT IS SAFE
+-----------------------------------------------------------
+The applier does what the profile's Salary card does: the row that was current
+becomes 'superseded' and Employee.salary / currency move to the new gross,
+because the payroll engine pays from Employee.salary. Superseding does not
+hide history: `get_effective_salary_structure()` deliberately ignores status
+and picks by effective_from, so every past payslip still finds its structure.
 """
 import datetime
 import logging
+from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -48,6 +48,10 @@ REQUEST_SALARY_REVISION = 'salary_revision'
 REQUEST_STATUS_CHANGE = 'status_change'
 
 SALARY_COMPONENTS = ('basic', 'housing', 'transport', 'phone', 'other_allowance')
+
+
+def _dec_or_none(value):
+    return Decimal(str(value)) if value is not None else None
 
 
 def _as_date(value):
@@ -135,7 +139,8 @@ def change_manager(employee, effective_from, new_manager, reason='', actor=''):
 # ------------------------------------------------------------------- salary
 
 def revise_salary(employee, effective_from, components, revision_type='',
-                  reason='', actor=''):
+                  reason='', actor='', currency=None, offer_letter_salary=None,
+                  contract_salary=None):
     """Propose a new salary structure. Creates NO salary row until approved.
 
     `components` is a dict of any of basic / housing / transport / phone /
@@ -158,9 +163,16 @@ def revise_salary(employee, effective_from, components, revision_type='',
         previous[field] = was
         proposed[field] = float(components.get(field, was) or 0)
 
-    old_total = round(sum(previous.values()), 2)
+    # With no structure on file the components are unknown, but the salary
+    # being paid is not: compare against that, not against zero.
+    old_total = (round(sum(previous.values()), 2) if current
+                 else round(float(getattr(employee, 'salary', 0) or 0), 2))
     new_total = round(sum(proposed.values()), 2)
-    if new_total == old_total and proposed == previous:
+    old_currency = (getattr(current, 'currency', None)
+                    or getattr(employee, 'currency', None) or 'AED')
+    currency = currency or old_currency
+    if (new_total == old_total and proposed == previous and currency == old_currency
+            and offer_letter_salary is None and contract_salary is None):
         raise ValidationError('The proposed structure is identical to the current one.')
 
     payload = {
@@ -170,8 +182,15 @@ def revise_salary(employee, effective_from, components, revision_type='',
         'proposed_total': new_total,
         'delta': round(new_total - old_total, 2),
         'delta_pct': round((new_total - old_total) / old_total * 100, 2) if old_total else None,
-        'currency': getattr(employee, 'currency', 'AED'),
+        'currency': currency,
+        'previous_currency': old_currency,
         'revision_type': revision_type or '',
+        # Reference figures, recorded and never calculated with (see the
+        # SalaryStructure model). None means "not recorded".
+        'offer_letter_salary': (float(offer_letter_salary)
+                                if offer_letter_salary is not None else None),
+        'contract_salary': (float(contract_salary)
+                            if contract_salary is not None else None),
     }
     return approvals.submit(
         REQUEST_SALARY_REVISION, employee, payload, actor=actor,
@@ -193,11 +212,23 @@ def _apply_salary_revision(request, actor=''):
     comps = payload.get('components') or {}
     last_approver = request.steps.filter(decision='approved').last()
 
+    currency = payload.get('currency') or getattr(employee, 'currency', 'AED')
+    gross = sum((Decimal(str(comps.get(f, 0) or 0)) for f in SALARY_COMPONENTS),
+                Decimal('0'))
+    prev_salary, prev_currency = employee.salary, employee.currency or 'AED'
+
+    # Same bookkeeping as the profile's Salary card: the row that was current
+    # stops being current (still found for its own dates, see
+    # payroll.services.get_effective_salary_structure).
+    employee.salary_structures.filter(status='approved').update(status='superseded')
+
     row = SalaryStructure.objects.create(
         employee=request.employee,
         remote_employee=request.remote_employee,
         effective_from=request.effective_date,
-        currency=payload.get('currency') or getattr(employee, 'currency', 'AED'),
+        offer_letter_salary=_dec_or_none(payload.get('offer_letter_salary')),
+        contract_salary=_dec_or_none(payload.get('contract_salary')),
+        currency=currency,
         status='approved',
         revision_reason=request.reason or '',
         revision_type=payload.get('revision_type') or '',
@@ -205,6 +236,20 @@ def _apply_salary_revision(request, actor=''):
         approved_at=request.decided_at or timezone.now(),
         created_by=request.submitted_by or '',
         **{f: comps.get(f, 0) or 0 for f in SALARY_COMPONENTS})
+
+    # Payroll pays from Employee.salary, not from the structure row. Without
+    # this an approved raise would be on file and never paid.
+    employee.salary = gross
+    employee.currency = currency
+    employee.save(update_fields=['salary', 'currency'])
+
+    from attendance.models import EmploymentHistory
+    EmploymentHistory.objects.create(
+        employee=request.employee, remote_employee=request.remote_employee,
+        change_type='salary', effective_date=request.effective_date,
+        previous_value=(f'{prev_currency} {prev_salary}' if prev_salary is not None else None),
+        new_value=f'{currency} {gross}',
+        reason=request.reason or '', changed_by=actor or request.submitted_by or '')
 
     delta = payload.get('delta')
     timeline.record(

@@ -110,6 +110,19 @@ def pms_cycle_advance(request, cycle_id):
     if not _may_manage(request.user):
         return JsonResponse({'ok': False, 'error': 'Only Admin or Director can advance a cycle.'}, status=403)
     cycle = get_object_or_404(PmsCycle, pk=cycle_id)
+    if cycle.status == 'open':
+        # Targets lock when input opens, so they must be the Director's
+        # approved sheet by then (HRMS workflow, Flow 3 step 2).
+        from payroll.models import PmsTarget
+        targets = PmsTarget.objects.filter(cycle=cycle)
+        if not targets.exists():
+            return JsonResponse({'ok': False, 'error': 'Set the targets before opening input.'},
+                                status=409)
+        unapproved = targets.filter(approved_at__isnull=True).count()
+        if unapproved:
+            return JsonResponse({'ok': False, 'error': (
+                '%d target(s) are not approved yet. Approve all targets before '
+                'opening input.' % unapproved)}, status=409)
     try:
         if cycle.status == 'input':
             n = eng.freeze(cycle, actor=request.user.username)
@@ -194,9 +207,16 @@ def pms_target_save(request, cycle_id):
         return JsonResponse({'ok': False, 'error': 'Bad cell payload.'}, status=400)
     if value < 0:
         return JsonResponse({'ok': False, 'error': 'A target cannot be negative.'}, status=400)
-    obj, _ = PmsTarget.objects.update_or_create(
-        cycle=cycle, profile=profile, kpi=kpi,
-        defaults={'target_value': value})
+    obj = PmsTarget.objects.filter(cycle=cycle, profile=profile, kpi=kpi).first()
+    if obj is None:
+        obj = PmsTarget.objects.create(cycle=cycle, profile=profile, kpi=kpi,
+                                       target_value=value)
+    elif obj.target_value != value:
+        # A figure changed after approval is not the figure that was approved.
+        obj.target_value = value
+        obj.approved_by = ''
+        obj.approved_at = None
+        obj.save(update_fields=['target_value', 'approved_by', 'approved_at'])
     return JsonResponse({'ok': True, 'value': str(obj.target_value)})
 
 
