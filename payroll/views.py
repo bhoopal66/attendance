@@ -2474,7 +2474,7 @@ def save_submissions(request):
             approved = None if approved is None else max(0, int(approved))
         except (ValueError, TypeError, Bank.DoesNotExist):
             continue
-        # A change to a saved count waits for an approver (6 Dec 2026).
+        # A non-approver's count waits for an approver, first or changed (12 Dec 2026).
         outcome = subs_approval.save_or_request(request.user, bank, year, month, fk_kwargs,
                                                 count, approved, 'popup')
         if outcome == subs_approval.HELD:
@@ -2491,7 +2491,7 @@ def save_submissions(request):
                 employee.name, request.user.username, held)
     message = []
     if held:
-        message.append(f'{held} changed count(s) are waiting for an approver. '
+        message.append(f'{held} count(s) are waiting for an approver. '
                        'Saved counts stay as they were until then.')
     if locked:
         message.append(f'{locked} count(s) not changed: ' + subs_approval.LOCKED_MESSAGE)
@@ -2814,7 +2814,7 @@ def upload_submissions(request):
         'stats': {
             'matched': matched,
             'saved': saved,
-            # Changes to counts already saved wait for an approver (6 Dec 2026).
+            # A non-approver's counts wait for an approver (12 Dec 2026).
             'held_for_approval': held,
             'locked': locked,
             'unmatched_agents': sorted(unmatched_agents),
