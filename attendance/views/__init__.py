@@ -67,6 +67,7 @@ from .employee_profile import (  # Phase 3
 )
 from .compliance import compliance_watchlist, compliance_watchlist_csv
 from .mark_approvals import mark_approvals
+from .hr_requests import hr_requests
 from .leave_management import (
     leave_management,
     on_duty_requests,
@@ -166,6 +167,7 @@ __all__ = [
     'update_special_shift_period',
     'delete_special_shift_period',
     'mark_approvals',
+    'hr_requests',
     # User Management
     'user_management',
     'create_user',

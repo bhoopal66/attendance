@@ -77,3 +77,19 @@ def mark_approvals_processor(request):
                 status=AnnualLeaveRequest.STATUS_PENDING).count()
             + BankSubmissionChangeRequest.objects.filter(status='pending').count(),
     }
+
+
+def hr_requests_processor(request):
+    """HR change requests waiting on this user (bhoopal, 12 Dec 2026)."""
+    user = getattr(request, 'user', None)
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return {'nav_hr_requests_visible': False, 'nav_hr_requests_count': 0}
+    from .views.hr_requests import may_open
+    if not may_open(user):
+        return {'nav_hr_requests_visible': False, 'nav_hr_requests_count': 0}
+    from . import services_hr_requests as hr
+    try:
+        count = len(hr.waiting_for(user))
+    except Exception:                                           # noqa: BLE001
+        count = 0
+    return {'nav_hr_requests_visible': True, 'nav_hr_requests_count': count}

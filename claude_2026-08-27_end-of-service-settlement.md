@@ -123,7 +123,7 @@ cd /home/ubuntu/attendance && source venv/bin/activate && git pull \
  && DJANGO_SETTINGS_MODULE=attendance_project.settings.production python3 manage.py migrate payroll \
  && DJANGO_SETTINGS_MODULE=attendance_project.settings.production python3 manage.py seed_gratuity_rule \
  && DJANGO_SETTINGS_MODULE=attendance_project.settings.production python3 manage.py seed_gratuity_rule --apply \
- && python3 manage.py collectstatic --noinput && sudo systemctl restart attendance-staging
+ && python3 manage.py collectstatic --noinput && sudo systemctl restart attendance
 ```
 Use `deploy.sh` if that is the house path — a bare `manage.py migrate` targets the dev database.
 

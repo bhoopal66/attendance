@@ -1,0 +1,32 @@
+{% extends 'attendance/base.html' %}
+{% block title %}HR Requests · Taamul People{% endblock %}
+{% block page_title %}HR Requests{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Salary and job changes waiting for approval</h1>
+    <p class="tp-sub">A salary revision, promotion, transfer, manager change or status change made on an employee's profile by anyone but a super admin waits here. Each step decides in order (HR, then Director). Nothing changes on the employee until the last step approves. A super admin can decide any step; nobody decides a request they sent.</p>
+    {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
+
+    <div class="tp-card">
+        <div class="tp-head">Waiting for you ({{ mine|length }})</div>
+        <div class="tp-body" style="padding:0;">
+            {% include 'attendance/includes/hr_request_table.html' with items=mine show_decide=True empty="Nothing is waiting for you." %}
+        </div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Waiting for someone else ({{ others|length }})</div>
+        <div class="tp-body" style="padding:0;">
+            {% include 'attendance/includes/hr_request_table.html' with items=others show_decide=False empty="Nothing else is waiting." %}
+        </div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Recently decided</div>
+        <div class="tp-body" style="padding:0;">
+            {% include 'attendance/includes/hr_request_table.html' with items=done show_decide=False empty="Nothing decided yet." %}
+        </div>
+    </div>
+</div>
+{% endblock %}
