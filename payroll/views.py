@@ -4378,6 +4378,10 @@ def payroll_dashboard(request):
         row['balance_due'] = float(rec.balance_due)
         row['carried_to'] = rec.carried_label
         row['paid_at'] = rec.paid_at
+        row['payment_state'] = rec.payment_state
+        row['confirmed_by'] = rec.confirmed_by
+        row['query_reason'] = rec.query_reason
+        row['payment_reference'] = rec.payment_reference
         row['paid_by'] = rec.paid_by
         row['paid_snapshot'] = snap
         row['paid_snapshot_json'] = json.dumps(snap)
@@ -4436,6 +4440,10 @@ def payroll_dashboard(request):
         row['carried_to'] = rec.carried_label
         row['payment_method'] = rec.payment_method
         row['payment_splits'] = rec.payment_splits
+        row['payment_state'] = rec.payment_state
+        row['confirmed_by'] = rec.confirmed_by
+        row['query_reason'] = rec.query_reason
+        row['payment_reference'] = rec.payment_reference
         row['payment_splits_json'] = json.dumps(rec.payment_splits) if rec.payment_splits else 'null'
         from .services_payment_history import payment_history
         row['payment_history_json'] = json.dumps(payment_history(rec))
@@ -6313,6 +6321,14 @@ def mark_paid_salary(request):
     except (KeyError, ValueError, json.JSONDecodeError) as e:
         return JsonResponse({'error': str(e)}, status=400)
 
+    # Accounts records payments, and only for a month HR has checked and
+    # Management approved (bhoopal, 12 Dec 2026). HR then confirms each one.
+    from payroll.services_run_workflow import payment_refusal
+    _refused = payment_refusal(request.user, year, month)
+    if _refused:
+        return JsonResponse({'error': _refused}, status=403)
+    payment_reference = (data.get('payment_reference') or '').strip()[:100]
+
     # ---- Phase E6: payment execution details --------------------------------
     # Method and value date apply to the whole batch (one "Mark as Paid" action
     # settles a selection the same way); the disbursed amount is per employee,
@@ -6548,18 +6564,32 @@ def mark_paid_salary(request):
             'payment_method': _pm,
             'payment_date': payment_date or now_utc.date(),
             'payment_splits': _splits,
+            'payment_reference': payment_reference,
+            # Recorded again: HR checks it again, and any open query is answered.
+            'confirmed_by': '', 'confirmed_at': None,
+            'query_reason': '', 'queried_by': '', 'queried_at': None,
         }
 
         if emp_type == 'inhouse':
-            _rec, _ = PaidSalaryRecord.objects.update_or_create(
+            _rec, _created = PaidSalaryRecord.objects.update_or_create(
                 employee_id=emp.id, remote_employee=None, year=year, month=month,
                 defaults=_defaults,
             )
         else:
-            _rec, _ = PaidSalaryRecord.objects.update_or_create(
+            _rec, _created = PaidSalaryRecord.objects.update_or_create(
                 remote_employee_id=emp.id, employee=None, year=year, month=month,
                 defaults=_defaults,
             )
+        from attendance.audit import log_audit
+        from attendance.models import AuditLog
+        log_audit(request.user.username,
+                  AuditLog.ACTION_CREATE if _created else AuditLog.ACTION_UPDATE, _rec,
+                  changes={'final_salary': [None, str(_final_dec)],
+                           'amount_paid': [None, str(_amount_paid)],
+                           'payment_method': [None, _pm or ''],
+                           'payment_reference': [None, payment_reference]},
+                  note=(f'Payment recorded for {month:02d}/{year}, awaiting HR confirmation'
+                        if _created else f'Payment re-recorded for {month:02d}/{year}, awaiting HR confirmation'))
         # Anything left unpaid moves to the next open month's pay as a
         # Previous Month Balance (bhoopal, 12 Dec 2026).
         from payroll import services_balance_carry
@@ -6599,8 +6629,11 @@ def mark_paid_salary(request):
         nonlocal count
         from payroll import services_balance_carry
         _fk = {'employee': emp} if emp_type == 'inhouse' else {'remote_employee': emp}
-        _why = services_balance_carry.blocker(
-            PaidSalaryRecord.objects.filter(year=year, month=month, **_fk).first())
+        _existing = PaidSalaryRecord.objects.filter(year=year, month=month, **_fk).first()
+        if _existing is not None and _existing.confirmed_at:
+            skipped.append(f'{emp.name}: not changed, because HR has already confirmed this payment.')
+            return
+        _why = services_balance_carry.blocker(_existing)
         if _why:
             skipped.append(f'{emp.name}: not changed, because {_why}.')
             return
@@ -6669,11 +6702,21 @@ def unmark_paid_salary(request):
     if not reason:
         return JsonResponse({'error': 'Give a reason for removing the paid lock.'}, status=400)
     from payroll.models import PayrollRun
+    from payroll.services_run_workflow import ROLE_ACCOUNTS, has_role
+    from attendance.views.utils import is_super_admin
+    if not has_role(request.user, ROLE_ACCOUNTS):
+        return JsonResponse({'error': 'Removing a recorded payment is Accounts\' step.'}, status=403)
     run = PayrollRun.objects.filter(year=year, month=month).first()
-    if run and run.status in (PayrollRun.STATUS_LOCKED, PayrollRun.STATUS_PAID, PayrollRun.STATUS_POSTED):
+    if run and run.status in (PayrollRun.STATUS_PAID, PayrollRun.STATUS_POSTED):
         return JsonResponse({'error': (
             f'The {month:02d}/{year} payroll run is {run.get_status_display()}. '
             'Reopen it from the Payroll Run page instead.')}, status=409)
+    _confirmed = Q(year=year, month=month, confirmed_at__isnull=False) & (
+        Q(employee_id__in=[int(e['id']) for e in employees if e.get('type') == 'inhouse'])
+        | Q(remote_employee_id__in=[int(e['id']) for e in employees if e.get('type') != 'inhouse']))
+    if not is_super_admin(request.user) and PaidSalaryRecord.objects.filter(_confirmed).exists():
+        return JsonResponse({'error': (
+            'HR has already confirmed this payment. Only a super admin can remove it.')}, status=409)
 
     from attendance.audit import log_audit
     from attendance.models import AuditLog
@@ -6747,6 +6790,11 @@ def add_partial_payment(request):
     if emp_type not in ('inhouse', 'remote'):
         return JsonResponse({'error': f'Unknown employee type: {emp_type}'}, status=400)
 
+    from payroll.services_run_workflow import payment_refusal
+    _refused = payment_refusal(request.user, year, month)
+    if _refused:
+        return JsonResponse({'error': _refused}, status=403)
+
     payment_date = datetime.date.today()
     if data.get('payment_date'):
         try:
@@ -6806,11 +6854,24 @@ def add_partial_payment(request):
     distinct_methods = {s['method'] for s in all_splits}
     new_pm = distinct_methods.pop() if len(distinct_methods) == 1 else 'mixed'
 
+    prev_paid = rec.effective_amount_paid
     rec.amount_paid = combined_total
     rec.payment_method = new_pm
     rec.payment_splits = all_splits
     rec.payment_date = payment_date
-    rec.save(update_fields=['amount_paid', 'payment_method', 'payment_splits', 'payment_date'])
+    _fields = ['amount_paid', 'payment_method', 'payment_splits', 'payment_date']
+    _ref = (data.get('payment_reference') or '').strip()[:100]
+    if _ref:
+        rec.payment_reference = (f'{rec.payment_reference}; {_ref}' if rec.payment_reference else _ref)[:100]
+        _fields.append('payment_reference')
+    # A further payment is new money HR has not matched yet.
+    _fields += rec.clear_confirmation()
+    rec.save(update_fields=_fields)
+    from attendance.audit import log_audit
+    from attendance.models import AuditLog
+    log_audit(request.user.username, AuditLog.ACTION_UPDATE, rec,
+              changes={'amount_paid': [str(prev_paid), str(combined_total)]},
+              note=f'Further payment of {new_total} recorded for {month:02d}/{year}, awaiting HR confirmation')
 
     if emp_type == 'inhouse':
         emp = Employee.objects.filter(id=emp_id).first()
@@ -6828,3 +6889,91 @@ def add_partial_payment(request):
         'balance_due': str(rec.balance_due),
         'is_partial': rec.is_partial,
     })
+
+
+def _paid_records_for(year, month, employees):
+    """The month's PaidSalaryRecords for [{id, type}], in the order given."""
+    out = []
+    for e in employees:
+        fk = ({'employee_id': int(e['id'])} if e.get('type') == 'inhouse'
+              else {'remote_employee_id': int(e['id'])})
+        rec = PaidSalaryRecord.objects.filter(year=year, month=month, **fk).first()
+        out.append((e, rec))
+    return out
+
+
+@login_required
+@user_passes_test(section_required('payroll'))
+@require_http_methods(["POST"])
+def confirm_payment(request):
+    """HR confirms recorded payments after matching them to the bank statement
+    or WPS acknowledgement (bhoopal, 12 Dec 2026). Body: {year, month,
+    employees: [{id, type}]}. The person who recorded a payment can't confirm it."""
+    from attendance.audit import log_audit
+    from attendance.models import AuditLog
+    from payroll.services_run_workflow import confirm_refusal
+    try:
+        data = json.loads(request.body)
+        year, month = int(data['year']), int(data['month'])
+        employees = data['employees']
+    except (KeyError, ValueError, TypeError, json.JSONDecodeError) as e:
+        return JsonResponse({'error': str(e)}, status=400)
+
+    confirmed, skipped = 0, []
+    now = timezone.now()
+    for e, rec in _paid_records_for(year, month, employees):
+        if rec is None:
+            skipped.append(f"Employee {e.get('id')}: no payment recorded.")
+            continue
+        name = (rec.employee or rec.remote_employee).name
+        why = confirm_refusal(request.user, rec)
+        if why:
+            skipped.append(f'{name}: {why}')
+            continue
+        if rec.confirmed_at:
+            continue
+        rec.confirmed_by, rec.confirmed_at = request.user.username, now
+        rec.query_reason, rec.queried_by, rec.queried_at = '', '', None
+        rec.save(update_fields=['confirmed_by', 'confirmed_at', 'query_reason', 'queried_by', 'queried_at'])
+        log_audit(request.user.username, AuditLog.ACTION_UPDATE, rec,
+                  changes={'confirmed_by': ['', request.user.username]},
+                  note=f'Payment confirmed by HR for {month:02d}/{year}')
+        confirmed += 1
+    if skipped and not confirmed:
+        return JsonResponse({'error': ' '.join(skipped), 'skipped': skipped}, status=403)
+    return JsonResponse({'success': True, 'count': confirmed, 'skipped': skipped})
+
+
+@login_required
+@user_passes_test(section_required('payroll'))
+@require_http_methods(["POST"])
+def query_payment(request):
+    """HR queries a recorded payment (it shows red) with a reason. Accounts
+    answers by correcting it: re-recording or adding a payment clears the query.
+    Body: {year, month, employee: {id, type}, reason}."""
+    from attendance.audit import log_audit
+    from attendance.models import AuditLog
+    from payroll.services_run_workflow import confirm_refusal
+    try:
+        data = json.loads(request.body)
+        year, month = int(data['year']), int(data['month'])
+        employee = data['employee']
+    except (KeyError, ValueError, TypeError, json.JSONDecodeError) as e:
+        return JsonResponse({'error': str(e)}, status=400)
+    reason = (data.get('reason') or '').strip()
+    if not reason:
+        return JsonResponse({'error': 'Give a reason for the query.'}, status=400)
+    (_e, rec), = _paid_records_for(year, month, [employee])
+    if rec is None:
+        return JsonResponse({'error': 'No payment recorded for this employee and month.'}, status=404)
+    why = confirm_refusal(request.user, rec)
+    if why:
+        return JsonResponse({'error': why}, status=403)
+    if rec.confirmed_at:
+        return JsonResponse({'error': 'This payment is already confirmed.'}, status=409)
+    rec.query_reason, rec.queried_by, rec.queried_at = reason, request.user.username, timezone.now()
+    rec.save(update_fields=['query_reason', 'queried_by', 'queried_at'])
+    log_audit(request.user.username, AuditLog.ACTION_UPDATE, rec,
+              changes={'query_reason': ['', reason]},
+              note=f'Payment queried by HR for {month:02d}/{year}: {reason}'[:255])
+    return JsonResponse({'success': True})

@@ -134,10 +134,10 @@ def reopen_run(year, month, actor, reason):
     # approved_by / paid_at on a Draft run would show a month as approved by
     # someone who approved a different set of figures.
     run.status = PayrollRun.STATUS_DRAFT
-    for field in ('prepared_by', 'reviewed_by', 'approved_by', 'locked_by',
+    for field in ('prepared_by', 'reviewed_by', 'checked_by', 'approved_by', 'locked_by',
                   'paid_by', 'posted_by'):
         setattr(run, field, '')
-    for field in ('prepared_at', 'reviewed_at', 'approved_at', 'locked_at',
+    for field in ('prepared_at', 'reviewed_at', 'checked_at', 'approved_at', 'locked_at',
                   'paid_at', 'posted_at'):
         setattr(run, field, None)
     run.reopened_count = (run.reopened_count or 0) + 1

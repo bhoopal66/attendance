@@ -13,7 +13,7 @@ from django.core.management import call_command
 from django.test import Client, TestCase
 
 from attendance.models import Employee, RemoteEmployee
-from payroll.models import DeductionEntry, FrozenPayrollMonth, PaidSalaryRecord
+from payroll.models import DeductionEntry, FrozenPayrollMonth, PaidSalaryRecord, PayrollRun
 
 
 class BalanceCarryTests(TestCase):
@@ -30,6 +30,9 @@ class BalanceCarryTests(TestCase):
         return self.c.post(url, json.dumps(body), content_type='application/json')
 
     def _pay(self, month, amount=None, year=2026):
+        # Payments are recorded only for a month approved for payment (12 Dec 2026).
+        PayrollRun.objects.update_or_create(year=year, month=month,
+                                            defaults={'status': PayrollRun.STATUS_APPROVED})
         emp = {'id': self.e.id, 'type': 'inhouse'}
         if amount is not None:
             emp['amount'] = str(amount)

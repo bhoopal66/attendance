@@ -26,61 +26,109 @@ def _user(name, role='', sections=('payroll',)):
 
 
 class PayrollRunGuardTests(TestCase):
+    """bhoopal, 12 Dec 2026: Accounts prepares, HR checks, a super admin
+    approves; nobody signs two of those steps of one month."""
+
     def setUp(self):
         self.boss = User.objects.create_superuser('boss', 'b@x.com', 'pw')
+        self.boss2 = User.objects.create_superuser('boss2', 'b2@x.com', 'pw')
+        self.acc = _user('acc', role='accounts')
         self.hr = _user('hr', role='hr_admin')
         self.director = _user('director', role='exec_director')
         self.run = PayrollRun.get_or_create_for_month(2026, 11)
-        self.run.status = PayrollRun.STATUS_REVIEW
-        self.run.save()
 
     def _post(self, user, **data):
         self.client.force_login(user)
         return self.client.post(URL, data)
+
+    def _status(self):
+        self.run.refresh_from_db()
+        return self.run.status
 
     def _blocker(self):
         # An active AED employee without bank details is a blocker.
         Employee.objects.create(person_id='1', name='No Bank', salary=Decimal('3000'),
                                 joining_date=datetime.date(2025, 1, 1))
 
-    def test_hr_cannot_approve(self):
+    def _to(self, status, **stamps):
+        PayrollRun.objects.filter(pk=self.run.pk).update(status=status, **stamps)
+
+    def test_full_flow_by_three_people(self):
+        self.assertTrue(self._post(self.acc, action='advance').json()['ok'])
+        self.assertEqual(self._status(), PayrollRun.STATUS_REVIEW)
+        self.assertTrue(self._post(self.hr, action='advance').json()['ok'])
+        self.assertEqual(self._status(), PayrollRun.STATUS_CHECKED)
+        self.assertTrue(self._post(self.boss, action='advance').json()['ok'])
+        self.assertEqual(self._status(), PayrollRun.STATUS_APPROVED)
+        # Each stage stamps its own field (the old code stamped the one before).
+        self.assertEqual((self.run.prepared_by, self.run.checked_by, self.run.approved_by),
+                         ('acc', 'hr', 'boss'))
+
+    def test_only_accounts_prepares(self):
         r = self._post(self.hr, action='advance')
         self.assertEqual(r.status_code, 403)
-        self.run.refresh_from_db()
-        self.assertEqual(self.run.status, PayrollRun.STATUS_REVIEW)
+        self.assertEqual(self._status(), PayrollRun.STATUS_DRAFT)
 
-    def test_director_approves_when_clear(self):
-        r = self._post(self.director, action='advance')
-        self.assertTrue(r.json()['ok'], r.content)
-        self.run.refresh_from_db()
-        self.assertEqual(self.run.status, PayrollRun.STATUS_APPROVED)
+    def test_only_hr_checks(self):
+        self._to(PayrollRun.STATUS_REVIEW, prepared_by='acc')
+        self.assertEqual(self._post(self.acc, action='advance').status_code, 403)
+        self.assertEqual(self._post(self.director, action='advance').status_code, 403)
+        self.assertEqual(self._status(), PayrollRun.STATUS_REVIEW)
 
-    def test_blockers_stop_the_director(self):
-        self._blocker()
-        r = self._post(self.director, action='advance')
-        self.assertEqual(r.status_code, 409)
-        self.assertIn('Missing bank details', r.json()['error'])
-        self.run.refresh_from_db()
-        self.assertEqual(self.run.status, PayrollRun.STATUS_REVIEW)
+    def test_director_cannot_approve(self):
+        self._to(PayrollRun.STATUS_CHECKED, prepared_by='acc', checked_by='hr')
+        self.assertEqual(self._post(self.director, action='advance').status_code, 403)
+        self.assertEqual(self._post(self.hr, action='advance').status_code, 403)
+        self.assertEqual(self._status(), PayrollRun.STATUS_CHECKED)
 
-    def test_super_admin_overrides_blockers_only_with_reason(self):
+    def test_super_admin_cannot_sign_two_steps(self):
+        self.assertTrue(self._post(self.boss, action='advance').json()['ok'])   # prepares
+        r = self._post(self.boss, action='advance')                            # checks?
+        self.assertEqual(r.status_code, 403)
+        self.assertIn('someone else', r.json()['error'])
+        self.assertTrue(self._post(self.hr, action='advance').json()['ok'])
+        r = self._post(self.boss, action='advance')                            # approves?
+        self.assertEqual(r.status_code, 403)
+        self.assertTrue(self._post(self.boss2, action='advance').json()['ok'])
+        self.assertEqual(self._status(), PayrollRun.STATUS_APPROVED)
+
+    def test_blockers_need_a_reason_to_approve(self):
+        self._to(PayrollRun.STATUS_CHECKED, prepared_by='acc', checked_by='hr')
         self._blocker()
         r = self._post(self.boss, action='advance')
+        self.assertEqual(r.status_code, 409)
         self.assertTrue(r.json()['needs_override'])
-        self.run.refresh_from_db()
-        self.assertEqual(self.run.status, PayrollRun.STATUS_REVIEW)
+        self.assertIn('Missing bank details', r.json()['error'])
+        self.assertEqual(self._status(), PayrollRun.STATUS_CHECKED)
         r = self._post(self.boss, action='advance', override_reason='Bank form arriving Monday')
         self.assertTrue(r.json()['ok'], r.content)
-        self.run.refresh_from_db()
-        self.assertEqual(self.run.status, PayrollRun.STATUS_APPROVED)
         from attendance.models import AuditLog
         self.assertTrue(AuditLog.objects.filter(note__contains='Bank form arriving Monday').exists())
 
-    def test_other_steps_unchanged_for_hr(self):
-        self.run.status = PayrollRun.STATUS_DRAFT
-        self.run.save()
-        r = self._post(self.hr, action='advance')
+    def test_hr_sends_back_with_reason(self):
+        self._to(PayrollRun.STATUS_REVIEW, prepared_by='acc')
+        self.assertEqual(self._post(self.hr, action='send_back').status_code, 400)
+        r = self._post(self.hr, action='send_back', reason='Bank counts missing')
         self.assertTrue(r.json()['ok'], r.content)
+        self.assertEqual(self._status(), PayrollRun.STATUS_DRAFT)
+        self.assertEqual(self.run.prepared_by, '')
+        self.assertEqual(self._post(self.acc, action='send_back', reason='x').status_code, 403)
+
+    def test_close_as_paid_waits_for_hr_confirmation(self):
+        from django.utils import timezone
+        from payroll.models import PaidSalaryRecord
+        self._to(PayrollRun.STATUS_APPROVED, prepared_by='acc', checked_by='hr', approved_by='boss')
+        emp = Employee.objects.create(person_id='9', name='Paid', joining_date=datetime.date(2025, 1, 1))
+        rec = PaidSalaryRecord.objects.create(employee=emp, year=2026, month=11, final_salary='100',
+                                              paid_at=timezone.now(), paid_by='acc', snapshot={'x': 1})
+        r = self._post(self.hr, action='advance')
+        self.assertEqual(r.status_code, 409)
+        self.assertIn('not yet confirmed', r.json()['error'])
+        rec.confirmed_at, rec.confirmed_by = timezone.now(), 'hr'
+        rec.save()
+        self.assertTrue(self._post(self.hr, action='advance').json()['ok'])
+        self.assertEqual(self._status(), PayrollRun.STATUS_PAID)
+        self.assertEqual(self.run.paid_by, 'hr')
 
     def test_only_super_admin_reruns(self):
         r = self._post(self.director, action='reopen', reason='Wrong figures')
@@ -89,6 +137,16 @@ class PayrollRunGuardTests(TestCase):
         self.assertNotContains(self.client.get(URL), 'Re-run this month')
         r = self._post(self.boss, action='reopen', reason='Wrong figures')
         self.assertTrue(r.json()['ok'], r.content)
+
+    def test_old_rows_show_names_against_the_right_step(self):
+        from payroll.views_payroll_run import _audit_trail
+        self._to(PayrollRun.STATUS_POSTED, prepared_by='a', reviewed_by='approver',
+                 approved_by='locker', locked_by='payer', paid_by='poster')
+        self.run.refresh_from_db()
+        trail = {label: by for label, by, _at in _audit_trail(self.run)}
+        self.assertEqual(trail['Approved'], 'approver')
+        self.assertEqual(trail['Marked as paid'], 'payer')
+        self.assertEqual(trail['Posted to finance'], 'poster')
 
 
 class PmsTargetGateTests(TestCase):

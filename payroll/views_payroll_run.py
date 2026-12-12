@@ -217,6 +217,21 @@ def _build_exception_report(year, month):
             'items':    open_recoverables_no_deduction,
         })
 
+    # ── CHECK 6: Payments not yet confirmed by HR ────────────────────────────
+    from payroll.models import PaidSalaryRecord as _PSR
+    _open = list(_PSR.objects.filter(year=year, month=month, confirmed_at__isnull=True)
+                 .select_related('employee', 'remote_employee'))
+    if _open:
+        warnings.append({
+            'check':    'Payments not yet confirmed by HR',
+            'severity': 'warning',
+            'detail':   ('Accounts recorded these payments; HR has not matched them to the bank '
+                         'statement yet. The month closes as paid once all are confirmed.'),
+            'items':    [('%s%s' % ((r.employee or r.remote_employee).name,
+                                     ' (queried: %s)' % r.query_reason if r.query_reason else ''))
+                         for r in _open if (r.employee or r.remote_employee)],
+        })
+
     return {
         'blockers': blockers,
         'warnings': warnings,
@@ -224,6 +239,38 @@ def _build_exception_report(year, month):
         'total_warnings': len(warnings),
         'is_clear': len(blockers) == 0,
     }
+
+
+def _audit_trail(run):
+    """(stage, by, at) rows. Runs advanced before 12 Dec 2026 stamped each
+    step in the field of the step before it; those rows are read that way.
+    New code never writes reviewed_by, so a value there marks an old row."""
+    if run.reviewed_by:
+        return [
+            ('Submitted', run.prepared_by, run.prepared_at),
+            ('Approved', run.reviewed_by, run.reviewed_at),
+            ('Locked (old stage)', run.approved_by, run.approved_at),
+            ('Marked as paid', run.locked_by, run.locked_at),
+            ('Posted to finance', run.paid_by or run.posted_by, run.paid_at or run.posted_at),
+        ]
+    return [
+        ('Prepared and submitted (Accounts)', run.prepared_by, run.prepared_at),
+        ('Checked and confirmed for approval (HR)', run.checked_by, run.checked_at),
+        ('Approved for payment (Management)', run.approved_by, run.approved_at),
+        ('Closed as paid (HR, after confirming payments)', run.paid_by, run.paid_at),
+        ('Posted to finance (Accounts)', run.posted_by, run.posted_at),
+    ]
+
+
+def _payment_counts(year, month):
+    """How many of the month's payments are recorded, confirmed or queried."""
+    from payroll.models import PaidSalaryRecord
+    counts = {'recorded': 0, 'confirmed': 0, 'queried': 0}
+    for rec in PaidSalaryRecord.objects.filter(year=year, month=month).only(
+            'confirmed_at', 'query_reason'):
+        counts[rec.payment_state] += 1
+    counts['total'] = sum(counts.values())
+    return counts
 
 
 # ── View ──────────────────────────────────────────────────────────────────────
@@ -247,6 +294,7 @@ def payroll_run_detail(request, year, month):
     if request.method == 'POST':
         return _handle_transition(request, run)
 
+    from payroll.services_run_workflow import send_back_refusal
     exception_report = _build_exception_report(year, month)
 
     # Build ordered stage list for the stepper
@@ -259,7 +307,8 @@ def payroll_run_detail(request, year, month):
             'is_done':    idx < run.status_order,
             'is_future':  idx > run.status_order,
         }
-        for idx, (status, label) in enumerate(PayrollRun.STATUS_CHOICES)
+        for idx, (status, label) in enumerate(
+            (st, dict(PayrollRun.STATUS_CHOICES)[st]) for st in PayrollRun.FLOW)
     ]
 
     context = {
@@ -272,53 +321,21 @@ def payroll_run_detail(request, year, month):
         'next_action':      run.next_action_label,
         'next_status':      run.next_status,
         'can_reopen':       is_super_admin(request.user),
+        'can_send_back':    run.status in (PayrollRun.STATUS_REVIEW, PayrollRun.STATUS_CHECKED)
+                            and send_back_refusal(request.user, run) is None,
+        'payments':         _payment_counts(year, month),
+        'audit_trail':      _audit_trail(run),
         'today':            date.today(),
     }
     return render(request, 'payroll/payroll_run.html', context)
 
 
-def can_approve_run(user):
-    """The Approve step is the Director's (HRMS workflow, Flow 2 step 5):
-    a user with the Executive Director role, or a super admin."""
-    from attendance.views.utils import is_super_admin
-    profile = getattr(user, 'profile', None)
-    return is_super_admin(user) or bool(
-        profile and getattr(profile, 'role', '') == 'exec_director')
-
-
 def advance_refusal(user, run, override_reason=''):
     """Why this user may not move the run on now, or None if they may.
-
-    Only the step into Approved is guarded. Blockers in the exception centre
-    stop it ("clear the exception centre, advance the run"); a super admin may
-    go past them with a written reason, which is audited.
-    """
-    from attendance.views.utils import is_super_admin
-    from payroll.models import PayrollRun
-
-    if run.status != PayrollRun.STATUS_REVIEW:
-        return None
-    if not can_approve_run(user):
-        return {'forbidden': True, 'error': (
-            'Approving the payroll is the Director\'s step. Ask a user with the '
-            'Executive Director role, or a super admin.')}
-    blockers = _build_exception_report(run.year, run.month).get('blockers') or []
-    if not blockers:
-        return None
-    names = ', '.join(b.get('check', '') for b in blockers)
-    if not is_super_admin(user):
-        return {'error': 'The exception centre still has blockers: %s. Clear them first.' % names}
-    if not override_reason:
-        return {'needs_override': True, 'error': (
-            'The exception centre still has blockers: %s. Clear them, or give a '
-            'reason to approve anyway.' % names)}
-    try:
-        from attendance.audit import log_audit
-        log_audit(actor=user.username, action='payroll_run.approve_over_blockers',
-                  instance=run, note='Blockers: %s. Reason: %s' % (names, override_reason))
-    except Exception:                                           # noqa: BLE001
-        logger.exception('audit of blocker override failed')
-    return None
+    The rules live in services_run_workflow (who signs which step)."""
+    from payroll.services_run_workflow import advance_refusal as _refusal
+    return _refusal(user, run, override_reason,
+                    blockers=lambda: _build_exception_report(run.year, run.month).get('blockers'))
 
 
 def _handle_transition(request, run):
@@ -378,6 +395,20 @@ def _handle_transition(request, run):
             'reopened_count': result['reopened_count'],
             'status': result['run'].status,
         })
+
+    # ── send_back ─────────────────────────────────────────────────────────────
+    # HR (from Awaiting HR check) or a super admin (from Awaiting approval)
+    # returns the month to Accounts with a reason.
+    if action == 'send_back':
+        from payroll.services_run_workflow import send_back_refusal
+        why = send_back_refusal(request.user, run)
+        if why:
+            return JsonResponse({'ok': False, 'error': why}, status=403)
+        ok, result = run.send_back(request.user.username, request.POST.get('reason', ''))
+        if not ok:
+            return JsonResponse({'ok': False, 'error': result}, status=400)
+        return JsonResponse({'ok': True, 'status': run.status,
+                             'status_label': run.get_status_display()})
 
     # ── advance ───────────────────────────────────────────────────────────────
     if action != 'advance':

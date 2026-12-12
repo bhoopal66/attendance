@@ -905,6 +905,19 @@ class PaidSalaryRecord(models.Model):
         max_length=7, blank=True,
         help_text="YYYY-MM of the month the balance was moved to; blank if none.",
     )
+    # ---- Payment confirmation (bhoopal, 12 Dec 2026) -----------------------
+    # Accounts records the payment; HR checks it against the bank statement
+    # or WPS acknowledgement and confirms it. Until then it is "recorded"
+    # (blue); confirmed is green; queried (HR found a problem) is red.
+    payment_reference = models.CharField(
+        max_length=100, blank=True,
+        help_text='Bank transfer, WPS batch or cash receipt reference for this payment.')
+    confirmed_by = models.CharField(max_length=150, blank=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    query_reason = models.TextField(blank=True, help_text="HR's open query on this payment, if any.")
+    queried_by = models.CharField(max_length=150, blank=True)
+    queried_at = models.DateTimeField(null=True, blank=True)
+
     payment_splits = models.JSONField(
         null=True, blank=True,
         help_text=(
@@ -938,6 +951,25 @@ class PaidSalaryRecord(models.Model):
         """True when less than the full computed salary was disbursed."""
         return self.effective_amount_paid < self.final_salary
 
+    STATE_RECORDED = 'recorded'
+    STATE_CONFIRMED = 'confirmed'
+    STATE_QUERIED = 'queried'
+
+    @property
+    def payment_state(self):
+        """recorded (blue), confirmed (green) or queried (red)."""
+        if self.confirmed_at:
+            return self.STATE_CONFIRMED
+        if self.query_reason:
+            return self.STATE_QUERIED
+        return self.STATE_RECORDED
+
+    def clear_confirmation(self):
+        """A changed payment must be checked again. Returns the fields cleared."""
+        self.confirmed_by, self.confirmed_at = '', None
+        self.query_reason, self.queried_by, self.queried_at = '', '', None
+        return ['confirmed_by', 'confirmed_at', 'query_reason', 'queried_by', 'queried_at']
+
     @property
     def balance_due(self):
         """Outstanding amount still owed on this month's salary. Never negative —
@@ -966,8 +998,16 @@ class PayrollRun(models.Model):
     One row per calendar month — tracks the lifecycle of that month's payroll
     from initial preparation through to final posting.
 
-    Status machine:
-        draft → review → approved → locked → paid → posted
+    Status machine (bhoopal, 12 Dec 2026):
+        draft → review → checked → approved → paid → posted
+    Accounts prepares and submits (draft → review), HR checks and confirms it
+    to management (review → checked), a super admin approves (checked →
+    approved). Accounts then records each payment and HR confirms it; once
+    every payment is confirmed the month closes as paid. Nobody signs two of
+    the prepare / check / approve steps of one month.
+
+    'locked' is the old stage between approved and paid. It is kept so
+    months already in it still read and move on to paid; nothing enters it.
 
     The existing FrozenPayrollMonth and PaidSalaryRecord tables are NOT replaced
     by this model; they remain the authoritative snapshot stores. PayrollRun is
@@ -979,6 +1019,7 @@ class PayrollRun(models.Model):
 
     STATUS_DRAFT    = 'draft'
     STATUS_REVIEW   = 'review'
+    STATUS_CHECKED  = 'checked'
     STATUS_APPROVED = 'approved'
     STATUS_LOCKED   = 'locked'
     STATUS_PAID     = 'paid'
@@ -986,28 +1027,35 @@ class PayrollRun(models.Model):
 
     STATUS_CHOICES = [
         (STATUS_DRAFT,    'Draft'),
-        (STATUS_REVIEW,   'Under Review'),
-        (STATUS_APPROVED, 'Approved'),
-        (STATUS_LOCKED,   'Locked'),
+        (STATUS_REVIEW,   'Awaiting HR check'),
+        (STATUS_CHECKED,  'Awaiting approval'),
+        (STATUS_APPROVED, 'Approved, ready to pay'),
+        (STATUS_LOCKED,   'Locked (old stage)'),
         (STATUS_PAID,     'Paid'),
         (STATUS_POSTED,   'Posted'),
     ]
 
+    # The stages a month goes through now, in order. Used for the stepper.
+    FLOW = [STATUS_DRAFT, STATUS_REVIEW, STATUS_CHECKED, STATUS_APPROVED,
+            STATUS_PAID, STATUS_POSTED]
+
     # Legal forward-only transitions
     TRANSITIONS = {
         STATUS_DRAFT:    STATUS_REVIEW,
-        STATUS_REVIEW:   STATUS_APPROVED,
-        STATUS_APPROVED: STATUS_LOCKED,
+        STATUS_REVIEW:   STATUS_CHECKED,
+        STATUS_CHECKED:  STATUS_APPROVED,
+        STATUS_APPROVED: STATUS_PAID,
         STATUS_LOCKED:   STATUS_PAID,
         STATUS_PAID:     STATUS_POSTED,
     }
 
     # Human label for each forward action button
     TRANSITION_LABELS = {
-        STATUS_DRAFT:    'Submit for Review',
-        STATUS_REVIEW:   'Approve',
-        STATUS_APPROVED: 'Lock Payroll',
-        STATUS_LOCKED:   'Mark as Paid',
+        STATUS_DRAFT:    'Submit for HR check',
+        STATUS_REVIEW:   'Confirm checked for approval',
+        STATUS_CHECKED:  'Approve for payment',
+        STATUS_APPROVED: 'Close month as paid',
+        STATUS_LOCKED:   'Close month as paid',
         STATUS_PAID:     'Post to Finance',
     }
 
@@ -1020,8 +1068,14 @@ class PayrollRun(models.Model):
     # Stage audit trail — populated as each transition fires
     prepared_by  = models.CharField(max_length=150, blank=True)
     prepared_at  = models.DateTimeField(null=True, blank=True)
+    # Before 12 Dec 2026 each step stamped the field of the step before it:
+    # reviewed_by held the approver, approved_by whoever locked, locked_by
+    # whoever marked paid, paid_by whoever posted. Kept for those old rows.
     reviewed_by  = models.CharField(max_length=150, blank=True)
     reviewed_at  = models.DateTimeField(null=True, blank=True)
+    checked_by   = models.CharField(max_length=150, blank=True,
+                                    help_text='HR user who checked the month and confirmed it for approval.')
+    checked_at   = models.DateTimeField(null=True, blank=True)
     approved_by  = models.CharField(max_length=150, blank=True)
     approved_at  = models.DateTimeField(null=True, blank=True)
     locked_by    = models.CharField(max_length=150, blank=True)
@@ -1081,23 +1135,22 @@ class PayrollRun(models.Model):
 
     @property
     def is_editable(self):
-        """Payroll figures may only be changed while the run is in Draft or Review."""
+        """Payroll figures may only be changed while the run is in Draft or Review.
+        (Not yet enforced by the input screens: that is audit phase 2.)"""
         return self.status in (self.STATUS_DRAFT, self.STATUS_REVIEW)
 
     @property
     def is_locked_or_beyond(self):
-        """True once the month is locked — dashboard switches to snapshot."""
+        """True once the month is paid (or in the old Locked stage)."""
         return self.status in (self.STATUS_LOCKED, self.STATUS_PAID, self.STATUS_POSTED)
 
     @property
     def status_order(self):
         """Numeric position in the lifecycle (0 = draft … 5 = posted)."""
-        order = [
-            self.STATUS_DRAFT, self.STATUS_REVIEW, self.STATUS_APPROVED,
-            self.STATUS_LOCKED, self.STATUS_PAID, self.STATUS_POSTED,
-        ]
+        if self.status == self.STATUS_LOCKED:      # old stage: between approved and paid
+            return self.FLOW.index(self.STATUS_APPROVED)
         try:
-            return order.index(self.status)
+            return self.FLOW.index(self.status)
         except ValueError:
             return 0
 
@@ -1113,24 +1166,17 @@ class PayrollRun(models.Model):
         prev = self.status
         self.status = nxt
         now = timezone.now()
-        if prev == self.STATUS_DRAFT:
-            self.prepared_by = user_username
-            self.prepared_at = now
-        elif prev == self.STATUS_REVIEW:
-            self.reviewed_by = user_username
-            self.reviewed_at = now
-        elif prev == self.STATUS_APPROVED:
-            self.approved_by = user_username
-            self.approved_at = now
-        elif prev == self.STATUS_LOCKED:
-            self.locked_by  = user_username
-            self.locked_at  = now
-        elif prev == self.STATUS_PAID:
-            self.paid_by = user_username
-            self.paid_at = now
-        elif prev == self.STATUS_POSTED:
-            self.posted_by = user_username
-            self.posted_at = now
+        # Stamp the field of the stage just reached.
+        if nxt == self.STATUS_REVIEW:
+            self.prepared_by, self.prepared_at = user_username, now
+        elif nxt == self.STATUS_CHECKED:
+            self.checked_by, self.checked_at = user_username, now
+        elif nxt == self.STATUS_APPROVED:
+            self.approved_by, self.approved_at = user_username, now
+        elif nxt == self.STATUS_PAID:
+            self.paid_by, self.paid_at = user_username, now
+        elif nxt == self.STATUS_POSTED:
+            self.posted_by, self.posted_at = user_username, now
         self.save()
 
         # Phase 13 — audit trail. Never let a logging failure block the
@@ -1148,6 +1194,37 @@ class PayrollRun(models.Model):
             pass
 
         return True, nxt
+
+    def send_back(self, user_username, reason):
+        """Return the month to Draft for Accounts to correct, with a reason.
+
+        From 'Awaiting HR check' (HR sends it back) or 'Awaiting approval'
+        (Management sends it back). The prepare and check signatures are
+        cleared, since the month will be prepared and checked again; the
+        audit log keeps who signed before.
+        """
+        reason = (reason or '').strip()
+        if not reason:
+            return False, 'Give a reason for sending the month back.'
+        if self.status not in (self.STATUS_REVIEW, self.STATUS_CHECKED):
+            return False, 'Only a month awaiting HR check or approval can be sent back.'
+        prev = self.status
+        before = {'prepared_by': self.prepared_by, 'checked_by': self.checked_by}
+        self.status = self.STATUS_DRAFT
+        self.prepared_by, self.prepared_at = '', None
+        self.checked_by, self.checked_at = '', None
+        self.save()
+        try:
+            from attendance.audit import log_audit
+            from attendance.models import AuditLog
+            log_audit(actor=user_username, action=AuditLog.ACTION_TRANSITION, instance=self,
+                      changes={'status': [prev, self.STATUS_DRAFT],
+                               'prepared_by': [before['prepared_by'], ''],
+                               'checked_by': [before['checked_by'], '']},
+                      note=f'{prev} -> draft (sent back): {reason}'[:255])
+        except Exception:
+            pass
+        return True, self.STATUS_DRAFT
 
 
 class EmployeeTarget(models.Model):

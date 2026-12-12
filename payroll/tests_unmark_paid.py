@@ -39,8 +39,10 @@ class UnmarkPaid(TestCase):
         self.assertEqual(log.changes['final_salary'][0], '3000.00')
         self.assertEqual(log.changes['snapshot'][0], {'net': 3000})
 
-    def test_refused_when_run_is_locked(self):
-        PayrollRun.objects.create(year=2026, month=9, status=PayrollRun.STATUS_LOCKED)
+    def test_refused_when_run_is_paid(self):
+        # Since 12 Dec 2026 'locked' is an old stage before paid; a month
+        # closed as paid is the one that refuses.
+        PayrollRun.objects.create(year=2026, month=9, status=PayrollRun.STATUS_PAID)
         r = self._post(reason='x')
         self.assertEqual(r.status_code, 409)
         self.assertTrue(PaidSalaryRecord.objects.filter(pk=self.rec.pk).exists())
