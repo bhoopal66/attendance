@@ -66,7 +66,7 @@ from .. import compliance_access as access
 from .. import services_compliance as svc_compliance
 from ..services_compliance import build_block as build_compliance_block
 from ..services_profile_header import build as build_profile_header
-from .utils import section_required
+from .utils import is_super_admin, section_required
 
 logger = logging.getLogger('attendance')
 
@@ -409,8 +409,19 @@ def _render_profile(request, employee):
         'visa_type_choices':    Employee.VISA_TYPE_CHOICES,
         'contract_type_choices': Employee.CONTRACT_TYPE_CHOICES,
         'commission_plans':     _commission_plans(),
+        # Salary and job changes by anyone but a super admin wait for
+        # approval (bhoopal, 12 Dec 2026); the cards say so, and the
+        # requests still waiting are listed at the top.
+        'can_edit_directly':    is_super_admin(request.user),
+        'hr_pending_requests':  _hr_pending(employee),
     }
     return render(request, 'attendance/employee_profile.html', context)
+
+
+def _hr_pending(employee):
+    from .. import services_hr_requests as hr
+    return [{'req': r, 'label': hr.TYPE_LABELS.get(r.request_type, r.request_type),
+             'step': r.pending_step} for r in hr.pending_for_person(employee)]
 
 
 # ── Section POST handlers ──────────────────────────────────────────────────────
@@ -442,15 +453,16 @@ def _handle_section_post(request, employee):
         return JsonResponse({'ok': False, 'error': f'Unknown section: {section}'}, status=400)
 
     try:
-        handler(request, employee)
+        result = handler(request, employee)
         employee.save()
-        return JsonResponse({
-            'ok': True,
-            'completeness': employee.profile_completeness,
-        })
+        body = {'ok': True, 'completeness': employee.profile_completeness}
+        if isinstance(result, dict):
+            body.update(result)
+        return JsonResponse(body)
     except Exception as exc:
         logger.exception('Employee profile save error (section=%s, id=%s)', section, employee.pk)
-        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+        msg = '; '.join(exc.messages) if hasattr(exc, 'messages') else str(exc)
+        return JsonResponse({'ok': False, 'error': msg}, status=400)
 
 
 def _get(request, key, default=''):
@@ -495,6 +507,10 @@ def _label_mgr(emp, mgr_id):
         return str(mgr_id)
 
 
+# Employment fields that wait for approval when a non-super-admin edits them.
+_HELD_EMPLOYMENT_FIELDS = ('designation', 'department', 'team', 'location',
+                           'employment_status')
+
 _EMPLOYMENT_TRACKED = [
     # (field_attr, change_type)
     ('designation',       'designation'),
@@ -519,6 +535,7 @@ def _save_employment(request, emp):
         'visa_provider':     emp.visa_provider,
         'reporting_manager': _label_mgr(emp, emp.reporting_manager_id),
     }
+    before_mgr_id = emp.reporting_manager_id
 
     # ── Apply new values ───────────────────────────────────────────────────────
     emp.employment_status = _get(request, 'employment_status') or 'active'
@@ -541,6 +558,20 @@ def _save_employment(request, emp):
     emp.team              = _get(request, 'team') or None
     mgr_id = _get(request, 'reporting_manager')
     emp.reporting_manager_id = int(mgr_id) if mgr_id.isdigit() else None
+
+    # Salary and job changes by anyone but a super admin wait for approval
+    # (bhoopal, 12 Dec 2026). The held fields go back to what they were; the
+    # proposed values become requests after the direct fields are saved.
+    proposed = None
+    if not is_super_admin(request.user):
+        from ..models import Employee as _Emp
+        proposed = {f: getattr(emp, f) for f in _HELD_EMPLOYMENT_FIELDS}
+        proposed['reporting_manager'] = (
+            _Emp.objects.filter(pk=emp.reporting_manager_id).first()
+            if emp.reporting_manager_id else None)
+        for f in _HELD_EMPLOYMENT_FIELDS:
+            setattr(emp, f, before[f])
+        emp.reporting_manager_id = before_mgr_id
 
     # ── Snapshot after ─────────────────────────────────────────────────────────
     after = {
@@ -583,6 +614,17 @@ def _save_employment(request, emp):
             reason=reason,
             changed_by=changed_by,
         )
+
+    if proposed is not None:
+        from .. import services_hr_requests as hr
+        opened = hr.submit_employment(
+            emp, proposed, changed_by,
+            effective_from=_get(request, 'effective_from') or None, reason=reason)
+        if opened:
+            return {'message': 'Sent for approval: '
+                    + '; '.join(r.summary for r in opened)
+                    + '. It takes effect once HR and the Director approve.',
+                    'pending_approval': True}
 
 
 def _save_salary(request, emp):
@@ -632,6 +674,21 @@ def _save_salary(request, emp):
 
     from decimal import Decimal
     new_gross = sum([basic, housing, transport, phone, other_allowance], Decimal('0'))
+
+    # Anyone but a super admin proposes; the change waits for approval
+    # (bhoopal, 12 Dec 2026). Nothing on the employee changes here.
+    if not is_super_admin(request.user):
+        from .. import services_hr_requests as hr
+        opened = hr.submit_salary(emp, {
+            'basic': basic, 'housing': housing, 'transport': transport,
+            'phone': phone, 'other_allowance': other_allowance,
+            'currency': currency, 'offer_letter_salary': offer_letter,
+            'contract_salary': contract, 'effective_from': raw_date or None,
+            'reason': revision_reason,
+        }, request.user.username)
+        return {'message': 'Sent for approval: ' + opened[0].summary
+                + '. It takes effect once HR and the Director approve.',
+                'pending_approval': True}
 
     # Snapshot previous salary for history log
     prev_salary = emp.salary

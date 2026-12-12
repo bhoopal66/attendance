@@ -136,6 +136,16 @@
                 <input type="date" name="relieving_date" value="{{ employee.relieving_date|date:'Y-m-d'|default:'' }}" style="max-width: 220px;">
             </div>
 
+            {% if not can_edit_directly %}
+            <div class="form-row" style="padding:10px 12px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:0.82rem;">
+                Changes to status, designation, department, team, location or reporting manager are sent for approval (HR, then Director) and take effect once approved. Dates and visa provider save at once.
+            </div>
+            <div class="form-row">
+                <label>Effective From <span style="font-weight:400; color:var(--text-secondary);">(for changes sent for approval)</span></label>
+                <input type="date" name="effective_from" value="{% now 'Y-m-d' %}" style="max-width: 220px;">
+            </div>
+            {% endif %}
+
             <div class="form-row">
                 <label>Reason for Change <span style="font-weight:400; color:var(--text-secondary);">(optional — logged in Employment History)</span></label>
                 <input type="text" name="history_reason" placeholder="e.g. Annual appraisal, internal transfer, promotion…" maxlength="255">

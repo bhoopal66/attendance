@@ -49,6 +49,7 @@ TEMPLATES = [
                 'attendance.context_processors.nav_sections_processor',
                 'attendance.context_processors.global_period_processor',
                 'attendance.context_processors.mark_approvals_processor',
+                'attendance.context_processors.hr_requests_processor',
             ],
         },
     },

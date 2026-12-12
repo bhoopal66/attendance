@@ -1,0 +1,24 @@
+{% comment %}Changes sent for approval and still waiting (bhoopal, 12 Dec 2026).
+Renders nothing when none are waiting, so it adds no empty card.{% endcomment %}
+{% if hr_pending_requests %}
+<div class="section-card" id="pending-requests">
+    <div class="section-head">
+        <span class="section-title">Waiting for approval</span>
+        <a class="btn-edit-section" href="{% url 'hr_requests' %}">Open HR Requests</a>
+    </div>
+    <div class="section-body">
+        {% for item in hr_pending_requests %}
+        <div class="info-row">
+            <span class="info-label">{{ item.label }}</span>
+            <span class="info-value">
+                {{ item.req.summary }}
+                <span style="display:block;font-size:0.78rem;color:var(--text-secondary);">
+                    From {{ item.req.effective_date|date:"j M Y"|default:"—" }} · sent by {{ item.req.submitted_by|default:"—" }} on {{ item.req.submitted_at|date:"j M Y" }}
+                    {% if item.step %} · waiting on {{ item.step.label|default:item.step.role_required }}{% endif %}
+                </span>
+            </span>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
