@@ -455,6 +455,8 @@ def update_employee(request):
         if refused:
             return JsonResponse({'success': False, 'error': refused}, status=400)
 
+        from ..audit import audit_pay_fields, pay_snapshot
+        _before = {'inhouse': pay_snapshot(inhouse), 'remote': pay_snapshot(remote)}
         old_currencies = {'inhouse': inhouse.currency, 'remote': remote.currency}
         for emp_key, emp in (('inhouse', inhouse), ('remote', remote)):
             for field in ALLOWED_UPDATE_FIELDS:
@@ -482,6 +484,8 @@ def update_employee(request):
             remote.full_clean(exclude=['extension_id'])
             inhouse.save()
             remote.save()
+            audit_pay_fields(request.user.username, inhouse, _before['inhouse'], 'Employee edited (Employee Management)')
+            audit_pay_fields(request.user.username, remote, _before['remote'], 'Employee edited (Employee Management)')
             if old_currencies['inhouse'] != inhouse.currency or old_currencies['remote'] != remote.currency:
                 from payroll.services import convert_employee_deduction_currency
                 if old_currencies['inhouse'] != inhouse.currency:
@@ -513,6 +517,8 @@ def update_employee(request):
         return JsonResponse({'success': False, 'error': refused}, status=400)
 
     old_currency = emp.currency
+    from ..audit import audit_pay_fields, pay_snapshot
+    _before = pay_snapshot(emp)
 
     # Update allowed fields
     for field in ALLOWED_UPDATE_FIELDS:
@@ -540,6 +546,7 @@ def update_employee(request):
     try:
         emp.full_clean(exclude=['person_id', 'extension_id'])
         emp.save()
+        audit_pay_fields(request.user.username, emp, _before, 'Employee edited (Employee Management)')
         if old_currency != emp.currency:
             from payroll.services import convert_employee_deduction_currency
             emp_key = 'inhouse' if employee_type == 'inhouse' else 'remote'
@@ -598,6 +605,8 @@ def bulk_update_employees(request):
         if not emp:
             continue
 
+        from ..audit import audit_pay_fields, pay_snapshot
+        _before = pay_snapshot(emp)
         for field, value in safe_updates.items():
             if field in ('department', 'location', 'team'):
                 setattr(emp, field, value or None)
@@ -609,6 +618,7 @@ def bulk_update_employees(request):
                 emp.country_of_work = country
 
         emp.save()
+        audit_pay_fields(request.user.username, emp, _before, 'Employee bulk update')
         updated_count += 1
 
     logger.info("Bulk update: %d employees updated by %s", updated_count, request.user.username)

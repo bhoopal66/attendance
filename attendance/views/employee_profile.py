@@ -756,9 +756,24 @@ def _save_bank(request, emp):
     section (_save_salary). This handler no longer touches emp.salary or
     emp.currency.
     """
-    emp.bank_name              = _get(request, 'bank_name') or None
-    emp.bank_account_number    = _get(request, 'bank_account_number') or None
-    emp.bank_routing_code      = _get(request, 'bank_routing_code') or None
+    # Phase 3 (bhoopal, 12 Dec 2026): the account salary goes to changes only
+    # through approval (HR, then Director); a super admin's edit applies at
+    # once. Either way the change is audited, account number masked.
+    from .. import services_transactions as TX
+    from .utils import is_super_admin
+    actor = request.user.username if request.user.is_authenticated else 'system'
+    proposed = {f: _get(request, f) for f in TX.BANK_FIELDS if f in request.POST}
+    changes = TX.bank_changes(emp, proposed)
+    result = None
+    if changes and not is_super_admin(request.user):
+        from .. import services_hr_requests as hr
+        req = hr.submit_bank(emp, proposed, actor, reason=_get(request, 'bank_change_reason'))
+        result = {'message': f'Sent for approval: {req.summary}. It takes effect once HR '
+                             'and the Director approve.', 'pending_approval': True}
+    elif changes:
+        TX.audit_bank_change(actor, emp, changes, 'Bank details changed by a super admin')
+        for f, new in changes.items():
+            setattr(emp, f, new)
 
     if _get(request, 'salary_cycle_start_day'):
         from ..services_salary_cycle import set_employee_cycle_override
@@ -770,6 +785,7 @@ def _save_bank(request, emp):
             actor=request.user.username if request.user.is_authenticated else 'system',
             note=_get(request, 'salary_cycle_note'),
         )
+    return result
 
 
 def _save_cost(request, emp):

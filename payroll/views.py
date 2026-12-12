@@ -2256,6 +2256,9 @@ def bank_detail_api(request, bank_id):
         except (ArithmeticError, ValueError, TypeError):
             return JsonResponse({'success': False, 'error': 'Invalid AED charge'}, status=400)
         try:
+            _rates_before = {'name': bank.name, 'per_account_charge': bank.per_account_charge,
+                             'inr_per_account_charge': bank.inr_per_account_charge,
+                             'npr_per_account_charge': bank.npr_per_account_charge}
             bank.name = name
             bank.per_account_charge = Decimal(str(per_account_charge))
             bank.inr_per_account_charge = (
@@ -2271,6 +2274,8 @@ def bank_detail_api(request, bank_id):
             bank.save()
         except (ValueError, TypeError) as e:
             return JsonResponse({'success': False, 'error': f'Invalid data: {e}'}, status=400)
+        from attendance.audit import audit_fields_changed
+        audit_fields_changed(request.user.username, bank, _rates_before, 'Bank rates edited')
         logger.info("Bank updated: %s by %s", bank.name, request.user.username)
         return JsonResponse({'success': True, 'bank': {
             'id': bank.id, 'name': bank.name,
@@ -2316,10 +2321,16 @@ def save_commission_tier(request):
     except (ValueError, TypeError):
         return JsonResponse({'success': False, 'error': 'threshold must be a non-negative integer and overflow_rate a non-negative number'}, status=400)
 
+    _prev = CommissionTierSettings.objects.filter(currency=currency).first()
     obj, created = CommissionTierSettings.objects.update_or_create(
         currency=currency,
         defaults={'threshold': threshold_val, 'overflow_rate': overflow_val},
     )
+    from attendance.audit import log_audit
+    log_audit(request.user.username, 'create' if created else 'update', obj,
+              changes={'threshold': [_prev.threshold if _prev else None, threshold_val],
+                       'overflow_rate': [str(_prev.overflow_rate) if _prev else None, str(overflow_val)]},
+              note=f'Commission tier {currency}')
     logger.info(
         "Commission tier settings saved for %s: threshold=%s overflow_rate=%s by %s",
         currency, threshold_val, overflow_val, request.user.username,
@@ -2882,6 +2893,8 @@ def payroll_employee_update(request, emp_type, employee_id):
     if refused:
         return JsonResponse({'success': False, 'error': refused}, status=400)
 
+    from attendance.audit import audit_pay_fields, pay_snapshot
+    _before = pay_snapshot(emp)
     old_currency = emp.currency
     if 'currency' in data:
         if data['currency'] not in ('AED', 'INR', 'NPR'):
@@ -2913,6 +2926,7 @@ def payroll_employee_update(request, emp_type, employee_id):
         emp.visa_provider = vp or None
 
     emp.save()
+    audit_pay_fields(request.user.username, emp, _before, 'Payroll settings edited')
     if old_currency != emp.currency:
         convert_employee_deduction_currency(emp_type, emp.id, old_currency, emp.currency)
         logger.info(
@@ -3782,10 +3796,21 @@ def save_exchange_rate(request):
     except (ValueError, Exception):
         return JsonResponse({'success': False, 'error': 'Rate must be a positive number'}, status=400)
 
+    # Phase 3 (12 Dec 2026): a signed-off month's rate is fixed; changes audited.
+    from payroll.services_contests import month_closed
+    _prev = ExchangeRate.objects.filter(currency=currency, year=int(year), month=int(month)).first()
+    if _prev is not None and _prev.rate != rate_val and month_closed(int(year), int(month)):
+        return JsonResponse({'success': False, 'error': (
+            'This month is approved or frozen, so its exchange rate can no longer change.')}, status=409)
     obj, created = ExchangeRate.objects.update_or_create(
         currency=currency, year=int(year), month=int(month),
         defaults={'rate': rate_val},
     )
+    if created or _prev.rate != rate_val:
+        from attendance.audit import log_audit
+        log_audit(request.user.username, 'create' if created else 'update', obj,
+                  changes={'rate': [str(_prev.rate) if _prev else None, str(rate_val)]},
+                  note=f'Exchange rate {currency} {int(month):02d}/{year}')
     return JsonResponse({'success': True, 'currency': currency, 'rate': float(obj.rate), 'created': created})
 
 

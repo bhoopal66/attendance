@@ -24,12 +24,13 @@ from attendance import services_transactions as TX
 logger = logging.getLogger('attendance')
 
 HR_REQUEST_TYPES = (AP.REQUEST_ASSIGNMENT_CHANGE, TX.REQUEST_SALARY_REVISION,
-                    TX.REQUEST_STATUS_CHANGE)
+                    TX.REQUEST_STATUS_CHANGE, TX.REQUEST_BANK_DETAILS)
 
 TYPE_LABELS = {
     AP.REQUEST_ASSIGNMENT_CHANGE: 'Job change',
     TX.REQUEST_SALARY_REVISION: 'Salary change',
     TX.REQUEST_STATUS_CHANGE: 'Status change',
+    TX.REQUEST_BANK_DETAILS: 'Bank details change',
 }
 
 # The chain bhoopal chose (12 Dec 2026). Installed the first time a profile
@@ -219,3 +220,11 @@ def submit_employment(person, proposed, actor, effective_from=None, reason=''):
     for req in opened:
         _audit(actor, 'hr_request.submit', req, req.summary)
     return opened
+
+
+def submit_bank(person, proposed, actor, reason=''):
+    """The profile Bank card's account fields, for a non-super-admin."""
+    ensure_default_chains()
+    req = TX.change_bank_details(person, proposed, reason=reason, actor=actor)
+    _audit(actor, 'hr_request.submit', req, req.summary)
+    return req
