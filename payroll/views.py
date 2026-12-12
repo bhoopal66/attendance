@@ -3053,6 +3053,11 @@ def add_deduction(request):
     except json.JSONDecodeError:
         return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
 
+    from payroll import services_deduction_confirm as _dc
+    _refused = _dc.entry_refusal(request.user)
+    if _refused:
+        return JsonResponse({'success': False, 'error': _refused}, status=403)
+
     emp_type = data.get('emp_type')
     employee_id = data.get('employee_id')
     category = data.get('category')
@@ -3158,9 +3163,16 @@ def add_deduction(request):
             start_year=int(start_year),
             start_month=int(start_month),
             note=note,
+            status=DeductionEntry.STATUS_PENDING,
+            created_by=request.user.username,
         )
     except (ValueError, TypeError) as e:
         return JsonResponse({'success': False, 'error': f'Invalid data: {e}'}, status=400)
+    from attendance.audit import log_audit as _la
+    from attendance.models import AuditLog as _AL
+    _la(request.user.username, _AL.ACTION_CREATE, entry,
+        changes={'total_amount': [None, str(entry.total_amount)], 'category': [None, entry.category]},
+        note=f'Entered, awaiting HR check: {_dc._describe(entry)}'[:255])
 
     logger.info(
         "DeductionEntry added: %s %s %s by %s",
@@ -3168,6 +3180,8 @@ def add_deduction(request):
     )
     return JsonResponse({
         'success': True,
+        'pending': True,
+        'message': 'Saved. It counts in pay once HR checks and confirms it.',
         # Warn-level breaches and rules that could not be evaluated are
         # surfaced rather than swallowed: the entry was allowed, and the
         # person who made it should know a ceiling was passed.
@@ -3182,9 +3196,16 @@ def add_deduction(request):
 def delete_deduction_entry(request, deduction_id):
     """Delete a DeductionEntry."""
     try:
-        entry = DeductionEntry.objects.get(id=deduction_id)
+        entry = DeductionEntry.all_objects.get(id=deduction_id)
     except DeductionEntry.DoesNotExist:
         return JsonResponse({'success': False, 'error': 'Deduction not found'}, status=404)
+    from attendance.views.utils import is_super_admin
+    if (entry.status == DeductionEntry.STATUS_CONFIRMED and entry.created_by
+            and not is_super_admin(request.user)):
+        # Phase 6: a confirmed hand entry is part of checked pay; only a super
+        # admin may remove it (bhoopal's delete rule).
+        return JsonResponse({'success': False, 'error': (
+            'This entry was checked and confirmed by HR. Only a super admin can delete it.')}, status=403)
     if (entry.note or '').startswith('[os-carry:'):
         # Deleting it would lose the balance: the source month no longer
         # counts it as owed. Change the source month's payment instead.
@@ -3213,6 +3234,11 @@ def delete_deduction_entry(request, deduction_id):
 @login_required
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(["POST"])
+def _dc_pending(co):
+    from payroll import services_deduction_confirm as _dc
+    return _dc.waiver_pending(co)
+
+
 def toggle_carryover_skip(request, carryover_id):
     """Waive (or restore) a single carried-over deduction month.
 
@@ -3236,6 +3262,23 @@ def toggle_carryover_skip(request, carryover_id):
     _closed = _wf.closed_month_for(_fk, [(co.to_year, co.to_month)])
     if _closed:
         return JsonResponse({'success': False, 'error': _wf.closed_month_message(_closed, 'This carried balance')}, status=409)
+    if skip and not co.is_skipped:
+        # Phase 6 (12 Dec 2026): one person asks, HR checks and confirms.
+        from payroll import services_deduction_confirm as _dc
+        if _dc.waiver_pending(co) and co.waiver_requested_by != request.user.username:
+            _refused = _dc.confirm_waiver(co, request.user)
+            if _refused:
+                return JsonResponse({'success': False, 'error': _refused}, status=403)
+            return JsonResponse({'success': True, 'is_skipped': True})
+        if not (data.get('reason') or '').strip():
+            return JsonResponse({'success': False, 'error': 'Give a reason for waiving this balance.'}, status=400)
+        _dc.request_waiver(co, request.user, data.get('reason'))
+        return JsonResponse({'success': True, 'is_skipped': False, 'pending': True,
+                             'message': 'Waiver requested. The balance is still recovered until HR checks and confirms it.'})
+    if not skip and _dc_pending(co):
+        from payroll import services_deduction_confirm as _dc
+        _dc.clear_waiver_request(co, request.user, 'withdrawn')
+        return JsonResponse({'success': True, 'is_skipped': False})
     if skip and not (data.get('reason') or '').strip():
         return JsonResponse({'success': False, 'error': 'Give a reason for waiving this balance.'}, status=400)
 
@@ -6324,6 +6367,8 @@ def payroll_dashboard(request):
         # Phase E4 — Deductions & Carryovers ledger summary modal
         'ledger_deduction_categories': ledger_deduction_categories,
         'ledger_deduction_entries': _ledger_deduction_entries,
+        'deductions_awaiting_count': (DeductionEntry.all_objects.filter(status='pending').count()
+                                      + DeductionCarryover.objects.exclude(waiver_requested_by='').filter(is_skipped=False).count()),
         'ledger_addition_entries': _ledger_addition_entries,
     })
 

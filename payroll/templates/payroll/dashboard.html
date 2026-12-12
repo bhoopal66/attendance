@@ -3270,6 +3270,12 @@ three shapes.
 
     <!-- ======================= TAB: Deductions ======================= -->
     <div class="tab-panel" id="tab-deductions">
+    {% if deductions_awaiting_count %}
+    <div class="section-card" style="border-left:4px solid #f59e0b;padding:10px 14px;">
+        <strong>{{ deductions_awaiting_count }} entr{{ deductions_awaiting_count|pluralize:"y,ies" }} or waiver{{ deductions_awaiting_count|pluralize }} awaiting HR check.</strong>
+        They don't count in pay until confirmed. <a href="{% url 'deductions_awaiting' %}">Open the HR check list</a>
+    </div>
+    {% endif %}
     {% if settlement_payments %}
     <div class="section-card">
         <div class="section-header">
@@ -4723,7 +4729,7 @@ async function saveDeduction() {
         body: JSON.stringify(body),
     });
     const data = await r.json();
-    if (data.success) { closeModal('addDedModal'); dledRememberOpen(); location.reload(); }
+    if (data.success) { if (data.message) alert(data.message); closeModal('addDedModal'); dledRememberOpen(); location.reload(); }
     else { alert(data.error || 'Failed to save deduction.'); }
 }
 
@@ -4903,6 +4909,7 @@ async function dledWaive(coId, skip) {
     });
     const data = await r.json();
     if (!data.success) { alert(data.error || 'Failed to update.'); return; }
+    if (data.message) alert(data.message);
     // Re-fetch rather than reload: waiving changes this account's figures and
     // nothing else on the page, and a reload would close the account.
     if (DLED.open) {

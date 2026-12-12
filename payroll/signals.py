@@ -25,7 +25,7 @@ from .models import DeductionEntry
 
 _TRACKED_FIELDS = (
     'category', 'total_amount', 'currency',
-    'split_months', 'start_year', 'start_month', 'note', 'recoverable_id',
+    'split_months', 'start_year', 'start_month', 'note', 'recoverable_id', 'status',
 )
 
 
@@ -35,7 +35,7 @@ def _snapshot_deduction_entry(sender, instance, **kwargs):
     instance._audit_before = None
     if instance.pk:
         try:
-            prior = DeductionEntry.objects.get(pk=instance.pk)
+            prior = DeductionEntry.all_objects.get(pk=instance.pk)
             instance._audit_before = {f: getattr(prior, f) for f in _TRACKED_FIELDS}
         except DeductionEntry.DoesNotExist:
             pass

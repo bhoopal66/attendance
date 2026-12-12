@@ -489,6 +489,11 @@ class BankSubmissionChangeRequest(models.Model):
         return (f"{self.person.name} {self.bank.name} {self.year}/{self.month}: "
                 f"{self.old_submission_count} -> {self.new_submission_count} ({self.status})")
 
+class ConfirmedDeductionManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(status='confirmed')
+
+
 class DeductionEntry(models.Model):
     """
     Tracks deductions and additions per employee, with optional split over multiple months.
@@ -533,6 +538,28 @@ class DeductionEntry(models.Model):
                   'Phase 9 will use this to auto-update amount_recovered.',
     )
     created_at = models.DateTimeField(auto_now_add=True)
+
+    # Phase 6 (bhoopal, 12 Dec 2026): an entry typed in by hand counts in pay
+    # only once HR has checked and confirmed it; the person who entered it
+    # can't confirm it. Entries written by the app's own modules (loans, paid
+    # holidays, contests, carried balances) are created confirmed.
+    STATUS_PENDING = 'pending'
+    STATUS_CONFIRMED = 'confirmed'
+    STATUS_REJECTED = 'rejected'
+    STATUS_CHOICES = [(STATUS_PENDING, 'Awaiting HR check'), (STATUS_CONFIRMED, 'Confirmed'),
+                      (STATUS_REJECTED, 'Rejected')]
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_CONFIRMED,
+                              db_index=True)
+    created_by = models.CharField(max_length=150, blank=True)
+    confirmed_by = models.CharField(max_length=150, blank=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    rejected_reason = models.CharField(max_length=255, blank=True)
+
+    # `all_objects` first, so it is the default manager (admin, related sets,
+    # the confirmation page). `objects` is what every payroll calculation
+    # reads, and it sees confirmed entries only.
+    all_objects = models.Manager()
+    objects = ConfirmedDeductionManager()
 
     class Meta:
         ordering = ['-created_at']
@@ -640,6 +667,10 @@ class DeductionCarryover(models.Model):
     skipped_at = models.DateTimeField(null=True, blank=True)
     skipped_by = models.CharField(max_length=150, blank=True)
     skip_reason = models.CharField(max_length=255, blank=True)
+    # Phase 6: a waiver is requested by one person and confirmed by HR.
+    waiver_requested_by = models.CharField(max_length=150, blank=True)
+    waiver_requested_at = models.DateTimeField(null=True, blank=True)
+    waiver_request_reason = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

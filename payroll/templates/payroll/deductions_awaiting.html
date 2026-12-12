@@ -1,0 +1,76 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Awaiting HR check · Taamul People{% endblock %}
+{% block page_title %}Awaiting HR check{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Additions, advances, deductions and waivers awaiting HR check</h1>
+    <p class="tp-sub">Accounts enters them; they count in pay only once HR checks and confirms them. The person who entered one can't confirm it. Entries made by the app itself (loans, paid holidays, contests, carried balances) don't wait here.</p>
+    {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
+    {% if message %}<div class="tp-msg">{{ message }}</div>{% endif %}
+
+    <div class="tp-card">
+        <div class="tp-head">Entries ({{ pending|length }})</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Employee</th><th>Type</th><th>Amount</th><th>Months</th><th>Note</th><th>Entered by</th><th>Decision</th></tr>
+                {% for e in pending %}
+                <tr>
+                    <td>{% firstof e.employee.name e.remote_employee.name %}</td>
+                    <td>{{ e.get_category_display }}</td>
+                    <td>{{ e.total_amount }} {{ e.currency }}</td>
+                    <td>{{ e.start_month|stringformat:"02d" }}/{{ e.start_year }}{% if e.split_months > 1 %} × {{ e.split_months }}{% endif %}</td>
+                    <td>{{ e.note|default:"—" }}</td>
+                    <td>{{ e.created_by|default:"—" }}<div class="tp-muted">{{ e.created_at|date:"d M H:i" }}</div></td>
+                    <td>
+                        <form method="post" style="display:inline;">{% csrf_token %}<input type="hidden" name="id" value="{{ e.pk }}"><input type="hidden" name="action" value="confirm"><button class="tp-btn" type="submit">Confirm</button></form>
+                        <form method="post" style="display:inline-flex;gap:6px;margin-left:6px;">{% csrf_token %}<input type="hidden" name="id" value="{{ e.pk }}"><input type="hidden" name="action" value="reject">
+                            <input type="text" name="reason" required maxlength="255" placeholder="Reason" aria-label="Reason for rejecting" style="padding:6px 8px;border:1px solid #d6d3d1;border-radius:8px;font-size:0.8rem;width:150px;">
+                            <button class="tp-btn secondary" type="submit">Reject</button></form>
+                    </td>
+                </tr>
+                {% empty %}<tr><td colspan="7" class="tp-muted">Nothing is waiting.</td></tr>{% endfor %}
+            </table>
+        </div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Waivers of a carried balance ({{ waivers|length }})</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Employee</th><th>Balance</th><th>Recovered in</th><th>Reason</th><th>Asked by</th><th>Decision</th></tr>
+                {% for co in waivers %}
+                <tr>
+                    <td>{% firstof co.employee.name co.remote_employee.name %}</td>
+                    <td>{{ co.overflow_amount }} {{ co.currency }}</td>
+                    <td>{{ co.to_month|stringformat:"02d" }}/{{ co.to_year }}</td>
+                    <td>{{ co.waiver_request_reason }}</td>
+                    <td>{{ co.waiver_requested_by }}<div class="tp-muted">{{ co.waiver_requested_at|date:"d M H:i" }}</div></td>
+                    <td>
+                        <form method="post" style="display:inline;">{% csrf_token %}<input type="hidden" name="kind" value="waiver"><input type="hidden" name="id" value="{{ co.pk }}"><input type="hidden" name="action" value="confirm"><button class="tp-btn" type="submit">Confirm waiver</button></form>
+                        <form method="post" style="display:inline-flex;gap:6px;margin-left:6px;">{% csrf_token %}<input type="hidden" name="kind" value="waiver"><input type="hidden" name="id" value="{{ co.pk }}"><input type="hidden" name="action" value="reject">
+                            <input type="text" name="reason" required maxlength="255" placeholder="Reason" aria-label="Reason for rejecting" style="padding:6px 8px;border:1px solid #d6d3d1;border-radius:8px;font-size:0.8rem;width:150px;">
+                            <button class="tp-btn secondary" type="submit">Reject</button></form>
+                    </td>
+                </tr>
+                {% empty %}<tr><td colspan="6" class="tp-muted">No waiver is waiting.</td></tr>{% endfor %}
+            </table>
+        </div>
+    </div>
+
+    {% if recent_rejected %}
+    <div class="tp-card">
+        <div class="tp-head">Recently rejected</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Employee</th><th>Type</th><th>Amount</th><th>Entered by</th><th>Rejected by</th><th>Reason</th></tr>
+                {% for e in recent_rejected %}
+                <tr><td>{% firstof e.employee.name e.remote_employee.name %}</td><td>{{ e.get_category_display }}</td><td>{{ e.total_amount }} {{ e.currency }}</td>
+                    <td>{{ e.created_by }}</td><td>{{ e.confirmed_by }}</td><td>{{ e.rejected_reason }}</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

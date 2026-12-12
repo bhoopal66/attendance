@@ -132,7 +132,8 @@ class ClosedMonthInputTests(_Base):
         r = self._post(self.acc, f'/payroll/api/carryover/{co.id}/toggle-skip/',
                        {'skip': True, 'reason': 'agreed by management'})
         self.assertTrue(r.json()['success'], r.content)
-        self.assertTrue(AuditLog.objects.filter(note__startswith='Carried balance waived').exists())
+        # Since phase 6 a waiver is requested first and HR confirms it.
+        self.assertTrue(AuditLog.objects.filter(note__startswith='Waiver of carried balance requested').exists())
         closed = DeductionCarryover.objects.create(
             employee=self.e, from_year=2026, from_month=10, to_year=Y, to_month=M,
             overflow_amount=Decimal('50'))

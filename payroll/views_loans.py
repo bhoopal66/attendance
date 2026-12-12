@@ -212,6 +212,11 @@ def loan_save(request):
         data = json.loads(request.body or '{}')
     except json.JSONDecodeError:
         return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
+    # Phase 6 (12 Dec 2026): Accounts raises a loan; HR checks it by activating.
+    from . import services_deduction_confirm as _dc
+    _refused = _dc.entry_refusal(request.user)
+    if _refused:
+        return JsonResponse({'success': False, 'error': _refused}, status=403)
 
     loan_id = data.get('id')
     if loan_id:
@@ -297,6 +302,11 @@ def loan_activate(request):
     loan, _ = _load(request)
     if loan is None:
         return JsonResponse({'success': False, 'error': 'Loan not found'}, status=404)
+    # Phase 6: activating is HR's check, and not by whoever raised the loan.
+    from . import services_deduction_confirm as _dc
+    _refused = _dc.confirm_refusal(request.user, loan.created_by)
+    if _refused:
+        return JsonResponse({'success': False, 'error': _refused.replace('confirm it', 'activate it')}, status=403)
     # Phase 4 — check the monthly instalment against any active limit before
     # writing the deductions. Checked at the first deduction month: a loan
     # whose instalment breaches a ceiling in month one will breach in every
@@ -361,6 +371,11 @@ def loan_waive(request):
     loan, data = _load(request, refresh=True)
     if loan is None:
         return JsonResponse({'success': False, 'error': 'Loan not found'}, status=404)
+    # Phase 6: forgiving money is HR's decision (no two-step yet; audited).
+    from . import services_deduction_confirm as _dc
+    _refused = _dc.confirm_refusal(request.user, '')
+    if _refused:
+        return JsonResponse({'success': False, 'error': _refused}, status=403)
     try:
         inst = loan.installments.get(id=int(data.get('installment_id')))
     except (LoanInstallment.DoesNotExist, TypeError, ValueError):
