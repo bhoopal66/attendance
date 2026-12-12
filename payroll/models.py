@@ -558,6 +558,27 @@ class DeductionEntry(models.Model):
             Decimal('0.01'), rounding=ROUND_HALF_UP
         )
 
+    def amount_at(self, month_idx):
+        """This entry's amount in one month (month_idx = year*12 + month-1).
+
+        Every month takes installment_amount except the last, which takes
+        what is left, so the months always add up to total_amount exactly
+        (1000 over 3 = 333.33 + 333.33 + 333.34, not 999.99). Zero outside
+        the split range.
+        """
+        start = self.start_year * 12 + (self.start_month - 1)
+        n = max(1, self.split_months)
+        if not (start <= month_idx < start + n):
+            return Decimal('0')
+        if n == 1:
+            return self.total_amount
+        if month_idx == start + n - 1:
+            return self.total_amount - self.installment_amount * (n - 1)
+        return self.installment_amount
+
+    def amount_in(self, year, month):
+        return self.amount_at(year * 12 + (month - 1))
+
     def end_month_year(self):
         """Returns (year, month) of the last installment month."""
         end_idx = self.start_year * 12 + (self.start_month - 1) + self.split_months - 1

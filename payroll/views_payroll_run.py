@@ -102,6 +102,47 @@ def _build_exception_report(year, month):
             'items':    missing_rates,
         })
 
+    # ── CHECK 3c: Bank with no rate in the employee's currency ──────────────
+    # Bank.charge_for_currency() falls back to the AED per-account charge when
+    # a bank has no INR/NPR rate, and commission then pays that AED number as
+    # rupees (AED 150 becomes 150 INR). Found 12 Dec 2026. Listed as a blocker
+    # so the rate is entered before the run is locked.
+    from payroll.models import BankSubmission, CommissionTierSettings
+    _no_rate = {}
+    for _s in (BankSubmission.objects.filter(year=year, month=month, submission_count__gt=0)
+               .select_related('bank', 'employee', 'remote_employee')):
+        _p = _s.employee or _s.remote_employee
+        _ccy = getattr(_p, 'currency', 'AED') or 'AED'
+        if _ccy == 'AED':
+            continue
+        _field = {'INR': 'inr_per_account_charge', 'NPR': 'npr_per_account_charge'}.get(_ccy)
+        if _field is None or not getattr(_s.bank, _field):
+            _no_rate.setdefault((_s.bank.name, _ccy), []).append(_p.name)
+    if _no_rate:
+        blockers.append({
+            'check':    'Bank rate missing for a currency',
+            'severity': 'blocker',
+            'detail':   ('These banks have no per-account rate in the employee\'s currency, so '
+                         'commission would pay the AED rate as that currency. Enter the rate on '
+                         'the Banks page.'),
+            'items':    [f'{b}: no {c} rate (affects: {", ".join(sorted(set(n)))})'
+                         for (b, c), n in sorted(_no_rate.items())],
+        })
+    _no_tier = sorted({c for (_b, c) in _no_rate} | {
+        c for c in BankSubmission.objects.filter(year=year, month=month, submission_count__gt=0)
+        .values_list('remote_employee__currency', flat=True) if c and c != 'AED'} | {
+        c for c in BankSubmission.objects.filter(year=year, month=month, submission_count__gt=0)
+        .values_list('employee__currency', flat=True) if c and c != 'AED'}
+        - set(CommissionTierSettings.objects.values_list('currency', flat=True)))
+    if _no_tier:
+        warnings.append({
+            'check':    'Commission tier not set',
+            'severity': 'warning',
+            'detail':   ('No commission tier is saved for these currencies, so the INR default '
+                         '(4 accounts, then 3,000 each) is used.'),
+            'items':    _no_tier,
+        })
+
     # ── CHECK 3b: Paid holidays not confirmed ────────────────────────────────
     # A warning, not a blocker: it must not strand a month-end close because
     # nobody was available to sign it off. It clears once the month has a

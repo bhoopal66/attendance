@@ -1896,10 +1896,10 @@ def freeze_payroll(request):
     for emp in _payroll_inhouse:
         cat = {c: 0.0 for c in _ALL_CATS}
         for ded_entry in active_by_emp.get(('inhouse', emp.id), []):
-            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         for dupe_id in _inhouse_dupe_ids.get(emp.id, []):
             for ded_entry in active_by_emp.get(('inhouse', dupe_id), []):
-                cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+                cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         summary = inhouse_summaries.get(emp.id)
         if emp.salary and emp.payroll_type != 'performance':
             daily = float(emp.salary) / days_in_month
@@ -1930,10 +1930,10 @@ def freeze_payroll(request):
     for emp in _ded_remote_employees:
         cat = {c: 0.0 for c in _ALL_CATS}
         for ded_entry in active_by_emp.get(('remote', emp.id), []):
-            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         for dupe_id in _remote_dupe_ids.get(emp.id, []):
             for ded_entry in active_by_emp.get(('remote', dupe_id), []):
-                cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+                cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         total_ded = round(sum(cat[c] for c in _DED_COLS), 2)
         carryover_in = float(carryover_by_emp.get(('remote', emp.id), 0))
         for dupe_id in _remote_dupe_ids.get(emp.id, []):
@@ -3433,7 +3433,7 @@ def download_payslip(request, emp_type, emp_id):
     for entry in deduction_entries:
         start_idx = entry.start_year * 12 + (entry.start_month - 1)
         if start_idx <= target_idx < start_idx + entry.split_months:
-            amt = float(entry.installment_amount)
+            amt = float(entry.amount_at(target_idx))
             if entry.category == 'advance':
                 advance_ded += amt
             elif entry.category in ('paid_leave', 'last_month_balance', 'other_addition'):
@@ -3956,7 +3956,7 @@ def payroll_dashboard(request):
         # Progress is measured against the month being *viewed* (not today), so
         # the column reads as "where this entry stands in the selected month".
         installments_done = max(0, min(entry.split_months, target_idx - start_idx + 1))
-        installment_amt = float(entry.installment_amount)
+        installment_amt = float(entry.amount_at(target_idx))
         all_deductions_list.append({
             'id': entry.id,
             'employee': emp_obj,
@@ -4054,7 +4054,7 @@ def payroll_dashboard(request):
     for emp in all_payroll_inhouse:
         cat = {c: 0.0 for c in _ALL_CATS}
         for ded_entry in active_by_emp.get(('inhouse', emp.id), []):
-            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         # Auto-fill leave/late for attendance-based employees using pre-computed payroll row
         if emp.salary and emp.payroll_type != 'performance':
             emp_p_start, emp_p_end, emp_p_days, _ = _emp_period(emp)
@@ -4083,7 +4083,7 @@ def payroll_dashboard(request):
     for emp in all_payroll_remote:
         cat = {c: 0.0 for c in _ALL_CATS}
         for ded_entry in active_by_emp.get(('remote', emp.id), []):
-            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         carryover_in = carryover_by_emp.get(('remote', emp.id), 0.0)
         total_ded = round(sum(cat[c] for c in _DED_COLS) + carryover_in, 2)
         total_add = round(sum(cat[c] for c in _ADD_COLS), 2)
@@ -6427,7 +6427,7 @@ def mark_paid_salary(request):
     def _compute_deductions(emp, emp_type, p_start, p_end, p_days):
         cat = {c: 0.0 for c in _ALL_CATS}
         for ded_entry in active_by_emp.get((emp_type, emp.id), []):
-            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.installment_amount), 2)
+            cat[ded_entry.category] = round(cat.get(ded_entry.category, 0.0) + float(ded_entry.amount_at(target_idx)), 2)
         carryover_in = carryover_by_emp.get((emp_type, emp.id), 0.0)
         if emp_type == 'inhouse':
             summary = inhouse_summaries.get(emp.id)

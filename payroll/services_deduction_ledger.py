@@ -11,7 +11,7 @@ Four decisions worth knowing:
   events to payroll, landing in six different months. A ledger that listed it
   once, under the month it was raised, would not reconcile against any single
   month's pay. Each row here is one instalment, valued at
-  `DeductionEntry.installment_amount` — the same figure the payroll engine
+  `DeductionEntry.amount_at(month)` — the same figure the payroll engine
   applies — so a month's ledger total and that month's payroll agree by
   construction, rounding included.
 
@@ -251,7 +251,6 @@ def _instalments(entries, category_names, loans_by_entry=None):
     by_month = defaultdict(list)
     for entry in entries:
         start = _idx(entry.start_year, entry.start_month)
-        amount = float(entry.installment_amount)
         is_ded = entry.entry_type == 'deduction'
         label = category_names.get(entry.category) or entry.get_category_display()
         loan = (loans_by_entry or {}).get(entry.id)
@@ -266,6 +265,7 @@ def _instalments(entries, category_names, loans_by_entry=None):
         # still being an entry on record; one month is the only reading of a
         # zero split that keeps the account honest.
         for i in range(max(1, entry.split_months)):
+            amount = float(entry.amount_at(start + i))
             by_month[start + i].append({
                 'kind': 'entry',
                 'entry_id': entry.id,
