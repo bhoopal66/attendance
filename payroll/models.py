@@ -3139,3 +3139,43 @@ class PayTermsReview(models.Model):
 
     class Meta:
         unique_together = [('year', 'month')]
+
+
+class PayCorrection(models.Model):
+    """A pay change for a month that was already approved, frozen or paid
+    (bhoopal, 13 Dec 2026, "late changes become next-month corrections").
+
+    The closed month keeps the figure that was approved; the difference the
+    late change makes is posted as an addition or deduction in the person's
+    next open month, waiting for HR's check like any hand entry. Mark as Paid
+    for the closed month pays the approved figure, i.e. without this amount.
+    """
+    employee = models.ForeignKey('attendance.Employee', on_delete=models.PROTECT,
+                                 null=True, blank=True, related_name='pay_corrections')
+    remote_employee = models.ForeignKey('attendance.RemoteEmployee', on_delete=models.PROTECT,
+                                        null=True, blank=True, related_name='pay_corrections')
+    source_year = models.PositiveSmallIntegerField()
+    source_month = models.PositiveSmallIntegerField()
+    day = models.DateField(null=True, blank=True)
+    reason = models.CharField(max_length=255)
+    pay_before = models.DecimalField(max_digits=12, decimal_places=2)
+    pay_after = models.DecimalField(max_digits=12, decimal_places=2)
+    amount = models.DecimalField(max_digits=12, decimal_places=2,
+                                 help_text='pay_after - pay_before; positive is owed to the person')
+    target_year = models.PositiveSmallIntegerField()
+    target_month = models.PositiveSmallIntegerField()
+    deduction_entry = models.ForeignKey('payroll.DeductionEntry', on_delete=models.SET_NULL,
+                                        null=True, blank=True, related_name='+')
+    created_by = models.CharField(max_length=150)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['source_year', 'source_month'])]
+
+    @property
+    def person(self):
+        return self.employee or self.remote_employee
+
+    def __str__(self):
+        return f'{self.person} {self.source_month:02d}/{self.source_year}: {self.amount}'

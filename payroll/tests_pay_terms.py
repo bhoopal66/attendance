@@ -170,3 +170,39 @@ class PayTermsPagesTests(TestCase):
         page = self.client.get('/payroll/pay-terms/')
         self.assertContains(page, 'Monthly check')
         self.assertContains(page, 'Gamma')   # listed as missing pay terms
+
+
+@mock.patch('django.utils.timezone.localdate', lambda *a, **k: TODAY)
+class PayTermsSetCycleTests(TestCase):
+    """Item 3 of "Build 1 to 9": pay terms set the pay cycle."""
+    def setUp(self):
+        self.boss = _user('boss', superadmin=True)
+        self.e = Employee.objects.create(person_id='1', name='Alpha', salary=Decimal('8000'),
+                                         salary_cycle_start_day=1,
+                                         joining_date=datetime.date(2025, 1, 1))
+
+    def _save(self, region, month=2):
+        self.client.force_login(self.boss)
+        return self.client.post('/payroll/api/pay-terms/save/', json.dumps(dict(
+            emp_type='inhouse', employee_id=self.e.id, region=region, pay_type='fixed',
+            work_mode='office', regular_salary='8000', effective_year=2027,
+            effective_month=month, reason='New contract')), content_type='application/json')
+
+    def test_uae_terms_move_a_calendar_month_person_to_the_21st(self):
+        from attendance.services_salary_cycle import get_employee_pay_period
+        self.assertTrue(self._save('uae').json()['applied'])
+        jan = get_employee_pay_period(self.e, 2027, 1)
+        feb = get_employee_pay_period(self.e, 2027, 2)
+        mar = get_employee_pay_period(self.e, 2027, 3)
+        self.assertEqual(jan[1], datetime.date(2027, 1, 31))       # January unchanged
+        self.assertEqual(feb[0], datetime.date(2027, 2, 1))        # no gap, no overlap
+        self.assertEqual(feb[1], datetime.date(2027, 2, 20))       # transition month
+        self.assertEqual(mar[:2], (datetime.date(2027, 2, 21), datetime.date(2027, 3, 20)))
+        from attendance.models import SalaryCycleHistory
+        row = SalaryCycleHistory.objects.get(employee=self.e)
+        self.assertEqual((row.cycle_start_day, row.effective_date), (21, datetime.date(2027, 2, 1)))
+
+    def test_outside_uae_terms_keep_day_one_and_write_nothing(self):
+        from attendance.models import SalaryCycleHistory
+        self.assertTrue(self._save('outside_uae').json()['applied'])
+        self.assertFalse(SalaryCycleHistory.objects.exists())

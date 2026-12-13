@@ -54,7 +54,7 @@ class StaleSalaryEditTests(TestCase):
         # 2026): even a fresh change from this popup is refused.
         res = self._post(salary='36000', salary_loaded=35000)
         self.assertEqual(res.status_code, 400)
-        self.assertIn('Salary tab', res.json()['error'])
+        self.assertIn('Pay terms card', res.json()['error'])
         self.emp.refresh_from_db()
         self.assertEqual(self.emp.salary, Decimal('35000'))
 

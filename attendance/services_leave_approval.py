@@ -39,11 +39,10 @@ def approve(req, actor):
     if req.status != Req.STATUS_PENDING:
         raise ValueError('This request has already been decided.')
     person = {'employee': req.employee} if req.is_inhouse else {'remote_employee': req.remote_employee}
-    overlap = AnnualLeave.objects.filter(
-        **person, start_date__lte=req.end_date, end_date__gte=req.start_date).exists()
-    if overlap:
-        raise ValueError('This employee already has annual leave on some of these days. '
-                         'Reject the request, or remove the other leave first.')
+    from .services_leave_overlap import clash
+    why = clash(req.person, req.is_inhouse, req.start_date, req.end_date)
+    if why:
+        raise ValueError(f'{why} Reject the request, or remove the other leave first.')
     al = create_leave(person, req.start_date, req.end_date, req.is_paid,
                       req.salary_percentage, req.reason, req.admin_notes)
     req.status = Req.STATUS_APPROVED

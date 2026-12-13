@@ -440,9 +440,50 @@ def suggest_targets(cycle, lookback=3):
         months.append(m)
     rows = (PmsActual.objects.filter(cycle__month__in=months)
             .values('profile_id', 'kpi_id').annotate(avg=Avg('actual_value')))
-    return {(r['profile_id'], r['kpi_id']):
-            (Decimal(r['avg']) * stretch).quantize(Q2, rounding=ROUND_HALF_UP)
-            for r in rows}
+    out = {(r['profile_id'], r['kpi_id']):
+           (Decimal(r['avg']) * stretch).quantize(Q2, rounding=ROUND_HALF_UP)
+           for r in rows}
+    # Remote sales staff are paid against the Target plan, so their PMS
+    # targets are the plan's numbers, not a separate guess (item 8).
+    out.update(plan_targets(cycle))
+    return out
+
+
+# RO KPIs the payroll Target plan already sets: (seq, label) -> which number.
+PLAN_KPIS = {(1, 'Files logged with banks'): 'submissions', (2, 'Approvals'): 'approvals'}
+
+
+def plan_targets(cycle):
+    """{(profile_id, kpi_id): value} for RO profiles of remote employees,
+    from the payroll Target plan (services_target_ramp) for the person's
+    month of service: month 1 prorated, month 2 fixed, month 3+ the bank
+    rules' total approvals (no submissions target then, so none is set).
+    Only from the month the Target plan applies."""
+    from payroll import services_target_ramp as ramp
+    from payroll.models import PmsKpi, PmsProfile
+    y, m = cycle.month.year, cycle.month.month
+    if not ramp.applies(y, m):
+        return {}
+    kpis = {PLAN_KPIS[(k.seq, k.label)]: k for k in
+            PmsKpi.objects.filter(role_code='RO', is_active=True)
+            if (k.seq, k.label) in PLAN_KPIS}
+    if not kpis:
+        return {}
+    plan = ramp.plan_for(y, m)
+    out = {}
+    for prof in (PmsProfile.objects.filter(active=True, role_code='RO',
+                                           remote_employee__isnull=False)
+                 .select_related('remote_employee')):
+        smonth, proration = ramp.service_month_for(prof.remote_employee, y, m)
+        if smonth is None or smonth < 1:
+            continue
+        r = ramp.evaluate(smonth, {}, proration=proration, plan=plan)
+        values = {'approvals': r.required_approvals,
+                  'submissions': r.required_submissions if smonth <= 2 else None}
+        for what, kpi in kpis.items():
+            if values[what] is not None:
+                out[(prof.pk, kpi.pk)] = Decimal(values[what]).quantize(Q2)
+    return out
 
 
 def _audit(actor, action, cycle, note):

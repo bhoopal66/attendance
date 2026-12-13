@@ -635,6 +635,14 @@ def submit_leave_request(request):
         ).exists():
             return JsonResponse({'success': False, 'error': 'You already have a leave request covering this date. For a full day off, apply for a full-day leave instead.'})
 
+    from ..services_leave_overlap import clash
+    _me = (Employee.objects.get(pk=employee_id) if employee_type == 'inhouse'
+           else RemoteEmployee.objects.get(pk=employee_id))
+    why = clash(_me, employee_type == 'inhouse', start_date, end_date)
+    if why:
+        return JsonResponse({'success': False,
+                             'error': why.replace(f'{_me.name} already has', 'You already have')})
+
     requested_days = (end_date - start_date).days + 1
 
     try:

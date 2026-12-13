@@ -202,11 +202,37 @@ def _apply(terms, actor, note):
             sync_salary_from_field_edit(
                 person, actor, reason=f'Pay terms: {terms.summary()}'[:255],
                 effective_from=datetime.date(terms.effective_year, terms.effective_month, 1))
+    sync_pay_cycle(terms, person, actor)
     log_audit(actor, AuditLog.ACTION_UPDATE, person,
               changes={'salary': [str(before) if before is not None else None, str(new_salary)],
                        'pay_terms': [None, terms.summary()]},
               note=(f'Pay terms approved from {terms.effective_month:02d}/{terms.effective_year} '
                     f'(asked by {terms.requested_by}): {terms.summary()}')[:255])
+
+
+CYCLE_FOR_REGION = {'uae': 21, 'outside_uae': 1}
+
+
+def sync_pay_cycle(terms, person, actor):
+    """Pay terms decide the pay cycle (bhoopal, 12 Dec 2026): UAE staff are
+    paid 21st to 20th, staff outside the UAE 1st to the last day. When the
+    approved terms need a different day than what resolves for their first
+    month, write a dated override that starts the day after the previous
+    month's period ends, so no day is paid twice or skipped. Returns the new
+    SalaryCycleHistory row or None."""
+    from attendance.services_salary_cycle import (get_employee_pay_period,
+                                                  resolve_cycle_start_day,
+                                                  set_employee_cycle_override)
+    want = CYCLE_FOR_REGION.get(terms.region)
+    y, m = terms.effective_year, terms.effective_month
+    if want is None or resolve_cycle_start_day(person, y, m) == want:
+        return None
+    py, pm = (y - 1, 12) if m == 1 else (y, m - 1)
+    _s, prev_end, _d, _h = get_employee_pay_period(person, py, pm)
+    return set_employee_cycle_override(
+        person, want, prev_end + datetime.timedelta(days=1), actor=actor,
+        note=f'Set by pay terms ({terms.get_region_display()}) from {m:02d}/{y}',
+        allow_noop_skip=False)
 
 
 @transaction.atomic

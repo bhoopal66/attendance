@@ -1,0 +1,17 @@
+{% comment %}One balance account (13 Dec 2026): what this person still owes, read from the same figures the final settlement uses.{% endcomment %}
+{% if balance_account %}
+<div class="section-card full-width" id="balance-account">
+    <div class="section-head"><span class="section-title">Balance account</span></div>
+    <div class="section-body">
+        <table style="width:100%;font-size:0.88rem;">
+            {% for l in balance_account.lines %}
+            <tr><td>{{ l.label }}<div style="font-size:0.75rem;color:#78716c;">{{ l.note }}</div></td>
+                <td style="text-align:right;white-space:nowrap;">{% if l.amount is None %}<span style="color:#b45309;">can't be worked out</span>{% else %}{{ balance_account.currency }} {{ l.amount|floatformat:2 }}{% endif %}</td></tr>
+            {% endfor %}
+            <tr style="font-weight:600;border-top:1px solid #e7e5e4;"><td>Total owed to the company{% if not balance_account.complete %} (incomplete){% endif %}</td>
+                <td style="text-align:right;white-space:nowrap;">{{ balance_account.currency }} {{ balance_account.total|floatformat:2 }}</td></tr>
+        </table>
+        <div style="font-size:0.75rem;color:#78716c;margin-top:6px;">A final settlement takes these same figures off what is paid at exit.</div>
+    </div>
+</div>
+{% endif %}

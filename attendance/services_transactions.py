@@ -196,7 +196,10 @@ def revise_salary(employee, effective_from, components, revision_type='',
     }
     return approvals.submit(
         REQUEST_SALARY_REVISION, employee, payload, actor=actor,
-        summary=f'Salary {old_total:,.2f} → {new_total:,.2f} {payload["currency"]}',
+        summary=(f'Salary {old_total:,.2f} → {new_total:,.2f} {payload["currency"]}'
+                 if round(new_total - old_total, 2) else
+                 f'Salary split {new_total:,.2f} {payload["currency"]}: basic '
+                 f'{proposed["basic"]:,.2f}, housing {proposed["housing"]:,.2f}'),
         effective_date=effective_from, reason=reason)
 
 

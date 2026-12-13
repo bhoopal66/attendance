@@ -3764,3 +3764,62 @@ class UploadRecord(models.Model):
 
     def __str__(self):
         return f'{self.get_kind_display()} {self.file_name} by {self.uploaded_by}'
+
+
+class CheckFinding(models.Model):
+    """Something a checking agent found wrong (13 Dec 2026, bhoopal: agents
+    verify every change and tell the person who made it or who checked it).
+
+    One row per problem, keyed by `key` so a re-run finds the same row rather
+    than a new one. It closes itself when the next run no longer finds the
+    problem; a super admin can also dismiss it, with a reason."""
+    SEVERITY_ERROR = 'error'
+    SEVERITY_WARNING = 'warning'
+    SEVERITY_CHOICES = [(SEVERITY_ERROR, 'Error'), (SEVERITY_WARNING, 'Warning')]
+    TELL_MAKER = 'maker'
+    TELL_CHECKER = 'checker'
+    TELL_CHOICES = [(TELL_MAKER, 'Person who made the change'),
+                    (TELL_CHECKER, 'Person who checked or approved it')]
+    STATUS_OPEN = 'open'
+    STATUS_RESOLVED = 'resolved'
+    STATUS_DISMISSED = 'dismissed'
+    STATUS_CHOICES = [(STATUS_OPEN, 'Open'), (STATUS_RESOLVED, 'Fixed'),
+                      (STATUS_DISMISSED, 'Dismissed')]
+
+    key = models.CharField(max_length=200, unique=True)
+    check_code = models.CharField(max_length=40, db_index=True)
+    severity = models.CharField(max_length=10, choices=SEVERITY_CHOICES, default=SEVERITY_ERROR)
+    summary = models.CharField(max_length=300)
+    employee = models.ForeignKey('Employee', on_delete=models.CASCADE, null=True, blank=True,
+                                 related_name='check_findings')
+    remote_employee = models.ForeignKey('RemoteEmployee', on_delete=models.CASCADE, null=True,
+                                        blank=True, related_name='check_findings')
+    year = models.IntegerField(null=True, blank=True)
+    month = models.IntegerField(null=True, blank=True)
+    maker = models.CharField(max_length=150, blank=True)
+    checker = models.CharField(max_length=150, blank=True)
+    tell = models.CharField(max_length=10, choices=TELL_CHOICES, default=TELL_MAKER)
+    notify_user = models.CharField(max_length=150, blank=True, db_index=True)
+    link = models.CharField(max_length=300, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_OPEN,
+                              db_index=True)
+    first_seen_at = models.DateTimeField(auto_now_add=True)
+    last_seen_at = models.DateTimeField(auto_now=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.CharField(max_length=150, blank=True)
+    dismiss_reason = models.CharField(max_length=255, blank=True)
+    emailed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-first_seen_at']
+
+    def __str__(self):
+        return f'{self.get_check_display_name()}: {self.summary}'
+
+    @property
+    def person(self):
+        return self.employee or self.remote_employee
+
+    def get_check_display_name(self):
+        from .services_checks import CHECK_LABELS
+        return CHECK_LABELS.get(self.check_code, self.check_code)

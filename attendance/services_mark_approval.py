@@ -136,6 +136,37 @@ def approve(req, actor):
             and remote_day_unmarkable(req.remote_employee, req.date)):
         raise ValueError('This day is now a Sunday, holiday or leave day, so it cannot be marked. '
                          'Reject the request instead.')
+    if req.is_inhouse and req.requested_mark == Req.MARK_PAID_LEAVE and req.previous_mark != req.requested_mark:
+        from .services_leave_overlap import clash
+        why = clash(req.employee, True, req.date, req.date)
+        if why:
+            raise ValueError(f'{why} One day can carry one leave only. Reject the request instead.')
+    from payroll.services_corrections import apply_with_correction
+    holder = {}
+
+    def _apply():
+        holder['record'], holder['before'] = _write_approved(req)
+
+    apply_with_correction(req.employee or req.remote_employee,
+                          req.is_inhouse, req.date, _apply, actor,
+                          f'Approved hand change to {req.date}')
+    record, before = holder['record'], holder['before']
+    req.status = Req.STATUS_APPROVED
+    req.decided_by = actor
+    req.decided_at = timezone.now()
+    req.save(update_fields=['status', 'decided_by', 'decided_at'])
+    changes = {'mark': [before, req.requested_mark]}
+    if req.figures_change:
+        changes['call_figures'] = [
+            f'{req.previous_talk_minutes} min/{req.previous_answered_calls} calls',
+            f'{req.requested_talk_minutes} min/{req.requested_answered_calls} calls']
+    log_audit(actor, AuditLog.ACTION_UPDATE, record, changes=changes,
+              note=f'Hand mark approved for {req.date} (requested by {req.requested_by})')
+    return req
+
+
+def _write_approved(req):
+    """Write an approved request's change to the day. Returns (record, mark before)."""
     if req.is_inhouse:
         half, training, paid_leave = inhouse_flags(req.requested_mark)
         record, _ = AttendanceRecord.objects.get_or_create(employee=req.employee, date=req.date)
@@ -164,18 +195,7 @@ def approve(req, actor):
                 record.total_talk_duration = datetime.timedelta(minutes=minutes) if minutes else None
             record.answered_calls = req.requested_answered_calls or 0
         record.save()
-    req.status = Req.STATUS_APPROVED
-    req.decided_by = actor
-    req.decided_at = timezone.now()
-    req.save(update_fields=['status', 'decided_by', 'decided_at'])
-    changes = {'mark': [before, req.requested_mark]}
-    if req.figures_change:
-        changes['call_figures'] = [
-            f'{req.previous_talk_minutes} min/{req.previous_answered_calls} calls',
-            f'{req.requested_talk_minutes} min/{req.requested_answered_calls} calls']
-    log_audit(actor, AuditLog.ACTION_UPDATE, record, changes=changes,
-              note=f'Hand mark approved for {req.date} (requested by {req.requested_by})')
-    return req
+    return record, before
 
 
 @transaction.atomic

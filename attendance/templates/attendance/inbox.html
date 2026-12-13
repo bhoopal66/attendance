@@ -1,0 +1,30 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Inbox · Taamul People{% endblock %}
+{% block page_title %}Inbox{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Waiting for you{% if total %} ({{ total }}){% endif %}</h1>
+    <p class="tp-sub">Everything that needs your check or approval, in one list. Open a group to decide on its own page, where its rules and history are. You only see what your role may decide, and never your own requests.</p>
+
+    {% for g in groups %}
+    <div class="tp-card" id="inbox-{{ g.key }}">
+        <div class="tp-head" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;">
+            <span>{{ g.title }} <span class="tp-muted">· {{ g.count }} waiting · decided by {{ g.who }}</span></span>
+            <a class="tp-btn" href="{{ g.url }}">Open</a>
+        </div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Who</th><th>What</th><th>Asked</th></tr>
+                {% for r in g.rows %}
+                <tr><td>{{ r.person|default:"—" }}</td><td>{{ r.what }}</td><td class="tp-muted">{{ r.when|date:"d M H:i"|default:"—" }}</td></tr>
+                {% endfor %}
+                {% if g.count > g.rows|length %}<tr><td colspan="3" class="tp-muted">and {{ g.count|add:0 }} in all; open the page to see the rest.</td></tr>{% endif %}
+            </table>
+        </div>
+    </div>
+    {% empty %}
+    <div class="tp-card"><div class="tp-body tp-muted">Nothing is waiting for you.</div></div>
+    {% endfor %}
+</div>
+{% endblock %}

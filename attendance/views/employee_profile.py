@@ -416,6 +416,12 @@ def _render_profile(request, employee):
         'hr_pending_requests':  _hr_pending(employee),
     }
     context.update(_pay_terms_context(employee))
+    try:
+        from payroll.services_balance_account import account
+        context['balance_account'] = account(employee)
+    except Exception:
+        logger.exception('Balance account unavailable for %s', employee.pk)
+        context['balance_account'] = None
     return render(request, 'attendance/employee_profile.html', context)
 
 
@@ -695,6 +701,21 @@ def _save_salary(request, emp):
 
     from decimal import Decimal
     new_gross = sum([basic, housing, transport, phone, other_allowance], Decimal('0'))
+
+    # Salary is set on the Pay terms card only (bhoopal, 13 Dec 2026). This
+    # card splits that figure into basic, housing and the rest, so the parts
+    # must add up to it; a different total is refused, never applied.
+    current = Decimal(str(emp.salary)) if emp.salary is not None else None
+    if current is None:
+        raise ValueError('Set the salary on the Pay terms card first. '
+                         'This card only splits it into basic, housing and allowances.')
+    if abs(new_gross - current) > Decimal('0.01'):
+        raise ValueError(
+            f'The parts add up to {new_gross:,.2f} but the salary is {current:,.2f}. '
+            f'Salary is changed on the Pay terms card; here it can only be split '
+            f'into basic, housing and allowances.')
+    if currency != (emp.currency or 'AED'):
+        raise ValueError('Currency is part of the pay terms. Change it on the Pay terms card.')
 
     # Anyone but a super admin proposes; the change waits for approval
     # (bhoopal, 12 Dec 2026). Nothing on the employee changes here.

@@ -1971,6 +1971,10 @@ def freeze_payroll(request):
     else:
         _co_to_month, _co_to_year = month + 1, year
 
+    from payroll.services_corrections import moved_out_by_person
+    # A late change to an approved or paid month is paid in a later month
+    # (PayCorrection), so it comes off this month's figure here.
+    _moved_out = moved_out_by_person(year, month)
     final_rows = []
     for emp in _payroll_inhouse:
         key = ('inhouse', emp.id)
@@ -1980,7 +1984,7 @@ def freeze_payroll(request):
         total_ded = d['total_deductions'] if d else 0.0
         total_add = d['total_additions'] if d else 0.0
         carryover_in = d['carryover_in'] if d else 0.0
-        final_salary = round(payroll_net - total_ded + total_add, 2)
+        final_salary = round(payroll_net - _moved_out.get(('inhouse', emp.id), 0.0) - total_ded + total_add, 2)
         if final_salary < 0:
             overflow = Decimal(str(abs(final_salary)))
             final_salary = 0.0
@@ -2015,7 +2019,7 @@ def freeze_payroll(request):
         total_ded = d['total_deductions'] if d else 0.0
         total_add = d['total_additions'] if d else 0.0
         carryover_in = d['carryover_in'] if d else 0.0
-        final_salary = round(payroll_net - total_ded + total_add, 2)
+        final_salary = round(payroll_net - _moved_out.get(('remote', emp.id), 0.0) - total_ded + total_add, 2)
         if final_salary < 0:
             overflow = Decimal(str(abs(final_salary)))
             final_salary = 0.0
@@ -4330,6 +4334,10 @@ def payroll_dashboard(request):
         return round(float(p.get('annual_leave_compensation') or 0.0)
                      - float(p.get('annual_leave_extra_deduction') or 0.0), 2)
 
+    from payroll.services_corrections import moved_out_by_person
+    # A late change to an approved or paid month is paid in a later month
+    # (PayCorrection), so it comes off this month's figure here.
+    _moved_out = moved_out_by_person(selected_year, selected_month)
     final_rows = []
     for emp in all_payroll_inhouse:
         key = ('inhouse', emp.id)
@@ -4343,7 +4351,7 @@ def payroll_dashboard(request):
         # every path (see _get_inhouse_payroll_row). Shown, never added: Mark
         # as Paid and Freeze don't add it either.
         marked_pl = _marked_paid_leave_value(p)
-        final_salary = round(payroll_net - total_ded + total_add, 2)
+        final_salary = round(payroll_net - _moved_out.get(('inhouse', emp.id), 0.0) - total_ded + total_add, 2)
         if not is_frozen and key not in _paid_emp_keys:
             if final_salary < 0:
                 DeductionCarryover.objects.update_or_create(
@@ -4425,7 +4433,7 @@ def payroll_dashboard(request):
         # every path (see _get_inhouse_payroll_row). Shown, never added: Mark
         # as Paid and Freeze don't add it either.
         marked_pl = _marked_paid_leave_value(p)
-        final_salary = round(payroll_net - total_ded + total_add, 2)
+        final_salary = round(payroll_net - _moved_out.get(('remote', emp.id), 0.0) - total_ded + total_add, 2)
         if not is_frozen and key not in _paid_emp_keys:
             if final_salary < 0:
                 DeductionCarryover.objects.update_or_create(
@@ -6657,8 +6665,10 @@ def _paid_salary_engine(actor, year, month, emp_list, *, amount_by_key=None,
         return cat, carryover_in, total_ded, total_add
 
     def _save_snapshot(emp, emp_type, row, cat, carryover_in, total_ded, total_add, p_start, p_end, p_days, p_hols):
+        from payroll.services_corrections import moved_out_of as _moved_out_of
         payroll_net = row['net_payroll']
-        final_salary = round(payroll_net - total_ded + total_add, 2)
+        corrections_moved = round(_moved_out_of(emp, emp_type == 'inhouse', year, month), 2)
+        final_salary = round(payroll_net - corrections_moved - total_ded + total_add, 2)
         carryover_out = 0.0
         if final_salary < 0:
             carryover_out = round(abs(final_salary), 2)
@@ -6705,6 +6715,8 @@ def _paid_salary_engine(actor, year, month, emp_list, *, amount_by_key=None,
             'is_attendance_based': row.get('is_attendance_based', False),
             # Payroll line items
             'net_payroll': payroll_net,
+            # Late changes paid in a later month (PayCorrection), not here.
+            'corrections_moved': corrections_moved,
             'deduction': row.get('deduction', 0),
             'commission': row.get('commission', 0),
             'incentives': row.get('incentives', 0),
