@@ -19,6 +19,7 @@ from attendance.models import (
 )
 
 DAY = datetime.date(2026, 11, 10)  # a Tuesday
+from attendance.helpers_for_tests import second_person_approves
 
 
 class PaidLeaveApprovalTests(TestCase):
@@ -93,32 +94,46 @@ class PaidLeaveApprovalTests(TestCase):
         leaves.reject(req, 'boss', 'Not agreed')
         self.assertFalse(AnnualLeave.objects.exists())
 
-    def test_super_admin_annual_leave_applies_at_once(self):
+    def test_super_admin_annual_leave_waits_for_a_second_person(self):
+        # Standing rule (bhoopal, 13 Dec 2026): an approver's own entry waits too.
         res = self._add_leave(self.boss)
-        self.assertNotIn('pending', res.json())
+        self.assertTrue(res.json()['pending'])
+        self.assertFalse(AnnualLeave.objects.exists())
+        req = AnnualLeaveRequest.objects.get(status='pending')
+        self.client.force_login(self.boss)
+        page = self.client.post('/mark-approvals/', {'kind': 'leave', 'request_id': req.id, 'action': 'approve'})
+        self.assertContains(page, 'cannot approve your own request')
+        second_person_approves()
         self.assertTrue(AnnualLeave.objects.filter(employee=self.emp).exists())
-        self.assertFalse(AnnualLeaveRequest.objects.exists())
 
     def test_approval_refuses_overlap(self):
         self._add_leave(self.boss)
+        second_person_approves()
         # Since 13 Dec 2026 an overlapping entry is refused when it is typed,
         # and again at approval for a request raised before the other leave.
         r = self._add_leave(self.hr, start='2026-11-04', end='2026-11-06')
         self.assertEqual(r.status_code, 400)
-        self.assertFalse(AnnualLeaveRequest.objects.exists())
+        self.assertFalse(AnnualLeaveRequest.objects.filter(requested_by='hr').exists())
         al = AnnualLeave.objects.get()
         req = leaves.request_leave({'employee': al.employee}, al.start_date, al.end_date,
                                    True, 100, 'x', '', 'hr')
         with self.assertRaises(ValueError):
             leaves.approve(req, 'boss')
 
-    def test_only_super_admin_deletes_annual_leave(self):
+    def test_only_super_admin_asks_to_delete_and_a_second_person_approves(self):
         self._add_leave(self.boss)
+        second_person_approves()
         al = AnnualLeave.objects.get()
         self.client.force_login(self.hr)
         self.assertEqual(self.client.post(f'/annual-leave/{al.id}/delete/').status_code, 403)
         self.client.force_login(self.boss)
-        self.assertEqual(self.client.post(f'/annual-leave/{al.id}/delete/').status_code, 200)
+        r = self.client.post(f'/annual-leave/{al.id}/delete/')
+        self.assertTrue(r.json()['held'])
+        self.assertTrue(AnnualLeave.objects.exists())
+        second_person_approves()
+        self.assertFalse(AnnualLeave.objects.exists())
+        from attendance.models import AuditLog
+        self.assertTrue(AuditLog.objects.filter(note__startswith='Annual leave deleted (asked by boss').exists())
 
     def test_approvals_page_lists_and_approves_leave(self):
         self._add_leave(self.hr)

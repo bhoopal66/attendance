@@ -122,8 +122,9 @@ def add_annual_leave(request):
     except (Employee.DoesNotExist, RemoteEmployee.DoesNotExist):
         return JsonResponse({'success': False, 'error': 'Employee not found.'}, status=404)
 
-    # Annual leave changes pay, so it counts only with a super admin's
-    # permission (bhoopal, 6 Dec 2026): anyone else's entry waits for approval.
+    # Annual leave changes pay, so it counts only with approval (bhoopal,
+    # 6 Dec 2026); since 13 Dec 2026 (standing rule) an approver's own entry
+    # waits for a second person too, who may not be the asker.
     from .. import services_leave_approval as leaves
     person = {'employee': employee} if employee else {'remote_employee': remote_employee}
     from ..services_leave_overlap import clash
@@ -131,14 +132,14 @@ def add_annual_leave(request):
     if why:
         return JsonResponse({'success': False, 'error': f'{why} One day can carry one leave only.'},
                             status=400)
-    if not can_approve(request.user):
+    if True:
         req = leaves.request_leave(person, start_date, end_date, is_paid, pct, reason,
                                    admin_notes, request.user.username)
         logger.info("Annual leave requested: request=%s employee=%s dates=%s-%s by %s",
                     req.id, req.person.name, start_date, end_date, request.user.username)
         return JsonResponse({
             'success': True, 'pending': True, 'request_id': req.id,
-            'message': 'Saved for approval. The leave counts once an admin with approval rights approves it.',
+            'message': 'Saved for approval. The leave counts once another admin with approval rights approves it.',
         })
 
     al = leaves.create_leave(person, start_date, end_date, is_paid, pct, reason, admin_notes)
@@ -176,9 +177,11 @@ def delete_annual_leave(request, leave_id):
     except AnnualLeave.DoesNotExist:
         return JsonResponse({'success': False, 'error': 'Annual leave not found.'}, status=404)
 
-    name = al.get_employee_name()
-    al.delete()
-
-    logger.info("Annual leave deleted: id=%s employee=%s by %s", leave_id, name, request.user.username)
-
-    return JsonResponse({'success': True, 'message': 'Annual leave deleted.'})
+    # Standing rule (13 Dec 2026): a delete waits for a second person.
+    from .. import services_held_changes as held
+    from ..services_held_people import hold_annual_leave_delete
+    hold_annual_leave_delete(al, request.user, (request.POST.get('reason') or '').strip())
+    logger.info("Annual leave delete requested: id=%s employee=%s by %s",
+                leave_id, al.get_employee_name(), request.user.username)
+    return JsonResponse({'success': True, 'held': True,
+                         'message': 'Delete saved as a request. ' + held.HELD_MESSAGE.split('. ', 1)[1]})
