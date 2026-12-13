@@ -5484,6 +5484,7 @@ async function submitSubsUpload() {
         const st = data.stats;
         let html = `<strong>${st.saved} count(s) saved.</strong>`;
         if (st.locked) html += `<br><strong>${st.locked} count(s) not changed</strong>: that month is already paid, frozen or approved.`;
+        if (st.corrected) html += `<br><strong>${st.corrected} count(s) were for a month already approved or paid.</strong> That month keeps its approved pay; any difference goes to the next open month as a correction for HR to check.`;
         if (st.held_for_approval) html += `<br><strong>${st.held_for_approval} count(s) are waiting for an approver.</strong> Nothing changes for them until approved.`;
         if (data.duplicate_warning) html += `<br><strong>${escapeHtml(data.duplicate_warning)}</strong> Check that the right file was chosen.`;
         if (st.unmatched_agents.length) html += `<br>Not matched to an employee: ${st.unmatched_agents.map(escapeHtml).join(', ')}`;

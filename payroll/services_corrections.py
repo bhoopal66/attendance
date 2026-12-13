@@ -79,6 +79,13 @@ def apply_with_correction(person, is_inhouse, day, apply, actor, reason):
     is already approved, frozen or paid, post what the change did to pay as a
     correction in the next open month. Returns the PayCorrection or None."""
     year, month = pay_month_for_day(person, day)
+    return apply_month_with_correction(person, is_inhouse, year, month, apply, actor, reason, day=day)
+
+
+@transaction.atomic
+def apply_month_with_correction(person, is_inhouse, year, month, apply, actor, reason, day=None):
+    """The same rule for a change keyed by pay month rather than by day (bank
+    counts). Returns the PayCorrection or None."""
     if period_state(person, is_inhouse, year, month) == OPEN:
         apply()
         return None
@@ -94,6 +101,71 @@ def apply_with_correction(person, is_inhouse, day, apply, actor, reason):
     if abs(amount) < Decimal('0.01'):
         return None
     return _post(person, is_inhouse, year, month, day, before, after, amount, actor, reason)
+
+
+class LateUploadBatch:
+    """File uploads into a closed month (bhoopal, 13 Dec 2026: "corrections to
+    a closed month don't cover file uploads yet ... fix").
+
+    An upload writes many rows, so instead of pricing the month around every
+    row, the batch prices each closed person-month once before its first row
+    is written and once after the whole file (call `finish()` after the
+    summaries are recalculated), and posts one correction for the difference.
+    Rows in open months are written straight away, exactly as before.
+    """
+
+    def __init__(self, actor, reason):
+        self.actor, self.reason = actor, reason
+        self._periods = {}
+        self._state = {}
+        self._before = {}
+
+    def _pay_month(self, person, is_inhouse, day):
+        from attendance.services_salary_cycle import get_employee_pay_period
+        spans = self._periods.setdefault((_kind(is_inhouse), person.pk), [])
+        for start, end, y, m in spans:
+            if start <= day <= end:
+                return y, m
+        y, m = pay_month_for_day(person, day)
+        start, end, _d, _h = get_employee_pay_period(person, y, m)
+        spans.append((start, end, y, m))
+        return y, m
+
+    def write(self, person, is_inhouse, day, apply):
+        y, m = self._pay_month(person, is_inhouse, day)
+        key = (_kind(is_inhouse), person.pk, y, m)
+        if key not in self._state:
+            self._state[key] = period_state(person, is_inhouse, y, m)
+            if self._state[key] != OPEN:
+                try:
+                    self._before[key] = (person, is_inhouse, day, _pay(person, is_inhouse, y, m))
+                except Exception:                               # noqa: BLE001
+                    logger.exception('correction: could not price %s %s/%s before the upload', person, m, y)
+        return apply()
+
+    def finish(self):
+        """Post the corrections. Returns the PayCorrection rows posted."""
+        posted = []
+        for (kind, _pk, y, m), (person, is_inhouse, day, before) in self._before.items():
+            try:
+                after = _pay(person, is_inhouse, y, m)
+            except Exception:                                   # noqa: BLE001
+                logger.exception('correction: could not price %s %s/%s after the upload', person, m, y)
+                continue
+            amount = after - before
+            if abs(amount) < Decimal('0.01'):
+                continue
+            with transaction.atomic():
+                corr = _post(person, is_inhouse, y, m, day, before, after, amount,
+                             self.actor, self.reason)
+            if corr is not None:
+                posted.append(corr)
+        self._before.clear()
+        return posted
+
+    @property
+    def closed_months_touched(self):
+        return sum(1 for st in self._state.values() if st != OPEN)
 
 
 def _post(person, is_inhouse, year, month, day, before, after, amount, actor, reason):

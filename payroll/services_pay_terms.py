@@ -16,6 +16,7 @@ cutoff (bhoopal, 13 Dec 2026).
   admin or super admin.
 """
 import datetime
+import re
 from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
@@ -97,6 +98,52 @@ def suggested_region(person):
     return 'uae' if _is_inhouse(person) else 'outside_uae'
 
 
+def _bool(v, default):
+    if v is None or v == '':
+        return default
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+_NO_COMMISSION_DESIGNATIONS = re.compile(r'coordinator|analyst', re.I)
+
+
+def default_commission_eligible(person):
+    """Who earns commission on a sale when no pay terms say otherwise
+    (bhoopal, 13 Dec 2026): everyone except the sales operations team's
+    coordinators and analysts, until they are switched on."""
+    return not _NO_COMMISSION_DESIGNATIONS.search(person.designation or '')
+
+
+def commission_share(person, year, month):
+    """Fraction of the normal sales commission this person is paid on their
+    sales in this payroll month: from the pay terms in force (switch, start
+    and stop month, percentage), else 1 or 0 by the default."""
+    terms = current_terms(person, year, month)
+    if terms is not None:
+        return terms.commission_share(year, month)
+    return 1.0 if default_commission_eligible(person) else 0.0
+
+
+def commission_eligible(person, year, month):
+    """Whether this person is paid any commission in this payroll month."""
+    return commission_share(person, year, month) > 0
+
+
+def _month_field(v, field):
+    """'YYYY-MM' (or blank) -> (year, month) or (None, None)."""
+    v = (str(v or '')).strip()
+    if not v:
+        return None, None
+    try:
+        y, m = (int(x) for x in v.split('-')[:2])
+        datetime.date(y, m, 1)
+    except (TypeError, ValueError):
+        raise ValueError(f'{field} must be a month like 2027-03.')
+    return y, m
+
+
 def _dec(v, field):
     if v in (None, ''):
         return None
@@ -142,12 +189,26 @@ def request_change(person, data, user):
         work_mode=data.get('work_mode') or PayTerms.MODE_OFFICE,
         remote_rule=data.get('remote_rule') or '',
         regular_salary=regular, agreed_amount=_dec(data.get('agreed_amount'), 'Agreed amount'),
+        commission_eligible=_bool(data.get('commission_eligible'), default_commission_eligible(person)),
+        mohre_salary=_dec(data.get('mohre_salary'), 'MOHRE salary'),
+        commission_percent=_dec(data.get('commission_percent'), 'Commission percentage') or Decimal('100'),
         currency=person.currency or 'AED', reason=reason[:255],
         requested_by=user.username, **_scope(person))
     if terms.region not in dict(PayTerms.REGION_CHOICES) or terms.pay_type not in dict(PayTerms.PAY_CHOICES):
         raise ValueError('Choose UAE or outside UAE, and fixed or variable salary.')
     if not terms.uae_remote:
         terms.remote_rule, terms.agreed_amount = '', None
+    if terms.region != PayTerms.REGION_UAE:
+        terms.mohre_salary = None
+    terms.commission_from_year, terms.commission_from_month = _month_field(
+        data.get('commission_from'), 'Commission start month')
+    terms.commission_until_year, terms.commission_until_month = _month_field(
+        data.get('commission_until'), 'Commission last month')
+    if terms.commission_percent > 200:
+        raise ValueError('Commission percentage can be at most 200.')
+    first, last = terms.commission_window()
+    if last is not None and last < first:
+        raise ValueError('The last commission month is before the first.')
     try:
         terms.full_clean()
     except ValidationError as exc:
@@ -203,11 +264,45 @@ def _apply(terms, actor, note):
                 person, actor, reason=f'Pay terms: {terms.summary()}'[:255],
                 effective_from=datetime.date(terms.effective_year, terms.effective_month, 1))
     sync_pay_cycle(terms, person, actor)
+    fixed_change = sync_salary_kind(terms, person)
     log_audit(actor, AuditLog.ACTION_UPDATE, person,
               changes={'salary': [str(before) if before is not None else None, str(new_salary)],
-                       'pay_terms': [None, terms.summary()]},
+                       'pay_terms': [None, terms.summary()], **fixed_change},
               note=(f'Pay terms approved from {terms.effective_month:02d}/{terms.effective_year} '
                     f'(asked by {terms.requested_by}): {terms.summary()}')[:255])
+
+
+def _is_sales(person):
+    """Sales staff are the ones whose payroll section the fixed/variable
+    choice decides: in-house department Sales, remote anyone not in Admin
+    (services_payroll_engine.classify_employee_section)."""
+    if _is_inhouse(person):
+        return person.department == 'Sales'
+    return person.department != 'Admin'
+
+
+def sync_salary_kind(terms, person):
+    """Fixed or variable salary drives pay (bhoopal, 13 Dec 2026):
+
+      Fixed: the monthly salary, minus deductions and penalties, plus
+        incentives and arrears.
+      Variable: a small fixed package plus commission, commission only (no
+        salary), or a small salary as for interns.
+
+    That is the payroll's existing `is_fixed_salary` flag for Sales staff:
+    on, they are in Sales Fixed (attendance-based salary, commission not
+    paid); off, Sales Performance (salary, if any, scaled by attendance, plus
+    commission). Admin staff are always paid as fixed salary, so for them the
+    choice is recorded only. Returns the audit change, or {}."""
+    if not _is_sales(person):
+        return {}
+    want = terms.pay_type == terms.PAY_FIXED
+    if bool(person.is_fixed_salary) == want:
+        return {}
+    before = bool(person.is_fixed_salary)
+    person.is_fixed_salary = want
+    person.save(update_fields=['is_fixed_salary'])
+    return {'is_fixed_salary': [before, want]}
 
 
 CYCLE_FOR_REGION = {'uae': 21, 'outside_uae': 1}

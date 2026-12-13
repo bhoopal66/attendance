@@ -36,6 +36,7 @@ from attendance.views.utils import (
     get_bridge_sunday_days,
     SALES_PERFORMANCE_V2_START, compute_sales_performance_v2_days,
 )
+from . import services_mohre_floor as _mohre_floor
 from .models import PayrollAdjustment, Bank, BankSubmission, DeductionEntry, DeductionCarryover, GeneratedDocument, ExchangeRate, FrozenPayrollMonth, PaidSalaryRecord, CommissionTierSettings, DEDUCTION_CATEGORY_CHOICES, PAYMENT_METHOD_CHOICES, OTHER_DEDUCTION_CATEGORIES, PayrollNote, LoanInstallment
 # Phase 2 — Deduction Master. These read the configurable DeductionType
 # table and fall back to the two constants above when it is empty, so an
@@ -751,6 +752,10 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
         adjustments.filter(adjustment_type='reduction').aggregate(total=Sum('amount'))['total'] or 0
     )
     commission = _get_commission(year, month, employee=emp, currency=emp.currency)
+    # From Dec 2026, commission on sales is paid only to someone eligible on
+    # their pay terms (bhoopal, 13 Dec 2026); earlier months keep paying it.
+    if fixed_salary_commission_applies(year, month):
+        commission = round(commission * _commission_share(emp, year, month), 2)
 
     # Annual leave adjustment:
     # - Paid leave at X%: compensate X% of daily_rate × working_leave_days
@@ -922,6 +927,22 @@ def _attach_gross_breakdown(row, period_end):
         row['estimated_reason'] = ''
 
 
+# First payroll month in which a fixed-salary Sales person is paid commission
+# on their sales on top of the salary (bhoopal, 13 Dec 2026).
+FIXED_SALARY_COMMISSION_FROM = (2026, 12)
+
+
+def fixed_salary_commission_applies(year, month):
+    return (year, month) >= FIXED_SALARY_COMMISSION_FROM
+
+
+def _commission_share(emp, year, month):
+    """Share of the normal commission this person is paid this month, from
+    their pay terms (switch, start/stop month, percentage)."""
+    from .services_pay_terms import commission_share
+    return commission_share(emp, year, month)
+
+
 def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None, total_holidays=0, period_start=None, period_end=None):
     """Build a payroll data row for a sales employee (commission-only, no attendance deductions).
     Fixed salary employees get attendance-based salary instead of commission."""
@@ -1065,7 +1086,16 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
         al_compensation, al_days, al_extra_deduction = _sales_annual_leave_compensation(
             emp, emp_type, year, month, _ms, _me, daily_rate, _unemployed
         )
-        net_payroll = round(base_salary + al_compensation - al_extra_deduction + incentives - reductions, 2)
+        # A fixed-salary person who makes a sale earns that month's commission
+        # on top, worked out the same way as for salespeople (bhoopal, 13 Dec
+        # 2026), from FIXED_SALARY_COMMISSION_FROM. Before that the counts
+        # were kept for record only, and months already paid keep that.
+        # Only for someone eligible on their pay terms: sales operations
+        # coordinators and analysts are not, until switched on.
+        commission_paid = (round(commission * _commission_share(emp, year, month), 2)
+                           if fixed_salary_commission_applies(year, month) else 0.0)
+        net_payroll = round(base_salary + al_compensation - al_extra_deduction + incentives
+                            + commission_paid - reductions, 2)
 
         return {
             'employee': emp,
@@ -1073,6 +1103,10 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             'display_type': display_type,
             'currency': emp.currency,
             'is_fixed_salary': True,
+            'fixed_commission_paid': commission_paid > 0,
+            # What was actually added to pay (after the pay-terms percentage).
+            'fixed_commission_amount': commission_paid,
+            'commission_earned': round(commission, 2),
             'salary': round(salary, 2),
             'daily_rate': round(daily_rate, 2),
             'absent_days': absent_days,
@@ -1095,6 +1129,8 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             'annual_leave_days': al_days,
             'base_salary': base_salary,
             'bank_counts_list': bank_counts_list,
+            # From Dec 2026 this is paid (in net_payroll); before, it was the
+            # record-only figure the column always showed.
             'commission': round(commission, 2),
             'incentives': round(incentives, 2),
             'reductions': round(reductions, 2),
@@ -1985,16 +2021,10 @@ def freeze_payroll(request):
         total_add = d['total_additions'] if d else 0.0
         carryover_in = d['carryover_in'] if d else 0.0
         final_salary = round(payroll_net - _moved_out.get(('inhouse', emp.id), 0.0) - total_ded + total_add, 2)
-        if final_salary < 0:
-            overflow = Decimal(str(abs(final_salary)))
-            final_salary = 0.0
-            DeductionCarryover.objects.update_or_create(
-                employee=emp, from_year=year, from_month=month,
-                defaults={'overflow_amount': overflow, 'to_year': _co_to_year, 'to_month': _co_to_month,
-                          'remote_employee': None, 'currency': emp.currency},
-            )
-        else:
-            DeductionCarryover.objects.filter(employee=emp, from_year=year, from_month=month).delete()
+        # Below zero, or below a UAE employee's MOHRE salary: pay the floor
+        # and carry the rest (services_mohre_floor).
+        final_salary, _carried, _kind = _mohre_floor.settle(emp, year, month, final_salary)
+        _mohre_floor.book(emp, True, year, month, _carried, _kind)
         if carryover_in > 0:
             inc_co = incoming_carryovers.filter(employee=emp).first()
             if inc_co:
@@ -2020,16 +2050,10 @@ def freeze_payroll(request):
         total_add = d['total_additions'] if d else 0.0
         carryover_in = d['carryover_in'] if d else 0.0
         final_salary = round(payroll_net - _moved_out.get(('remote', emp.id), 0.0) - total_ded + total_add, 2)
-        if final_salary < 0:
-            overflow = Decimal(str(abs(final_salary)))
-            final_salary = 0.0
-            DeductionCarryover.objects.update_or_create(
-                remote_employee=emp, from_year=year, from_month=month,
-                defaults={'overflow_amount': overflow, 'to_year': _co_to_year, 'to_month': _co_to_month,
-                          'employee': None, 'currency': emp.currency},
-            )
-        else:
-            DeductionCarryover.objects.filter(remote_employee=emp, from_year=year, from_month=month).delete()
+        # Below zero, or below a UAE employee's MOHRE salary: pay the floor
+        # and carry the rest (services_mohre_floor).
+        final_salary, _carried, _kind = _mohre_floor.settle(emp, year, month, final_salary)
+        _mohre_floor.book(emp, False, year, month, _carried, _kind)
         if carryover_in > 0:
             inc_co = incoming_carryovers.filter(remote_employee=emp).first()
             if inc_co:
@@ -2777,7 +2801,7 @@ def upload_submissions(request):
     bank_map = {b.name.lower(): b for b in Bank.objects.filter(is_active=True)}
 
     from . import services_submission_approval as subs_approval
-    matched = saved = held = locked = 0
+    matched = saved = held = locked = corrected = 0
     unmatched_agents = set()
     unmatched_banks = set()
 
@@ -2832,6 +2856,11 @@ def upload_submissions(request):
                 held += 1
             elif outcome == subs_approval.LOCKED:
                 locked += 1
+            elif outcome == subs_approval.CORRECTED:
+                # A closed month: saved, and the pay difference posted to the
+                # next open month as a correction (13 Dec 2026).
+                saved += 1
+                corrected += 1
             elif outcome == subs_approval.APPLIED:
                 saved += 1
             matched += 1
@@ -2857,6 +2886,7 @@ def upload_submissions(request):
             # A non-approver's counts wait for an approver (12 Dec 2026).
             'held_for_approval': held,
             'locked': locked,
+            'corrected': corrected,
             'unmatched_agents': sorted(unmatched_agents),
             'unmatched_banks': sorted(unmatched_banks),
         },
@@ -3442,7 +3472,11 @@ def download_payslip(request, emp_type, emp_id):
         housing_full = 0.0
         transport_full = 0.0
         phone_full = 0.0
-        commission = 0.0 if snap.get('is_fixed_salary') else snap.get('commission', 0.0)
+        # A fixed-salary row's commission was record-only until it began to
+        # be paid (fixed_commission_paid, 13 Dec 2026).
+        commission = ((snap.get('fixed_commission_amount', snap.get('commission', 0.0))
+                       if snap.get('fixed_commission_paid') else 0.0)
+                      if snap.get('is_fixed_salary') else snap.get('commission', 0.0))
         incentives = snap.get('incentives', 0.0)
         cat = snap.get('deductions_breakdown', {})
         advance_ded = round(cat.get('advance', 0.0), 2)
@@ -3520,7 +3554,9 @@ def download_payslip(request, emp_type, emp_id):
             period_start=period_start, period_end=period_end,
         )
         incentives = payroll['incentives']
-        commission = 0.0 if payroll.get('is_fixed_salary') else payroll['commission']
+        commission = ((payroll.get('fixed_commission_amount', payroll['commission'])
+                       if payroll.get('fixed_commission_paid') else 0.0)
+                      if payroll.get('is_fixed_salary') else payroll['commission'])
         reductions = payroll['reductions']
         absent_days_display = payroll.get('absent_days', 0)
         raw_salary = payroll.get('salary', 0.0)
@@ -4352,28 +4388,17 @@ def payroll_dashboard(request):
         # as Paid and Freeze don't add it either.
         marked_pl = _marked_paid_leave_value(p)
         final_salary = round(payroll_net - _moved_out.get(('inhouse', emp.id), 0.0) - total_ded + total_add, 2)
+        # Below zero, or below a UAE employee's MOHRE salary: pay the floor
+        # and carry the rest (services_mohre_floor).
+        final_salary, carryover_out, _co_kind = _mohre_floor.settle(
+            emp, selected_year, selected_month, final_salary, _emp_period(emp))
         if not is_frozen and key not in _paid_emp_keys:
-            if final_salary < 0:
-                DeductionCarryover.objects.update_or_create(
-                    employee=emp, from_year=selected_year, from_month=selected_month,
-                    defaults={'overflow_amount': Decimal(str(abs(final_salary))),
-                              'to_year': _co_to_year, 'to_month': _co_to_month, 'remote_employee': None,
-                              'currency': emp.currency},
-                )
-            else:
-                DeductionCarryover.objects.filter(
-                    employee=emp, from_year=selected_year, from_month=selected_month
-                ).delete()
+            _mohre_floor.book(emp, True, selected_year, selected_month, carryover_out, _co_kind)
             if carryover_in > 0:
                 inc_co = incoming_carryovers.filter(employee=emp).first()
                 if inc_co:
                     inc_co.applied_amount = Decimal(str(min(carryover_in, float(inc_co.overflow_amount))))
                     inc_co.save(update_fields=['applied_amount'])
-        if final_salary < 0:
-            final_salary = 0.0
-        carryover_out = 0.0
-        if final_salary == 0.0 and round(payroll_net - total_ded + total_add, 2) < 0:
-            carryover_out = round(abs(payroll_net - total_ded + total_add), 2)
         # Itemized deduction breakdown for the click-through modal on the
         # Deductions figure below — only categories actually counted toward
         # total_ded are included, plus carryover_in, so the modal always
@@ -4434,28 +4459,17 @@ def payroll_dashboard(request):
         # as Paid and Freeze don't add it either.
         marked_pl = _marked_paid_leave_value(p)
         final_salary = round(payroll_net - _moved_out.get(('remote', emp.id), 0.0) - total_ded + total_add, 2)
+        # Below zero, or below a UAE employee's MOHRE salary: pay the floor
+        # and carry the rest (services_mohre_floor).
+        final_salary, carryover_out, _co_kind = _mohre_floor.settle(
+            emp, selected_year, selected_month, final_salary, _emp_period(emp))
         if not is_frozen and key not in _paid_emp_keys:
-            if final_salary < 0:
-                DeductionCarryover.objects.update_or_create(
-                    remote_employee=emp, from_year=selected_year, from_month=selected_month,
-                    defaults={'overflow_amount': Decimal(str(abs(final_salary))),
-                              'to_year': _co_to_year, 'to_month': _co_to_month, 'employee': None,
-                              'currency': emp.currency},
-                )
-            else:
-                DeductionCarryover.objects.filter(
-                    remote_employee=emp, from_year=selected_year, from_month=selected_month
-                ).delete()
+            _mohre_floor.book(emp, False, selected_year, selected_month, carryover_out, _co_kind)
             if carryover_in > 0:
                 inc_co = incoming_carryovers.filter(remote_employee=emp).first()
                 if inc_co:
                     inc_co.applied_amount = Decimal(str(min(carryover_in, float(inc_co.overflow_amount))))
                     inc_co.save(update_fields=['applied_amount'])
-        if final_salary < 0:
-            final_salary = 0.0
-        carryover_out = 0.0
-        if final_salary == 0.0 and round(payroll_net - total_ded + total_add, 2) < 0:
-            carryover_out = round(abs(payroll_net - total_ded + total_add), 2)
         _ded_for_total = d.get('ded_for_total', _DED_COLS) if d else _DED_COLS
         _categories = dict(d['categories']) if d else {}
         ded_breakdown_json = json.dumps({
@@ -6669,10 +6683,10 @@ def _paid_salary_engine(actor, year, month, emp_list, *, amount_by_key=None,
         payroll_net = row['net_payroll']
         corrections_moved = round(_moved_out_of(emp, emp_type == 'inhouse', year, month), 2)
         final_salary = round(payroll_net - corrections_moved - total_ded + total_add, 2)
-        carryover_out = 0.0
-        if final_salary < 0:
-            carryover_out = round(abs(final_salary), 2)
-            final_salary = 0.0
+        # Below zero, or below a UAE employee's MOHRE salary: pay the floor
+        # and carry the rest (services_mohre_floor).
+        final_salary, carryover_out, _co_kind = _mohre_floor.settle(
+            emp, year, month, final_salary, (p_start, p_end, p_days, p_hols))
 
         _seal_key = f'{emp_type}:{emp.id}'
         if seal_only:
@@ -6712,6 +6726,8 @@ def _paid_salary_engine(actor, year, month, emp_list, *, amount_by_key=None,
             'late_half_days': row.get('late_half_days', 0),
             'present_days': row.get('present_days'),
             'is_fixed_salary_attendance': row.get('is_fixed_salary', False),
+            'fixed_commission_paid': row.get('fixed_commission_paid', False),
+            'fixed_commission_amount': row.get('fixed_commission_amount', 0.0),
             'is_attendance_based': row.get('is_attendance_based', False),
             # Payroll line items
             'net_payroll': payroll_net,
@@ -6791,6 +6807,9 @@ def _paid_salary_engine(actor, year, month, emp_list, *, amount_by_key=None,
                 remote_employee_id=emp.id, employee=None, year=year, month=month,
                 defaults=_defaults,
             )
+        # What was carried out of this month is owed from the next one, even
+        # if nobody opened the dashboard after the last change.
+        _mohre_floor.book(emp, emp_type == 'inhouse', year, month, carryover_out, _co_kind)
         from attendance.audit import log_audit
         from attendance.models import AuditLog
         log_audit(actor,

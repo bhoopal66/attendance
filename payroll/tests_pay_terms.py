@@ -206,3 +206,61 @@ class PayTermsSetCycleTests(TestCase):
         from attendance.models import SalaryCycleHistory
         self.assertTrue(self._save('outside_uae').json()['applied'])
         self.assertFalse(SalaryCycleHistory.objects.exists())
+
+
+@mock.patch('django.utils.timezone.localdate', lambda *a, **k: TODAY)
+class SalaryKindTests(TestCase):
+    """Fixed or variable on Pay terms decides how a Sales person is paid
+    (bhoopal, 13 Dec 2026): fixed = salary minus deductions plus incentives
+    (Sales Fixed); variable = small package plus commission, commission only,
+    or an intern's small salary (Sales Performance). Admin staff keep fixed
+    pay whatever is chosen."""
+
+    def setUp(self):
+        from attendance.models import RemoteEmployee
+        self.boss = _user('boss', superadmin=True)
+        self.s = Employee.objects.create(person_id='5', name='Seller', department='Sales',
+                                         salary=Decimal('3000'), is_fixed_salary=True,
+                                         joining_date=datetime.date(2025, 1, 1))
+        self.a = Employee.objects.create(person_id='6', name='Clerk', department='Admin',
+                                         salary=Decimal('4000'), joining_date=datetime.date(2025, 1, 1))
+        self.r = RemoteEmployee.objects.create(extension_id='7', name='Agent', department='Sales',
+                                               salary=Decimal('0'), is_fixed_salary=False,
+                                               currency='INR', joining_date=datetime.date(2025, 1, 1))
+
+    def _save(self, emp_type, pk, pay_type, salary):
+        self.client.force_login(self.boss)
+        r = self.client.post('/payroll/api/pay-terms/save/', json.dumps(dict(
+            emp_type=emp_type, employee_id=pk, region='outside_uae' if emp_type == 'remote' else 'uae',
+            pay_type=pay_type, work_mode='office', regular_salary=salary,
+            effective_year=2027, effective_month=1, reason='Pay plan')), content_type='application/json')
+        self.assertTrue(r.json().get('applied'), r.content)
+
+    def test_variable_moves_sales_to_performance_pay(self):
+        from payroll.services_payroll_engine import SECTION_SALES_PERF, classify_employee_section
+        self._save('inhouse', self.s.id, 'variable', '1500')
+        self.s.refresh_from_db()
+        self.assertFalse(self.s.is_fixed_salary)
+        self.assertEqual(classify_employee_section(self.s), SECTION_SALES_PERF)
+        from attendance.models import AuditLog
+        self.assertTrue(AuditLog.objects.filter(changes__has_key='is_fixed_salary').exists())
+
+    def test_fixed_moves_sales_to_fixed_pay(self):
+        from payroll.services_payroll_engine import SECTION_SALES_FIXED_REMOTE, classify_employee_section
+        self._save('remote', self.r.id, 'fixed', '40000')
+        self.r.refresh_from_db()
+        self.assertTrue(self.r.is_fixed_salary)
+        self.assertEqual(classify_employee_section(self.r), SECTION_SALES_FIXED_REMOTE)
+
+    def test_commission_only_variable_allows_zero_salary(self):
+        self._save('remote', self.r.id, 'variable', '0')
+        self.r.refresh_from_db()
+        self.assertEqual((self.r.is_fixed_salary, self.r.salary), (False, Decimal('0')))
+
+    def test_admin_stays_on_fixed_pay(self):
+        self._save('inhouse', self.a.id, 'variable', '4000')
+        self.a.refresh_from_db()
+        self.assertFalse(self.a.is_fixed_salary)    # untouched: Admin pay ignores it
+        self._save('inhouse', self.a.id, 'fixed', '4000')
+        self.a.refresh_from_db()
+        self.assertFalse(self.a.is_fixed_salary)    # no late-penalty exemption for Admin

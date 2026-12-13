@@ -23,17 +23,17 @@ def wps_sif(request, year, month):
         if not wf.has_role(request.user, wf.ROLE_ACCOUNTS):
             return HttpResponse('The WPS file is made by Accounts. Ask %s.'
                                 % wf._who(wf.ROLE_ACCOUNTS), status=403, content_type='text/plain')
-        if data['errors'] or data['problems']:
-            return HttpResponse('The WPS file cannot be made until every problem on the page is '
-                                'fixed.', status=400, content_type='text/plain')
         f = data['files'].get(est)
+        if data['errors'] or (f is not None and f['blocked']):
+            return HttpResponse('The WPS file cannot be made until every problem on the page for '
+                                'it is fixed.', status=400, content_type='text/plain')
         if f is None:
             return HttpResponse('No such establishment in this month.', status=404,
                                 content_type='text/plain')
         log_audit(request.user.username, AuditLog.ACTION_VIEW, run,
                   changes={'wps_file': [None, f['filename']]},
                   note=(f"WPS file {f['filename']} made from the sealed figures: "
-                        f"{f['count']} employees, AED {f['total']:.2f}")[:255])
+                        f"{f['count']} employees ({f['group']} visas), AED {f['total']:.2f}")[:255])
         resp = HttpResponse(f['content'], content_type='text/plain; charset=utf-8')
         resp['Content-Disposition'] = f'attachment; filename="{f["filename"]}"'
         return resp

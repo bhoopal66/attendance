@@ -10,9 +10,11 @@ from attendance.models import AuditLog, Employee, RemoteEmployee, UserProfile
 from payroll.models import PayrollRun
 
 EST = '1000000000001'
+JUMBO_EST = '2000000000002'
 
 
-@override_settings(WPS_EMPLOYER_ID=EST, WPS_EMPLOYER_BANK_ROUTING='803320101')
+@override_settings(WPS_EMPLOYER_ID=EST, WPS_EMPLOYER_BANK_ROUTING='803320101',
+                   WPS_JUMBO_EMPLOYER_ID=JUMBO_EST, WPS_JUMBO_BANK_ROUTING='602620101')
 class WpsSifTests(TestCase):
     def setUp(self):
         self.boss = User.objects.create_superuser('boss', 'b@x.com', 'pw')
@@ -26,7 +28,8 @@ class WpsSifTests(TestCase):
         self.b = Employee.objects.create(person_id='2', name='Bravo', salary=Decimal('4000'),
                                          mohre_person_number='10000000000002', **base)
         self.j = Employee.objects.create(person_id='3', name='Jumbo Staff', salary=Decimal('3000'),
-                                         visa_provider='Jumbo', **base)
+                                         visa_provider='Jumbo', mohre_person_number='10000000000003',
+                                         **base)
         self.r = RemoteEmployee.objects.create(extension_id='9', name='Rem', salary=Decimal('100000'),
                                                currency='INR', joining_date=datetime.date(2025, 1, 1))
         self.run = PayrollRun.objects.create(
@@ -49,8 +52,36 @@ class WpsSifTests(TestCase):
         self.assertEqual(lines[1].split(',')[7:9], ['3900.00', '0.00'])
         self.assertEqual(lines[-1], f'SCR,{EST},803320101,2026-12-01,0930,112026,2,9150.00,AED,'
                                     'PAYROLL 2026-11')
-        self.assertEqual(len(lines), 3)   # the Jumbo visa and the remote contractor are left out
-        self.assertEqual(len(data['left_out']), 2)
+        self.assertEqual(len(lines), 3)   # the Jumbo visa is in its own file, the remote contractor out
+        self.assertEqual(len(data['left_out']), 1)
+        # Separate file for Jumbo visa staff (bhoopal, 13 Dec 2026), under
+        # Jumbo's establishment and sending bank, never Taamul's.
+        j = data['files'][f'Jumbo-{JUMBO_EST}']
+        jl = j['content'].strip().split('\r\n')
+        self.assertEqual(len(jl), 2)
+        self.assertTrue(jl[0].startswith('EDR,10000000000003,'))
+        self.assertEqual(jl[-1].split(',')[1:3], [JUMBO_EST, '602620101'])
+        self.assertEqual(jl[-1].split(',')[6:8], ['1', '3000.00'])
+        self.assertEqual(j['filename'], f'{JUMBO_EST}261201093005.SIF')
+
+    @override_settings(WPS_JUMBO_BANK_ROUTING='', WPS_JUMBO_EMPLOYER_ID='')
+    def test_provider_file_problems_do_not_block_taamuls_file(self):
+        from payroll import services_wps_sif as sif
+        data = sif.build(self.run)
+        self.assertEqual(data['blocked_groups'], {'Jumbo'})
+        self.assertIn('Jumbo Staff (Jumbo visa file): missing or invalid establishment ID',
+                      ' '.join(data['problems']))
+        self.client.force_login(self.boss)
+        self.assertEqual(self.client.get('/payroll/wps/2026/11/', {'establishment': EST}).status_code, 200)
+
+    @override_settings(WPS_JUMBO_BANK_ROUTING='')
+    def test_provider_file_needs_its_own_sending_bank(self):
+        from payroll import services_wps_sif as sif
+        data = sif.build(self.run)
+        self.assertIn('WPS_JUMBO_BANK_ROUTING', ' '.join(data['problems']))
+        self.client.force_login(self.boss)
+        r = self.client.get('/payroll/wps/2026/11/', {'establishment': f'Jumbo-{JUMBO_EST}'})
+        self.assertEqual(r.status_code, 400)
 
     def test_missing_person_id_blocks_the_download(self):
         self.b.mohre_person_number = ''

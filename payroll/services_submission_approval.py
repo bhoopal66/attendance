@@ -26,6 +26,13 @@ from .models import BankSubmission
 from .models import BankSubmissionChangeRequest as Req
 
 APPLIED, HELD, UNCHANGED, LOCKED = 'applied', 'held', 'unchanged', 'locked'
+CORRECTED = 'corrected'
+
+# Sources whose counts for a closed month become a correction in the next
+# open month instead of being refused (bhoopal, 13 Dec 2026: "corrections to
+# a closed month don't cover file uploads yet ... fix"). Typed counts in the
+# bank pop-up are still refused for a closed month.
+LATE_CORRECTION_SOURCES = {'upload'}
 
 LOCKED_MESSAGE = ('This month is already paid for this employee, frozen or approved, '
                   'so its bank counts can no longer change.')
@@ -55,13 +62,17 @@ def save_or_request(user, bank, year, month, fk_kwargs, count, approved, source)
     new_appr = old_appr if approved is None else approved
     if (count, new_appr) == (old_sub, old_appr):
         return UNCHANGED
-    if month_locked(year, month, fk_kwargs):
+    locked = month_locked(year, month, fk_kwargs)
+    if locked and source not in LATE_CORRECTION_SOURCES:
         return LOCKED
     actor = user.username
     if can_approve(user):
         # An approver's own entry: save now. Anyone else's, a first count
         # included, waits for an approver (12 Dec 2026).
-        _upsert_bank_submission(bank, year, month, fk_kwargs, count, approved)
+        if locked:
+            _apply_late(bank, year, month, fk_kwargs, count, approved, actor, source)
+        else:
+            _upsert_bank_submission(bank, year, month, fk_kwargs, count, approved)
         if existing is not None:
             _pending(bank, year, month, fk_kwargs).update(
                 status=Req.STATUS_SUPERSEDED, decided_by=actor, decided_at=timezone.now(),
@@ -69,7 +80,7 @@ def save_or_request(user, bank, year, month, fk_kwargs, count, approved, source)
             log_audit(actor, AuditLog.ACTION_UPDATE, existing,
                       changes={'submission_count': [old_sub, count], 'approved_count': [old_appr, new_appr]},
                       note=f'Bank count changed directly ({source})')
-        return APPLIED
+        return CORRECTED if locked else APPLIED
     with transaction.atomic():
         _pending(bank, year, month, fk_kwargs).update(
             status=Req.STATUS_SUPERSEDED, decided_by=actor, decided_at=timezone.now(),
@@ -85,19 +96,37 @@ def save_or_request(user, bank, year, month, fk_kwargs, count, approved, source)
     return HELD
 
 
+def _apply_late(bank, year, month, fk_kwargs, count, approved, actor, source):
+    """Write counts into a closed month: the month keeps its approved
+    figure and what the new counts do to pay goes to the next open month as a
+    PayCorrection waiting for HR's check."""
+    from .services_corrections import apply_month_with_correction
+    from .views import _upsert_bank_submission
+    person = fk_kwargs.get('employee') or fk_kwargs.get('remote_employee')
+    return apply_month_with_correction(
+        person, 'employee' in fk_kwargs, year, month,
+        lambda: _upsert_bank_submission(bank, year, month, fk_kwargs, count, approved),
+        actor, f'Bank counts for {bank.name} ({source}) after {month:02d}/{year} was closed')
+
+
 @transaction.atomic
 def approve(req, actor):
     from .views import _upsert_bank_submission
     req = Req.objects.select_for_update().get(pk=req.pk)
     if req.status != Req.STATUS_PENDING:
         raise ValueError('This request has already been decided.')
-    if month_locked(req.year, req.month, req.fk_kwargs):
+    locked = month_locked(req.year, req.month, req.fk_kwargs)
+    if locked and req.source not in LATE_CORRECTION_SOURCES:
         raise ValueError(LOCKED_MESSAGE + ' Reject this request instead.')
     existing = BankSubmission.objects.filter(
         bank=req.bank, year=req.year, month=req.month, **req.fk_kwargs).first()
     before = [existing.submission_count, existing.approved_count] if existing else [0, 0]
-    _upsert_bank_submission(req.bank, req.year, req.month, req.fk_kwargs,
-                            req.new_submission_count, req.new_approved_count)
+    if locked:
+        _apply_late(req.bank, req.year, req.month, req.fk_kwargs,
+                    req.new_submission_count, req.new_approved_count, actor, req.source)
+    else:
+        _upsert_bank_submission(req.bank, req.year, req.month, req.fk_kwargs,
+                                req.new_submission_count, req.new_approved_count)
     req.status = Req.STATUS_APPROVED
     req.decided_by = actor
     req.decided_at = timezone.now()

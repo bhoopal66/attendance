@@ -168,7 +168,10 @@ class PaidMonthLockTests(_Base):
         self.assertEqual(res['locked'], 1)
         self.assertEqual(self._stored(), (3, 1))
 
-    def test_upload_leaves_a_paid_month_alone_and_says_so(self):
+    def test_upload_into_a_paid_month_becomes_a_correction(self):
+        # Changed 13 Dec 2026 (bhoopal): an uploaded file for a closed month
+        # is saved and its pay difference goes to the next open month, like
+        # every other late change; typed counts above are still refused.
         self._popup(self.boss, 3, 1)
         self._pay()
         wb = openpyxl.Workbook()
@@ -182,8 +185,9 @@ class PaidMonthLockTests(_Base):
         self.client.force_login(self.boss)
         stats = self.client.post('/payroll/api/upload-submissions/',
                                  {'file': buf, 'year': Y, 'month': M}).json()['stats']
-        self.assertEqual((stats['locked'], stats['saved'], stats['held_for_approval']), (1, 0, 0))
-        self.assertEqual(self._stored(), (3, 1))
+        self.assertEqual((stats['locked'], stats['saved'], stats['held_for_approval'], stats['corrected']),
+                         (0, 1, 0, 1))
+        self.assertEqual(self._stored()[0], 7)
 
     def test_pending_request_cannot_be_approved_after_payment(self):
         self._popup(self.boss, 3, 1)
