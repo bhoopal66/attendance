@@ -20,17 +20,18 @@ def payment_check(request, year, month):
         try:
             lines = recon.parse_statement(f)
             statement = recon.match_statement(data['refs'], lines)
-            register(request.user, UploadRecord.KIND_BANK_STATEMENT, f, period=f'{year}-{month:02d}',
+            upload = register(request.user, UploadRecord.KIND_BANK_STATEMENT, f, period=f'{year}-{month:02d}',
                      rows_saved=len(lines),
                      note=(f"{len(lines)} statement lines; "
                            f"{sum(1 for s in statement if s['status'] == 'Matched')} references matched, "
                            f"{sum(1 for s in statement if s['status'] != 'Matched')} not matched: "
                            + ', '.join(f"{s['ref']} ({s['status']})" for s in statement
                                        if s['status'] != 'Matched')))
+            recon.save_statement_lines(year, month, lines, statement, request.user, upload=upload)
         except ValueError as e:
             error = str(e)
             register(request.user, UploadRecord.KIND_BANK_STATEMENT, f, period=f'{year}-{month:02d}',
                      ok=False, note=error)
     return render(request, 'payroll/payment_check.html', dict(
         data, year=year, month=month, month_name=calendar.month_name[month],
-        statement=statement, error=error))
+        statement=statement, error=error, saved_checks=recon.saved_checks(year, month)))
