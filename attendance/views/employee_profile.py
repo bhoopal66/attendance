@@ -436,6 +436,7 @@ def _pay_terms_context(employee):
     nxt = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
     return {
         'pay_terms_current': pt.current_terms(employee),
+        'contract_basic': pt.contract_basic(employee, today),
         'pay_terms_pending': pt.pending_terms(employee),
         'pay_terms_history': list(PayTerms.objects.filter(**scope)
                                   .exclude(status=PayTerms.STATUS_SUPERSEDED)[:12]),
@@ -694,7 +695,16 @@ def _save_salary(request, emp):
     phone           = _dec('phone')
     other_allowance = _dec('other_allowance')
     offer_letter    = _dec_or_none('offer_letter_salary')
-    contract        = _dec_or_none('contract_salary')
+    # The contract basic is set on the Pay terms card only (bhoopal, 13 Dec
+    # 2026). A new revision keeps the figure already on file; a changed one
+    # posted from an old page is refused, never applied.
+    _cur = (emp.salary_structures.filter(status='approved')
+            .order_by('-effective_from', '-created_at').first())
+    contract = _cur.contract_salary if _cur is not None else None
+    if _get(request, 'contract_salary'):
+        posted = _dec_or_none('contract_salary')
+        if posted is not None and (contract is None or posted != contract):
+            raise ValueError('The contract basic salary is set on the Pay terms card.')
     currency        = _get(request, 'currency') or emp.currency or 'AED'
     revision_reason = _get(request, 'revision_reason')
     raw_date        = _get(request, 'effective_from')

@@ -66,20 +66,14 @@ def basic_wage(person, on_date):
     fallback would let a settlement be approved on the approximation while
     appearing to have used the contract, which is the failure this replaces.
     """
+    # Since 13 Dec 2026 the contract basic is entered on the Pay terms card
+    # (one place per input); a figure on an older salary revision still
+    # counts until pay terms carry one.
     try:
-        from .services import get_effective_salary_structure
-    except ImportError:
-        return None
-    try:
-        s = get_effective_salary_structure(person, on_date)
-    except TypeError:
-        s = get_effective_salary_structure(person)
+        from .services_pay_terms import contract_basic
+        return contract_basic(person, on_date)
     except Exception:
         return None
-    if s is None:
-        return None
-    contract = getattr(s, "contract_salary", None)
-    return Decimal(contract) if contract is not None else None
 
 
 # --- leave balance (D15: encashed at basic; D16: none for offshore) -------------

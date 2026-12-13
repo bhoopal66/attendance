@@ -3179,6 +3179,12 @@ class PayTerms(models.Model):
     # comes out below it, this is paid and the difference is recovered from
     # later months (payroll.services_mohre_floor).
     mohre_salary = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    # Basic salary as per the MOHRE employment contract: what end-of-service
+    # gratuity and leave encashment are worked out on (UAE only). Entered
+    # here only (bhoopal, 13 Dec 2026: one place per input); older contract
+    # figures on the profile's salary revisions still count until a pay-terms
+    # figure exists (services_pay_terms.contract_basic).
+    contract_basic = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     reason = models.CharField(max_length=255)
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_PENDING,
                               db_index=True)
@@ -3269,6 +3275,8 @@ class PayTerms(models.Model):
         bits.append(self.commission_summary())
         if self.region == self.REGION_UAE and self.mohre_salary:
             bits.append(f'MOHRE salary {self.mohre_salary:,.2f}')
+        if self.contract_basic is not None:
+            bits.append(f'contract basic {self.contract_basic:,.2f}')
         return ', '.join(bits)
 
 
