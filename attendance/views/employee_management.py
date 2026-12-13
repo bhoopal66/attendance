@@ -132,6 +132,11 @@ PAY_TERMS_ONLY = (
     "person and is kept in its history. They are read-only here."
 )
 PAY_TERMS_FIELDS = ('is_fixed_salary', 'payroll_type', 'currency')
+NEW_HIRE_PAY_ON_PAY_TERMS = (
+    "Add the person first, then set their salary, currency, payroll type and "
+    "fixed or variable pay on the profile's Pay terms card, where a second "
+    "person approves it."
+)
 LEAVING_ON_DEACTIVATE_ONLY = (
     "The leaving date is set with Deactivate (and cleared with Reactivate), "
     "which records the reason. It is read-only here."
@@ -415,17 +420,19 @@ def create_employee(request):
         if data.get(field):
             setattr(emp, field, data[field])
 
+    # Salary and pay type have one home, the Pay terms card (bhoopal, 13 and
+    # 14 Dec 2026), where every value waits for a second person. A new record
+    # starts with none of them; anything else sent here is refused by the same
+    # guard as the edit pop-up, an unchanged default echo is dropped.
     if data.get('salary') not in (None, ''):
-        emp.salary = data['salary']
-    if data.get('currency'):
-        emp.currency = data['currency']
-    if data.get('payroll_type'):
-        emp.payroll_type = data['payroll_type']
+        return JsonResponse({'success': False, 'error': NEW_HIRE_PAY_ON_PAY_TERMS}, status=400)
+    refusal = _refuse_single_place_fields([Employee()], data)
+    if refusal:
+        return JsonResponse({'success': False, 'error': NEW_HIRE_PAY_ON_PAY_TERMS}, status=400)
     if data.get('shift_start'):
         emp.shift_start = data['shift_start']
     if data.get('shift_end'):
         emp.shift_end = data['shift_end']
-    emp.is_fixed_salary = bool(data.get('is_fixed_salary'))
 
     try:
         emp.full_clean()
