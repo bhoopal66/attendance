@@ -246,7 +246,16 @@ def _runs(user):
                   lambda r: None)
 
 
-KINDS = [_runs, _marks, _annual_leave, _bank_counts, _pay_terms, _hr_changes, _settlements,
+def _findings(user):
+    """What the checking agents found in something this user made or checked."""
+    from .services_checks import visible_to
+    qs = visible_to(user).order_by('first_seen_at')
+    return _group('findings', 'Problems the checking agents found', 'You made or checked it',
+                  reverse('check_findings'), qs,
+                  lambda f: f.summary, lambda f: f.first_seen_at)
+
+
+KINDS = [_findings, _runs, _marks, _annual_leave, _bank_counts, _pay_terms, _hr_changes, _settlements,
          _hand_entries, _loans, _payments, _leave_requests, _on_duty]
 
 

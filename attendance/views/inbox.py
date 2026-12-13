@@ -16,3 +16,40 @@ def approvals_inbox(request):
         'groups': groups,
         'total': sum(g['count'] for g in groups),
     })
+
+
+@login_required
+def check_findings(request):
+    """What the checking agents found (13 Dec 2026). Everyone sees the
+    findings sent to them; a super admin sees all, can run the agents now
+    and can dismiss a finding with a reason."""
+    from django.contrib import messages
+    from django.shortcuts import get_object_or_404, redirect
+    from .. import services_checks as checks
+    from ..models import CheckFinding
+    from .utils import can_approve, is_super_admin
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        if action == 'run' and (is_super_admin(request.user) or can_approve(request.user)):
+            stats = checks.run()
+            messages.success(request, f"Checks run: {stats['new']} new, {stats['closed']} fixed, "
+                                      f"{stats['open']} open."
+                                      + (f" Failed: {', '.join(stats['failed'])}." if stats['failed'] else ''))
+        elif action == 'dismiss':
+            f = get_object_or_404(CheckFinding, pk=request.POST.get('id'))
+            try:
+                checks.dismiss(f, request.user, request.POST.get('reason'))
+                messages.success(request, 'Finding dismissed.')
+            except (PermissionError, ValueError) as exc:
+                messages.error(request, str(exc))
+        return redirect('check_findings')
+    open_rows = list(checks.visible_to(request.user).order_by('check_code', '-first_seen_at'))
+    closed = CheckFinding.objects.exclude(status=CheckFinding.STATUS_OPEN)
+    if not is_super_admin(request.user):
+        closed = closed.filter(notify_user=request.user.username)
+    return render(request, 'attendance/checks.html', {
+        'open_rows': open_rows, 'closed_rows': closed.order_by('-closed_at')[:20],
+        'labels': checks.CHECK_LABELS,
+        'can_run': is_super_admin(request.user) or can_approve(request.user),
+        'can_dismiss': is_super_admin(request.user),
+    })

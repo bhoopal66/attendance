@@ -72,6 +72,7 @@ urlpatterns = [
     path('on-duty-requests/', views.on_duty_requests, name='on_duty_requests'),
     path('mark-approvals/', views.mark_approvals, name='mark_approvals'),
     path('inbox/', views.approvals_inbox, name='approvals_inbox'),
+    path('checks/', views.check_findings, name='check_findings'),
     path('uploads/register/', views.upload_register, name='upload_register'),
     path('hr-requests/', views.hr_requests, name='hr_requests'),
     path('on-duty-requests/approve-all/', views.approve_all_on_duty, name='approve_all_on_duty'),

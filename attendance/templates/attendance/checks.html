@@ -1,0 +1,53 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Checks · Taamul People{% endblock %}
+{% block page_title %}Checks{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Checks{% if open_rows %} ({{ open_rows|length }} open){% endif %}</h1>
+    <p class="tp-sub">Checking agents re-check every change: payroll figures, hand entries, attendance, bank counts, pay terms and payments. When something doesn't hold, the person who made the change is told, or the person who checked or approved it when the approval is what went wrong. A finding closes by itself once the next check passes.</p>
+    {% if messages %}{% for m in messages %}<div class="tp-card"><div class="tp-body">{{ m }}</div></div>{% endfor %}{% endif %}
+    {% if can_run %}
+    <form method="post" style="margin-bottom:12px;">{% csrf_token %}<input type="hidden" name="action" value="run"><button class="tp-btn" type="submit">Run all checks now</button></form>
+    {% endif %}
+
+    <div class="tp-card">
+        <div class="tp-head">Open</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Check</th><th>Problem</th><th>Told</th><th>Found</th><th></th></tr>
+                {% for f in open_rows %}
+                <tr>
+                    <td>{{ f.get_check_display_name }}{% if f.severity == 'warning' %} <span class="tp-muted">(warning)</span>{% endif %}</td>
+                    <td>{{ f.summary }}{% if f.link %} <a href="{{ f.link }}">Open</a>{% endif %}</td>
+                    <td>{{ f.notify_user|default:"super admins" }} <span class="tp-muted">({% if f.tell == 'checker' %}checked it{% else %}made it{% endif %})</span></td>
+                    <td class="tp-muted">{{ f.first_seen_at|date:"d M H:i" }}</td>
+                    <td>{% if can_dismiss %}
+                        <form method="post" style="display:flex;gap:4px;">{% csrf_token %}
+                            <input type="hidden" name="action" value="dismiss"><input type="hidden" name="id" value="{{ f.pk }}">
+                            <input name="reason" placeholder="Reason" required style="width:120px;"><button class="tp-btn" type="submit">Dismiss</button>
+                        </form>{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="tp-muted">Nothing open. Every check passed.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+
+    {% if closed_rows %}
+    <div class="tp-card">
+        <div class="tp-head">Recently closed</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Check</th><th>Problem</th><th>Closed</th></tr>
+                {% for f in closed_rows %}
+                <tr><td>{{ f.get_check_display_name }}</td><td>{{ f.summary }}</td>
+                    <td class="tp-muted">{{ f.get_status_display }} {{ f.closed_at|date:"d M H:i" }}{% if f.dismiss_reason %} · {{ f.closed_by }}: {{ f.dismiss_reason }}{% endif %}</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -676,6 +676,13 @@ Once a month's payroll is finalised, it can be frozen via `POST /payroll/api/fre
 
 **A short WPS payment is a balance due, never an advance.** WPS can only disburse the registered salary, so an incentive/addition on top leaves a gap. Until 30 Sep 2026 `_sync_wps_shortfall_advance` booked that gap as an `advance` `DeductionEntry` in the next month — deducting money the business *owed*, so the employee lost it twice (Abdul Rahman's 625 Aug incentive → 625 Sep deduction; Roshni 275 → Oct; both removed). It now only deletes legacy `[wps-shortfall:YYYY-MM]` advances whose recovery month isn't paid yet; the gap stays as `balance_due` and is settled via Add Payment, same as cash/bank transfer. Guarded by `payroll/tests_wps_shortfall.py` (6 tests, no database). See `Loan.refresh_recovery()` in [Data Models](#data-models) for one consumer of `is_partial`: a loan installment is only marked recovered once its month is paid in full.
 
+## Checking agents, inbox and late corrections (13 Dec 2026)
+
+- **Inbox** (`/inbox/`, `services_inbox.py`): lists every check waiting for the signed-in user and links to the page that decides it; it decides nothing itself.
+- **Checking agents** (`attendance/services_checks.py`, `CheckFinding`, migration `attendance 0093`, page `/checks/`): six agents (payroll figures vs seal, hand entries, attendance, bank counts, pay terms, payments) only report. A finding goes to the maker when the entry is wrong, to the checker/approver when what they approved doesn't hold, and to super admins when neither is known. It is keyed so re-runs find the same row, closes itself when the problem is gone, and can be dismissed only by a super admin with a reason. Runs: cheap agents after a save (`signals_checks.py`, that person's month, on commit), all agents nightly via `python manage.py run_checks` (add a cron line on the server), and "Run all checks now". Email goes out only when `EMAIL_HOST` is set.
+- **Late corrections** (`payroll/services_corrections.py`, `PayCorrection`, migration `payroll 0056`): a change approved for a day in a month that is approved, frozen or paid keeps that month's figure; the difference is posted to the next open month as a pending entry for HR's check, and `moved_out_of` takes it off the source month in the dashboard, freeze and Mark as Paid. Uploads into a closed month are not covered.
+- **Salary is set on the Pay terms card only** (bhoopal, 13 Dec 2026); approving pay terms also sets the pay cycle (UAE 21st, outside UAE 1st). The profile Salary card only splits the salary on file.
+
 ## Git Workflow
 
 Main branch: `main`
