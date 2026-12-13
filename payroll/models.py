@@ -3151,6 +3151,11 @@ class PayTerms(models.Model):
     regular_salary = models.DecimalField(max_digits=12, decimal_places=2)
     agreed_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     currency = models.CharField(max_length=3, default='AED')
+    # Attendance or performance based (no late/absence deductions); set here
+    # only (bhoopal, 13 Dec 2026: one place for every pay input). Blank on
+    # rows saved before it existed = leave the person's setting as it is.
+    PAYROLL_TYPE_CHOICES = [('attendance', 'Attendance based'), ('performance', 'Performance based')]
+    payroll_type = models.CharField(max_length=20, choices=PAYROLL_TYPE_CHOICES, blank=True)
     # Paid commission on top of the salary whenever they make a sale
     # (bhoopal, 13 Dec 2026). Off for sales operations coordinators and
     # analysts today; switch on per person when they become eligible.

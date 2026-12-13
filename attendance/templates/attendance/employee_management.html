@@ -1452,8 +1452,8 @@ select.em-input:focus { background-color: #fff; }
                 </div>
                 <div class="em-g1">
                     <label class="em-label">Leaving Date</label>
-                    <input type="date" id="editLeavingDate" class="em-input">
-                    <div class="em-help">Leave blank if the employee is still active</div>
+                    <input type="date" id="editLeavingDate" class="em-input" readonly tabindex="-1" style="background:var(--bg-secondary,#F5F5F4);cursor:not-allowed" title="Set with Deactivate">
+                    <div class="em-help">Set with Deactivate, cleared with Reactivate (they record the reason)</div>
                 </div>
 
                 <!-- In-house only: RemoteEmployee derives its day status from call minutes -->
@@ -1523,7 +1523,7 @@ select.em-input:focus { background-color: #fff; }
             <div class="em-panel" id="panel-payroll">
                 <div class="em-g1">
                     <label class="em-label">Salary Type</label>
-                    <div class="stype-pills">
+                    <div class="stype-pills" style="pointer-events:none;opacity:.75" title="Set on the profile's Pay terms card">
                         <button type="button" class="stype-pill fixed" id="pillFixed" onclick="selectSalaryType('fixed')">
                             <span class="pill-radio"></span>
                             <span class="pill-text">
@@ -1557,7 +1557,7 @@ select.em-input:focus { background-color: #fff; }
                     </div>
                     <div>
                         <label class="em-label">Currency</label>
-                        <div class="currency-pills">
+                        <div class="currency-pills" style="pointer-events:none;opacity:.75" title="Set on the profile's Pay terms card">
                             <button type="button" class="currency-pill aed" id="pillAED" onclick="selectCurrency('AED')">AED — Dirham</button>
                             <button type="button" class="currency-pill inr" id="pillINR" onclick="selectCurrency('INR')">INR — Rupee</button>
                             <button type="button" class="currency-pill npr" id="pillNPR" onclick="selectCurrency('NPR')">NPR — Rupee</button>
@@ -2124,15 +2124,10 @@ async function saveEmployee() {
         team:             document.getElementById('editTeam').value,
         is_active:        editIsActive,
         joining_date:     document.getElementById('editJoiningDate').value || null,
-        leaving_date:     document.getElementById('editLeavingDate').value || null,
         portal_password:  document.getElementById('editPassword').value,
         // payroll fields
-        is_fixed_salary:          editSalaryType === 'fixed',
-        payroll_type:             editSalaryType === 'performance' ? 'performance' : 'attendance',
-        // Salary is never sent from here: it is changed on the profile's Salary tab.
-        // Currency travels only when changed here — see editCurrencyLoaded.
-        ...(editCurrency !== editCurrencyLoaded
-            ? { currency: editCurrency, currency_loaded: editCurrencyLoaded } : {}),
+        // Salary type, payroll type, currency and salary are set on the profile's
+        // Pay terms card only (one place per input, 13 Dec 2026): never sent from here.
         // Department, designation and visa provider are changed on the profile only.
         // The pay cycle is never sent from here: it is changed on the profile.
         // attendance source (in-house only; ignored server-side for remote)

@@ -201,8 +201,14 @@ def request_change(person, data, user):
         mohre_salary=_dec(data.get('mohre_salary'), 'MOHRE salary'),
         commission_percent=_dec(data.get('commission_percent'), 'Commission percentage') or Decimal('100'),
         commission_basis=(data.get('commission_basis') or '').strip(),
-        currency=person.currency or 'AED', reason=reason[:255],
+        currency=(data.get('currency') or person.currency or 'AED').strip().upper(),
+        payroll_type=(data.get('payroll_type') or person.payroll_type or 'attendance').strip(),
+        reason=reason[:255],
         requested_by=user.username, **_scope(person))
+    if terms.currency not in ('AED', 'INR', 'NPR'):
+        raise ValueError('Choose AED, INR or NPR as the currency.')
+    if terms.payroll_type not in dict(PayTerms.PAYROLL_TYPE_CHOICES):
+        raise ValueError('Choose attendance based or performance based.')
     if terms.region not in dict(PayTerms.REGION_CHOICES) or terms.pay_type not in dict(PayTerms.PAY_CHOICES):
         raise ValueError('Choose UAE or outside UAE, and fixed or variable salary.')
     if not terms.uae_remote:
@@ -274,6 +280,7 @@ def _apply(terms, actor, note):
                 effective_from=datetime.date(terms.effective_year, terms.effective_month, 1))
     sync_pay_cycle(terms, person, actor)
     fixed_change = sync_salary_kind(terms, person)
+    fixed_change.update(sync_currency_and_type(terms, person))
     log_audit(actor, AuditLog.ACTION_UPDATE, person,
               changes={'salary': [str(before) if before is not None else None, str(new_salary)],
                        'pay_terms': [None, terms.summary()], **fixed_change},
@@ -312,6 +319,31 @@ def sync_salary_kind(terms, person):
     person.is_fixed_salary = want
     person.save(update_fields=['is_fixed_salary'])
     return {'is_fixed_salary': [before, want]}
+
+
+def sync_currency_and_type(terms, person):
+    """Currency and attendance/performance payroll type are set on the Pay
+    terms card only (bhoopal, 13 Dec 2026); approving the terms writes them
+    to the profile. A blank payroll_type (rows saved before the field) leaves
+    the person's setting alone. Returns the audit change, or {}."""
+    changes, fields = {}, []
+    if terms.currency and terms.currency != (person.currency or 'AED'):
+        changes['currency'] = [person.currency, terms.currency]
+        person.currency = terms.currency
+        fields.append('currency')
+    if terms.payroll_type and terms.payroll_type != (person.payroll_type or 'attendance'):
+        changes['payroll_type'] = [person.payroll_type, terms.payroll_type]
+        person.payroll_type = terms.payroll_type
+        fields.append('payroll_type')
+    if fields:
+        person.save(update_fields=fields)
+    if 'currency' in changes:
+        # Outstanding deductions are stored as bare numbers in the person's
+        # currency, so convert them as every other currency change does.
+        from .services import convert_employee_deduction_currency
+        convert_employee_deduction_currency('inhouse' if terms.employee_id else 'remote',
+                                            person.pk, *changes['currency'])
+    return changes
 
 
 CYCLE_FOR_REGION = {'uae': 21, 'outside_uae': 1}

@@ -126,6 +126,46 @@ def _refuse_employment_change(emps, data):
     return None
 
 
+PAY_TERMS_ONLY = (
+    "Fixed or variable salary, payroll type and currency are set on the "
+    "employee's profile, Pay terms card, where every change waits for a second "
+    "person and is kept in its history. They are read-only here."
+)
+PAY_TERMS_FIELDS = ('is_fixed_salary', 'payroll_type', 'currency')
+LEAVING_ON_DEACTIVATE_ONLY = (
+    "The leaving date is set with Deactivate (and cleared with Reactivate), "
+    "which records the reason. It is read-only here."
+)
+
+
+def _refuse_single_place_fields(emps, data):
+    """One place per input (bhoopal, 13 Dec 2026): pay-terms fields and the
+    leaving date are refused when changed; an unchanged echo from an open
+    page is dropped so the rest of the save goes through."""
+    def _norm(field, v):
+        if field == 'is_fixed_salary':
+            return bool(v) if not isinstance(v, str) else v.lower() in ('1', 'true', 'yes', 'on')
+        if field == 'payroll_type':
+            return (v or 'attendance')
+        if field == 'currency':
+            return (v or 'AED')
+        if field == 'leaving_date':
+            return str(v)[:10] if v else None
+        return v
+    for field in PAY_TERMS_FIELDS + ('leaving_date',):
+        if field not in data:
+            continue
+        for e in emps:
+            if e is None or not hasattr(e, field):
+                continue
+            if _norm(field, data[field]) != _norm(field, getattr(e, field)):
+                return LEAVING_ON_DEACTIVATE_ONLY if field == 'leaving_date' else PAY_TERMS_ONLY
+        data.pop(field, None)
+        if field == 'currency':
+            data.pop('currency_loaded', None)
+    return None
+
+
 def _stale_pay_fields(emp, data):
     """Reject a salary/currency write made from an out-of-date page.
 
@@ -451,7 +491,8 @@ def update_employee(request):
         if stale:
             return JsonResponse({'success': False, 'error': stale}, status=409)
         refused = (_refuse_salary_change(inhouse, data) or _refuse_cycle_change((inhouse, remote), data)
-                   or _refuse_employment_change((inhouse, remote), data))
+                   or _refuse_employment_change((inhouse, remote), data)
+                   or _refuse_single_place_fields((inhouse, remote), data))
         if refused:
             return JsonResponse({'success': False, 'error': refused}, status=400)
 
@@ -512,7 +553,8 @@ def update_employee(request):
     if stale:
         return JsonResponse({'success': False, 'error': stale}, status=409)
     refused = (_refuse_salary_change(emp, data) or _refuse_cycle_change((emp,), data)
-               or _refuse_employment_change((emp,), data))
+               or _refuse_employment_change((emp,), data)
+               or _refuse_single_place_fields((emp,), data))
     if refused:
         return JsonResponse({'success': False, 'error': refused}, status=400)
 

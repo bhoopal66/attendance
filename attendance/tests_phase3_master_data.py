@@ -81,19 +81,21 @@ class PaySettingsAuditTests(TestCase):
         self.client.force_login(self.clerk)
         return self.client.post(url, json.dumps(body), content_type='application/json')
 
-    def test_payroll_settings_edit_is_audited(self):
+    def test_payroll_settings_api_now_refuses_pay_type(self):
+        # Spec change, 13 Dec 2026 (bhoopal): payroll type, fixed/variable and
+        # currency are set on the Pay terms card only; its approval is audited
+        # (payroll.tests_pay_terms). A changed value here is refused.
         r = self._post(f'/payroll/api/employee/inhouse/{self.emp.id}/update/',
                        {'payroll_type': 'performance'})
-        self.assertEqual(r.status_code, 200, r.content)
-        log = AuditLog.objects.get(note='Payroll settings edited')
-        self.assertEqual(log.changes['payroll_type'], ['attendance', 'performance'])
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertFalse(AuditLog.objects.filter(note='Payroll settings edited').exists())
 
     def test_employee_management_edit_is_audited(self):
         r = self._post('/employees/update/', {'id': self.emp.id, 'type': 'inhouse',
-                                              'is_fixed_salary': True})
+                                              'joining_date': '2025-02-01'})
         self.assertTrue(r.json().get('success'), r.content)
         log = AuditLog.objects.get(note__startswith='Employee edited')
-        self.assertEqual(log.changes['is_fixed_salary'], ['False', 'True'])
+        self.assertEqual(log.changes['joining_date'], [None, '2025-02-01'])
 
 
 class RateTests(TestCase):

@@ -2962,9 +2962,10 @@ def payroll_employee_update(request, emp_type, employee_id):
 
     # Salary is entered on the profile's Salary tab only (decision, 6 Dec 2026).
     from attendance.views.employee_management import (
-        _refuse_cycle_change, _refuse_employment_change, _refuse_salary_change)
+        _refuse_cycle_change, _refuse_employment_change, _refuse_salary_change,
+        _refuse_single_place_fields)
     refused = (_refuse_salary_change(emp, data) or _refuse_cycle_change((emp,), data)
-               or _refuse_employment_change((emp,), data))
+               or _refuse_employment_change((emp,), data) or _refuse_single_place_fields((emp,), data))
     if refused:
         return JsonResponse({'success': False, 'error': refused}, status=400)
 
