@@ -15,7 +15,7 @@
     .header-left { display: flex; align-items: center; gap: 14px; }
     .header-icon {
         width: 44px; height: 44px; border-radius: 10px;
-        background: linear-gradient(135deg, #1D4ED8, #0E7490);
+        background: linear-gradient(135deg, #EA580C, #0E7490);
         display: flex; align-items: center; justify-content: center; color: #fff;
         flex-shrink: 0;
     }
@@ -25,7 +25,7 @@
     .btn-add {
         display: flex; align-items: center; gap: 6px;
         padding: 8px 16px; border-radius: 8px;
-        background: linear-gradient(135deg, #1D4ED8, #0E7490);
+        background: linear-gradient(135deg, #EA580C, #0E7490);
         color: #fff; border: none; font-size: 0.85rem; font-weight: 600;
         cursor: pointer; transition: opacity 0.15s; white-space: nowrap;
     }
@@ -45,8 +45,8 @@
         width: 36px; height: 36px; border-radius: 8px;
         display: flex; align-items: center; justify-content: center;
     }
-    .stat-icon.total { background: #DBEAFE; color: #1D4ED8; }
-    .stat-icon.paid  { background: #ECFDF5; color: #059669; }
+    .stat-icon.total { background: #FFEDD5; color: #EA580C; }
+    .stat-icon.paid  { background: #ECFDF5; color: #15803D; }
     .stat-icon.unpaid{ background: #FEF3C7; color: #D97706; }
     .stat-value { font-size: 1.3rem; font-weight: 700; color: var(--text-primary); }
     .stat-label { font-size: 0.78rem; color: var(--text-secondary); }
@@ -66,7 +66,7 @@
     }
     .btn-filter {
         padding: 6px 14px; border-radius: 6px;
-        background: #1D4ED8; color: #fff; border: none;
+        background: #EA580C; color: #fff; border: none;
         font-size: 0.83rem; font-weight: 600; cursor: pointer;
     }
     .btn-filter:hover { opacity: 0.85; }
@@ -94,12 +94,12 @@
         display: inline-block; padding: 1px 7px; border-radius: 10px;
         font-size: 0.7rem; font-weight: 600; margin-left: 6px;
     }
-    .emp-type-badge.inhouse { background: #DBEAFE; color: #1D4ED8; }
-    .emp-type-badge.remote  { background: #DBEAFE; color: #0E7490; }
+    .emp-type-badge.inhouse { background: #FFEDD5; color: #EA580C; }
+    .emp-type-badge.remote  { background: #FFEDD5; color: #0E7490; }
 
-    .badge-paid   { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 10px; font-size: 0.75rem; font-weight: 600; background: #ECFDF5; color: #059669; }
+    .badge-paid   { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 10px; font-size: 0.75rem; font-weight: 600; background: #ECFDF5; color: #15803D; }
     .badge-unpaid { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 10px; font-size: 0.75rem; font-weight: 600; background: #FEF3C7; color: #D97706; }
-    .pct-pill { display: inline-block; padding: 2px 8px; border-radius: 8px; background: #F3F4F6; color: #374151; font-size: 0.78rem; font-weight: 600; }
+    .pct-pill { display: inline-block; padding: 2px 8px; border-radius: 8px; background: #F5F5F4; color: #374151; font-size: 0.78rem; font-weight: 600; }
 
     .btn-delete {
         padding: 5px 10px; border-radius: 6px;
@@ -157,7 +157,7 @@
         color: var(--text-secondary); background: var(--card-bg);
         margin: 0; border: none; transition: background 0.15s, color 0.15s;
     }
-    .pay-toggle-group input[value=paid]:checked + label { background: #ECFDF5; color: #059669; }
+    .pay-toggle-group input[value=paid]:checked + label { background: #ECFDF5; color: #15803D; }
     .pay-toggle-group input[value=unpaid]:checked + label { background: #FEF3C7; color: #D97706; }
 
     .pct-row { display: flex; align-items: center; gap: 10px; }
@@ -171,7 +171,7 @@
     }
     .btn-submit-modal {
         padding: 8px 20px; border-radius: 8px;
-        background: linear-gradient(135deg, #1D4ED8, #0E7490); color: #fff;
+        background: linear-gradient(135deg, #EA580C, #0E7490); color: #fff;
         border: none; font-size: 0.86rem; font-weight: 600; cursor: pointer;
     }
     .btn-submit-modal:hover { opacity: 0.88; }
@@ -188,7 +188,7 @@
    shared navy card/bg tones from base.css, replacing an earlier
    algorithmic HSL pass whose flat, fully-opaque dark hues (e.g. #11233b)
    didn't match that undertone. */
-[data-theme="dark"] .stat-icon.total  { background: rgba(59, 130, 246, 0.16); color: #93c5fd; }
+[data-theme="dark"] .stat-icon.total  { background: rgba(59, 130, 246, 0.16); color: #fdba74; }
 [data-theme="dark"] .stat-icon.paid   { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
 [data-theme="dark"] .stat-icon.unpaid { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
 [data-theme="dark"] .al-table thead th { background: #121A2E; }
@@ -197,7 +197,7 @@
    that, only the accent text differs */
 [data-theme="dark"] .emp-type-badge.inhouse,
 [data-theme="dark"] .emp-type-badge.remote { background: rgba(59, 130, 246, 0.16); }
-[data-theme="dark"] .emp-type-badge.inhouse { color: #93c5fd; }
+[data-theme="dark"] .emp-type-badge.inhouse { color: #fdba74; }
 [data-theme="dark"] .emp-type-badge.remote  { color: #67e8f9; }
 [data-theme="dark"] .badge-paid   { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
 [data-theme="dark"] .badge-unpaid { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }

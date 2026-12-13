@@ -5,41 +5,41 @@
 <style>
 .pms-wrap { max-width:1250px; }
 .pms-flash { font-size:.78rem; padding:8px 12px; border-radius:8px; margin-bottom:12px; display:none; }
-.pms-flash.ok { display:block; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; }
+.pms-flash.ok { display:block; background:#ECFDF5; color:#15803D; border:1px solid #A7F3D0; }
 .pms-flash.err { display:block; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; }
 .pms-bar { display:flex; align-items:center; justify-content:space-between; gap:12px;
   flex-wrap:wrap; margin-bottom:14px; }
 .role-tabs { display:flex; gap:6px; }
 .role-tabs a { font-size:.78rem; font-weight:650; padding:6px 14px; border-radius:8px;
-  text-decoration:none; color:#64748B; background:#F1F5F9; }
+  text-decoration:none; color:#78716C; background:#F5F5F4; }
 .role-tabs a.on { background:var(--primary-color,#EA580C); color:#fff; }
 .btn-pms { font-size:.76rem; font-weight:650; padding:6px 13px; border-radius:7px;
-  border:1px solid #E2E8F0; background:#fff; color:#334155; cursor:pointer;
+  border:1px solid #E7E5E4; background:#fff; color:#44403C; cursor:pointer;
   font-family:inherit; text-decoration:none; }
-.btn-pms:hover { background:#F1F5F9; }
+.btn-pms:hover { background:#F5F5F4; }
 .locknote { font-size:.78rem; padding:9px 13px; border-radius:8px; margin-bottom:12px;
   background:#FFFBEB; border:1px solid #FDE68A; color:#92400E; }
-.meter { display:flex; align-items:center; gap:10px; font-size:.75rem; color:#64748B; }
-.meter .track { width:160px; height:8px; border-radius:99px; background:#F1F5F9; overflow:hidden; }
+.meter { display:flex; align-items:center; gap:10px; font-size:.75rem; color:#78716C; }
+.meter .track { width:160px; height:8px; border-radius:99px; background:#F5F5F4; overflow:hidden; }
 .meter .fill { height:100%; border-radius:99px; background:var(--primary-color,#EA580C); }
-.grid-card { background:#fff; border:1px solid #E2E8F0; border-radius:10px; overflow-x:auto; }
+.grid-card { background:#fff; border:1px solid #E7E5E4; border-radius:10px; overflow-x:auto; }
 table.grid { width:100%; border-collapse:collapse; font-size:.8rem; }
 .grid th { text-align:left; font-size:.68rem; text-transform:uppercase; letter-spacing:.5px;
-  color:#94A3B8; padding:8px 10px; border-bottom:1px solid #E2E8F0; white-space:nowrap; }
+  color:#A8A29E; padding:8px 10px; border-bottom:1px solid #E7E5E4; white-space:nowrap; }
 .grid th.num { text-align:right; }
-.grid td { padding:6px 10px; border-bottom:1px solid #F1F5F9; vertical-align:middle; }
+.grid td { padding:6px 10px; border-bottom:1px solid #F5F5F4; vertical-align:middle; }
 .grid td.cellwrap { text-align:right; }
 .grid td.who { white-space:nowrap; }
-.grid td.who .nm { font-weight:650; color:#0F172A; }
-.grid td.who .tm { font-size:.7rem; color:#94A3B8; }
+.grid td.who .nm { font-weight:650; color:#1C1917; }
+.grid td.who .tm { font-size:.7rem; color:#A8A29E; }
 .acell { width:96px; padding:5px 8px; text-align:right; font-size:.8rem; font-family:inherit;
-  border:1px solid #E2E8F0; border-radius:6px; font-variant-numeric:tabular-nums; }
-.acell:disabled { background:#F8FAFC; color:#94A3B8; }
+  border:1px solid #E7E5E4; border-radius:6px; font-variant-numeric:tabular-nums; }
+.acell:disabled { background:#FAFAF9; color:#A8A29E; }
 .acell.saved { border-color:#34D399; }
 .acell.errcell { border-color:#F87171; }
-.tgt { display:block; font-size:.65rem; color:#94A3B8; margin-top:2px; font-variant-numeric:tabular-nums; }
-.derived-cell { font-size:.7rem; color:#94A3B8; font-style:italic; white-space:nowrap; }
-.derived-cell b { color:#64748B; font-style:normal; font-variant-numeric:tabular-nums; }
+.tgt { display:block; font-size:.65rem; color:#A8A29E; margin-top:2px; font-variant-numeric:tabular-nums; }
+.derived-cell { font-size:.7rem; color:#A8A29E; font-style:italic; white-space:nowrap; }
+.derived-cell b { color:#78716C; font-style:normal; font-variant-numeric:tabular-nums; }
 </style>
 
 <div class="pms-wrap">
@@ -67,7 +67,7 @@ table.grid { width:100%; border-collapse:collapse; font-size:.8rem; }
     <table class="grid">
       <thead><tr>
         <th>Person</th>
-        {% for k in kpis %}<th class="num" title="weight {% widthratio k.weight 1 100 %}%">{{ k.label }} <span style="color:#CBD5E1;">&middot; {% widthratio k.weight 1 100 %}%</span></th>{% endfor %}
+        {% for k in kpis %}<th class="num" title="weight {% widthratio k.weight 1 100 %}%">{{ k.label }} <span style="color:#D6D3D1;">&middot; {% widthratio k.weight 1 100 %}%</span></th>{% endfor %}
       </tr></thead>
       <tbody>
       {% for r in rows %}
@@ -94,7 +94,7 @@ table.grid { width:100%; border-collapse:collapse; font-size:.8rem; }
           {% endfor %}
         </tr>
       {% empty %}
-        <tr><td colspan="99" style="color:#94A3B8; padding:18px;">Nobody active in this role.</td></tr>
+        <tr><td colspan="99" style="color:#A8A29E; padding:18px;">Nobody active in this role.</td></tr>
       {% endfor %}
       </tbody>
     </table>

@@ -22,7 +22,7 @@
 .btn-danger:hover { background: #fee2e2; }
 
 /* Info banner */
-.info-banner { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 0.9rem 1.1rem; margin-bottom: 1.5rem; font-size: 0.83rem; color: #1e40af; display: flex; gap: 0.6rem; align-items: flex-start; }
+.info-banner { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: 0.9rem 1.1rem; margin-bottom: 1.5rem; font-size: 0.83rem; color: #c2410c; display: flex; gap: 0.6rem; align-items: flex-start; }
 .info-banner svg { flex-shrink: 0; margin-top: 1px; }
 
 /* Empty state */
@@ -36,18 +36,18 @@
 .period-card.active { border-color: #6d28d9; box-shadow: 0 0 0 2px #ede9fe; }
 .period-status-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
 .period-status-dot.active { background: #7c3aed; box-shadow: 0 0 0 3px #ede9fe; }
-.period-status-dot.upcoming { background: #2563eb; }
+.period-status-dot.upcoming { background: #f97316; }
 .period-status-dot.past { background: #9ca3af; }
 
 .period-info { flex: 1; min-width: 0; }
 .period-name { font-size: 0.97rem; font-weight: 700; color: var(--text-primary); margin: 0 0 0.2rem; display: flex; align-items: center; gap: 0.5rem; }
 .period-badge { font-size: 0.7rem; font-weight: 600; padding: 0.15rem 0.5rem; border-radius: 20px; }
 .period-badge.active { background: #ede9fe; color: #6d28d9; }
-.period-badge.upcoming { background: #dbeafe; color: #2563eb; }
-.period-badge.past { background: #f3f4f6; color: #6b7280; }
+.period-badge.upcoming { background: #ffedd5; color: #f97316; }
+.period-badge.past { background: #f5f5f4; color: #6b7280; }
 .period-dates { font-size: 0.8rem; color: var(--text-secondary); margin: 0 0 0.4rem; }
 .period-shifts { display: flex; flex-wrap: wrap; gap: 0.6rem; }
-.shift-chip { background: #f3f4f6; border-radius: 6px; padding: 0.25rem 0.6rem; font-size: 0.78rem; color: var(--text-primary); display: flex; align-items: center; gap: 0.3rem; }
+.shift-chip { background: #f5f5f4; border-radius: 6px; padding: 0.25rem 0.6rem; font-size: 0.78rem; color: var(--text-primary); display: flex; align-items: center; gap: 0.3rem; }
 .shift-chip.special { background: #ede9fe; color: #6d28d9; font-weight: 600; }
 .shift-chip.remote-chip { background: #dcfce7; color: #15803d; font-weight: 600; }
 .period-notes { font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.35rem; font-style: italic; }
@@ -85,12 +85,12 @@
    algorithmic pass missed entirely. */
 [data-theme="dark"] .btn-danger { color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
 [data-theme="dark"] .btn-danger:hover { background: rgba(239, 68, 68, 0.16); }
-[data-theme="dark"] .info-banner { background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.35); color: #93c5fd; }
+[data-theme="dark"] .info-banner { background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.35); color: #fdba74; }
 [data-theme="dark"] .period-card.active { border-color: #a78bfa; box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.25); }
 [data-theme="dark"] .period-status-dot.active { box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.25); }
 [data-theme="dark"] .period-status-dot.past { background: #4B5A75; }
 [data-theme="dark"] .period-badge.active   { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; }
-[data-theme="dark"] .period-badge.upcoming { background: rgba(59, 130, 246, 0.16); color: #93c5fd; }
+[data-theme="dark"] .period-badge.upcoming { background: rgba(59, 130, 246, 0.16); color: #fdba74; }
 [data-theme="dark"] .period-badge.past     { background: #1A2338; color: #93A0B8; }
 [data-theme="dark"] .shift-chip { background: #1A2338; }
 [data-theme="dark"] .shift-chip.special     { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; }

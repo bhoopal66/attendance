@@ -20,7 +20,7 @@
     margin: -40px -52px 12px;
     padding: 12px 20px 8px;
     border-radius: 0 0 14px 14px;
-    border: 1px solid #e2e8f0;
+    border: 1px solid #e7e5e4;
     border-top: none;
     box-shadow: 0 4px 16px rgba(0,0,0,0.05);
     transition: box-shadow 0.25s ease;
@@ -34,37 +34,37 @@
     margin-bottom: 8px; flex-wrap: wrap; gap: 12px;
 }
 .pd-title {
-    font-size: 1.25rem; font-weight: 700; color: #0f172a; line-height: 1.3;
+    font-size: 1.25rem; font-weight: 700; color: #1c1917; line-height: 1.3;
 }
-.pd-title span { color: #6366f1; }
+.pd-title span { color: #f97316; }
 
 .pd-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pd-controls select {
-    padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 7px;
-    font-size: 0.8rem; background: #fff; color: #334155;
+    padding: 6px 10px; border: 1px solid #e7e5e4; border-radius: 7px;
+    font-size: 0.8rem; background: #fff; color: #44403C;
 }
 .pd-period-form { display: flex; gap: 6px; align-items: center; }
-.pd-divider { width: 1px; height: 20px; background: #e2e8f0; margin: 0 2px; }
-.pd-inline-label { font-size: 0.72rem; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.4px; white-space: nowrap; }
+.pd-divider { width: 1px; height: 20px; background: #e7e5e4; margin: 0 2px; }
+.pd-inline-label { font-size: 0.72rem; font-weight: 600; color: #a8a29e; text-transform: uppercase; letter-spacing: 0.4px; white-space: nowrap; }
 
 .pd-toolbar {
     display: flex; justify-content: space-between; align-items: center;
     flex-wrap: wrap; gap: 10px; padding: 6px 12px; margin-bottom: 6px;
-    background: #f8fafc; border: 1px solid #eef2f7; border-radius: 8px;
+    background: #fafaf9; border: 1px solid #eef2f7; border-radius: 8px;
 }
 .pd-toolbar-group { display: flex; align-items: center; gap: 8px; }
 .pd-toolbar select {
-    padding: 5px 10px; border: 1px solid #e2e8f0; border-radius: 7px;
-    font-size: 0.8rem; background: #fff; color: #334155;
+    padding: 5px 10px; border: 1px solid #e7e5e4; border-radius: 7px;
+    font-size: 0.8rem; background: #fff; color: #44403C;
 }
 .btn { padding: 8px 16px; border: none; border-radius: 8px; cursor: pointer; font-size: 0.875rem; font-weight: 500; }
 .btn-primary { background: var(--primary-color, #F97316); color: #fff; }
 .btn-primary:hover { background: var(--primary-hover, #EA6C00); }
 .btn:focus-visible, .tab-btn:focus-visible, .subtab-btn:focus-visible, .btn-print-rep:focus-visible,
 .ded-viewtab:focus-visible { outline: 2px solid #F97316; outline-offset: 2px; }
-.btn-primary:hover { background: #1E40AF; }
-.btn-secondary { background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; }
-.btn-secondary:hover { background: #e2e8f0; }
+.btn-primary:hover { background: #C2410C; }
+.btn-secondary { background: #f5f5f4; color: #44403C; border: 1px solid #e7e5e4; }
+.btn-secondary:hover { background: #e7e5e4; }
 .btn-danger { background: #fee2e2; color: #dc2626; border: 1px solid #fecaca; }
 .btn-danger:hover { background: #fecaca; }
 .btn-success { background: #dcfce7; color: #16a34a; border: 1px solid #bbf7d0; }
@@ -81,10 +81,10 @@
 }
 .section-header {
     display: flex; justify-content: space-between; align-items: center;
-    padding: 12px 20px; border-bottom: 1px solid #f1f5f9;
+    padding: 12px 20px; border-bottom: 1px solid #f5f5f4;
 }
 .section-title {
-    font-size: 0.95rem; font-weight: 700; color: #0f172a;
+    font-size: 0.95rem; font-weight: 700; color: #1c1917;
     display: flex; align-items: center; gap: 8px;
 }
 .section-badge {
@@ -189,12 +189,12 @@ table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 }
 th {
     padding: 8px 12px; text-align: left; font-size: 0.66rem; font-weight: 700;
-    text-transform: uppercase; letter-spacing: 0.4px; color: #64748b;
+    text-transform: uppercase; letter-spacing: 0.4px; color: #78716c;
     background: #fcfcfb; border-bottom: 1px solid #e1e0d9; white-space: nowrap;
 }
 td { padding: 9px 12px; border-bottom: 1px solid #e1e0d9; vertical-align: middle; }
 tr:last-child td { border-bottom: none; }
-tr:hover td { background: #f8fafc; }
+tr:hover td { background: #fafaf9; }
 tfoot td { background: #fcfcfb; font-weight: 700; border-top: 1px solid #e1e0d9; }
 
 /* ── Phase E13: table design taken from the approved mockup ───────────
@@ -231,9 +231,9 @@ tfoot td { background: #fcfcfb; font-weight: 700; border-top: 1px solid #e1e0d9;
 .table-wrap tbody td:first-child {
     position: sticky; left: 0; z-index: 1; background: #fff;
 }
-.table-wrap tr:hover td:first-child { background: #f8fafc; }
+.table-wrap tr:hover td:first-child { background: #fafaf9; }
 .table-wrap thead th:first-child { z-index: 3; }
-.table-wrap tfoot td:first-child { position: sticky; left: 0; z-index: 1; background: #f8fafc; }
+.table-wrap tfoot td:first-child { position: sticky; left: 0; z-index: 1; background: #fafaf9; }
 
 /* ---- Responsive ---- */
 @media (max-width: 1024px) {
@@ -261,21 +261,21 @@ tfoot td { background: #fcfcfb; font-weight: 700; border-top: 1px solid #e1e0d9;
 .num { font-family: 'SF Mono', 'Consolas', monospace; }
 .val-positive { color: #16a34a; }
 .val-negative { color: #dc2626; }
-.val-neutral { color: #334155; }
-.val-blue { color: #1D4ED8; font-weight: 600; }
-.muted { color: #94a3b8; font-size: 0.78rem; }
+.val-neutral { color: #44403C; }
+.val-blue { color: #1C1917; font-weight: 600; }
+.muted { color: #a8a29e; font-size: 0.78rem; }
 
 /* Currency badge */
-.curr-aed { display: inline-block; font-size: 0.7rem; font-weight: 600; color: #1d4ed8; background: #eff6ff; border-radius: 4px; padding: 1px 5px; }
+.curr-aed { display: inline-block; font-size: 0.7rem; font-weight: 600; color: #1c1917; background: #f5f5f4; border-radius: 4px; padding: 1px 5px; }
 .curr-inr { display: inline-block; font-size: 0.7rem; font-weight: 600; color: #0369a1; background: #e0f2fe; border-radius: 4px; padding: 1px 5px; }
 .curr-npr { display: inline-block; font-size: 0.7rem; font-weight: 600; color: #b45309; background: #fde68a; border-radius: 4px; padding: 1px 5px; }
 
 /* Type badge */
-.type-inhouse { font-size: 0.7rem; background: #f1f5f9; color: #475569; border-radius: 4px; padding: 1px 6px; }
+.type-inhouse { font-size: 0.7rem; background: #f5f5f4; color: #57534E; border-radius: 4px; padding: 1px 6px; }
 .type-remote { font-size: 0.7rem; background: #e0f2fe; color: #0369a1; border-radius: 4px; padding: 1px 6px; }
 
 /* Empty state */
-.empty-row td { text-align: center; color: #94a3b8; padding: 24px; font-size: 0.85rem; }
+.empty-row td { text-align: center; color: #a8a29e; padding: 24px; font-size: 0.85rem; }
 
 /* Paid row */
 tr.paid-row td { background: #f0fdf4 !important; }
@@ -303,24 +303,24 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 }
 /* Balance sits at the right end of the actions row. */
 .ft-actions .e6-balance { margin-left: auto; }
-.select-all-wrap { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: #475569; }
+.select-all-wrap { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: #57534E; }
 .emp-search-wrap { margin-left: auto; position: relative; }
 .emp-search-wrap input {
-    padding: 7px 12px 7px 30px; border: 1.5px solid #cbd5e1; border-radius: 8px;
+    padding: 7px 12px 7px 30px; border: 1.5px solid #d6d3d1; border-radius: 8px;
     font-size: 0.82rem; width: 220px; box-sizing: border-box;
-    background: #f8fafc; color: #0f172a;
+    background: #fafaf9; color: #1c1917;
     box-shadow: 0 1px 2px rgba(15,23,42,0.04);
 }
-.emp-search-wrap input::placeholder { color: #64748b; }
+.emp-search-wrap input::placeholder { color: #78716c; }
 .emp-search-wrap input:focus { outline: none; border-color: #F97316; background: #fff; box-shadow: 0 0 0 3px rgba(249,115,22,0.18); }
-.emp-search-wrap svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: #64748b; pointer-events: none; }
+.emp-search-wrap svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: #78716c; pointer-events: none; }
 .emp-search-wrap.emp-search-inline { margin-left: 0; }
 .emp-search-wrap.emp-search-inline input { width: 170px; }
 
 /* Adjust button */
 .adj-btn {
-    font-size: 0.72rem; padding: 3px 8px; border-radius: 6px; border: 1px solid #e2e8f0;
-    background: #f8fafc; color: #475569; cursor: pointer; white-space: nowrap;
+    font-size: 0.72rem; padding: 3px 8px; border-radius: 6px; border: 1px solid #e7e5e4;
+    background: #fafaf9; color: #57534E; cursor: pointer; white-space: nowrap;
 }
 .adj-btn:hover { background: #ede9fe; border-color: #c4b5fd; color: #5b21b6; }
 
@@ -335,15 +335,15 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 .ded-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 20px; flex-wrap: wrap; }
 .btn-chip {
     font-size: 0.75rem; font-weight: 600; padding: 5px 12px; border-radius: 20px;
-    border: 1px solid #e2e8f0; background: #fff; color: #475569; cursor: pointer; white-space: nowrap;
+    border: 1px solid #e7e5e4; background: #fff; color: #57534E; cursor: pointer; white-space: nowrap;
 }
-.btn-chip:hover { background: #f1f5f9; border-color: #cbd5e1; }
+.btn-chip:hover { background: #f5f5f4; border-color: #d6d3d1; }
 
 /* View switch (By employee / Every entry) */
-.ded-viewtabs { display: flex; gap: 4px; background: #f1f5f9; border-radius: 10px; padding: 3px; }
+.ded-viewtabs { display: flex; gap: 4px; background: #f5f5f4; border-radius: 10px; padding: 3px; }
 .ded-viewtab {
     border: none; background: transparent; font: inherit; font-size: 0.78rem; font-weight: 600;
-    color: #64748b; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+    color: #78716c; padding: 6px 14px; border-radius: 8px; cursor: pointer;
     display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
 }
 .ded-viewtab.active { background: #fff; color: #C2410C; box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
@@ -357,7 +357,7 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 .ded-sortable.sort-asc::after { content: ' \2191'; opacity: 1; color: #C2410C; }
 .ded-sortable.sort-desc::after { content: ' \2193'; opacity: 1; color: #C2410C; }
 
-.ded-emp-name { font-weight: 600; color: #0f172a; }
+.ded-emp-name { font-weight: 600; color: #1c1917; }
 /* Rows that actually move this month's pay. The first cell is sticky with its
    own background, so it has to be tinted explicitly or the highlight stops at
    the employee column. */
@@ -365,7 +365,7 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 .table-wrap tr.ded-row-active td:first-child { background: #f5f9ff; }
 .table-wrap tr.ded-row-active:hover td,
 .table-wrap tr.ded-row-active:hover td:first-child { background: #eaf2ff; }
-.ded-legend { padding: 4px 20px 18px; font-size: 0.76rem; color: #64748b; line-height: 1.6; }
+.ded-legend { padding: 4px 20px 18px; font-size: 0.76rem; color: #78716c; line-height: 1.6; }
 
 /* ---- Deductions tab: employee list + one employee's account ---------- */
 .dled-list-table tbody tr.dled-erow { cursor: pointer; }
@@ -382,10 +382,10 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
    they are a flag to open the row, not something read in full from here. */
 .dled-emp { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dled-cats {
-    font-size: 0.65rem; color: #94a3b8; min-width: 0; flex: 1 1 auto;
+    font-size: 0.65rem; color: #a8a29e; min-width: 0; flex: 1 1 auto;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.dled-span { font-size: 0.7rem; color: #475569; white-space: nowrap; }
+.dled-span { font-size: 0.7rem; color: #57534E; white-space: nowrap; }
 .dled-span .muted { margin-left: 4px; }
 .dled-flag {
     flex: 0 0 auto; font-size: 0.6rem; font-weight: 700; white-space: nowrap;
@@ -398,26 +398,26 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
    summarise. */
 .dled-head {
     display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
-    padding: 14px 20px; border-bottom: 1px solid #e2e8f0; background: #fcfcfb;
+    padding: 14px 20px; border-bottom: 1px solid #e7e5e4; background: #fcfcfb;
 }
 .dled-back { flex: none; }
 .dled-head-id { flex: 1 1 200px; min-width: 0; }
-.dled-head-name { font-size: 1.02rem; font-weight: 700; color: #0f172a; letter-spacing: -0.2px; }
-.dled-head-meta { font-size: 0.72rem; color: #94a3b8; margin-top: 2px; }
+.dled-head-name { font-size: 1.02rem; font-weight: 700; color: #1c1917; letter-spacing: -0.2px; }
+.dled-head-meta { font-size: 0.72rem; color: #a8a29e; margin-top: 2px; }
 .dled-head-figs { display: flex; gap: 22px; align-items: flex-end; }
 .dled-fig { text-align: right; }
 .dled-filter {
     display: flex; align-items: center; gap: 8px;
-    padding: 10px 20px; border-bottom: 1px solid #e2e8f0;
+    padding: 10px 20px; border-bottom: 1px solid #e7e5e4;
 }
-.dled-filter label { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #94a3b8; }
-.dled-filter select { font-size: 0.82rem; padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #0f172a; }
-.dled-fig-label { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #94a3b8; }
+.dled-filter label { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #a8a29e; }
+.dled-filter select { font-size: 0.82rem; padding: 4px 8px; border: 1px solid #d6d3d1; border-radius: 6px; background: #fff; color: #1c1917; }
+.dled-fig-label { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: #a8a29e; }
 .dled-fig-value {
     font-size: 1rem; font-weight: 700; margin-top: 2px;
     font-family: 'SF Mono', 'Consolas', monospace; font-variant-numeric: tabular-nums;
 }
-.dled-fig-bal { padding-left: 22px; border-left: 1px solid #e2e8f0; }
+.dled-fig-bal { padding-left: 22px; border-left: 1px solid #e7e5e4; }
 .dled-fig-bal .dled-fig-value { font-size: 1.16rem; }
 
 /* Month band inside an account reads as a heading, not as another account:
@@ -444,15 +444,15 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 /* A month that happened to the employee but not to their account. Kept faint
    on purpose: it is there so the months read continuously, and it should be
    skimmed past rather than read. */
-.dled-ledger tr.dled-quiet .stmt-desc-main { color: #94a3b8; font-style: italic; font-weight: 400; }
+.dled-ledger tr.dled-quiet .stmt-desc-main { color: #a8a29e; font-style: italic; font-weight: 400; }
 .dled-warn { color: #b45309; }
 /* Payroll carryover state, inside an account. Same vocabulary the retired
    Carryovers tab used, so the words did not change under anyone. */
 .co-pending  { background: #fee2e2; color: #991b1b; }
 .co-partial  { background: #fef3c7; color: #92400e; }
 .co-cleared  { background: #dcfce7; color: #15803d; }
-.co-skipped  { background: #e2e8f0; color: #475569; }
-.co-applied  { background: #dbeafe; color: #1d4ed8; }
+.co-skipped  { background: #e7e5e4; color: #57534E; }
+.co-applied  { background: #ffedd5; color: #ea580c; }
 .dled-ledger tr.dled-break-co td { background: #fbfaff; }
 .dled-ledger tr.dled-break-co:hover td { background: #fbfaff; }
 .dled-break-sub-block { display: block; margin-left: 0; margin-top: 1px; max-width: none; }
@@ -461,7 +461,7 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 /* The second grand-total line. Ruled off from the first because it is a
    different quantity, not a continuation of that row's arithmetic. */
 .dled-ledger tfoot tr.dled-foot-open td {
-    border-top: 1px solid #e2e8f0; font-weight: 700; color: #475569;
+    border-top: 1px solid #e7e5e4; font-weight: 700; color: #57534E;
     padding-top: 5px; padding-bottom: 5px;
 }
 .dled-break-carry .status-pill,
@@ -477,21 +477,21 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
     padding-top: 3px; padding-bottom: 3px; font-size: 0.7rem;
 }
 .dled-ledger tr.dled-break:hover td { background: #fcfcfb; }
-.dled-break-label { padding-left: 30px !important; color: #64748b; font-weight: 600; }
-.dled-break-sub { color: #94a3b8; font-weight: 400; font-size: 0.66rem; margin-left: 8px; }
-.dled-ledger tr.dled-break-carry td { padding-bottom: 6px; font-weight: 700; color: #475569; }
+.dled-break-label { padding-left: 30px !important; color: #78716c; font-weight: 600; }
+.dled-break-sub { color: #a8a29e; font-weight: 400; font-size: 0.66rem; margin-left: 8px; }
+.dled-ledger tr.dled-break-carry td { padding-bottom: 6px; font-weight: 700; color: #57534E; }
 .dled-ledger tr.dled-break-carry td.sub-total { font-size: 0.76rem; }
 
 /* The pointer row under a month total. Deliberately figure-light: the amount
    it names is charged in the next month, not here. */
 .dled-carry td {
-    padding: 3px 12px 7px; font-size: 0.66rem; color: #94a3b8;
+    padding: 3px 12px 7px; font-size: 0.66rem; color: #a8a29e;
     border-bottom: none; background: transparent;
 }
-.dled-carry td b { color: #64748b; }
+.dled-carry td b { color: #78716c; }
 .dled-ledger tr.stmt-line .stmt-del { opacity: 0; transition: opacity 0.12s; }
 .dled-ledger tr.stmt-line:hover .stmt-del { opacity: 1; }
-.dled-empty { padding: 40px 20px; text-align: center; color: #94a3b8; font-size: 0.82rem; }
+.dled-empty { padding: 40px 20px; text-align: center; color: #a8a29e; font-size: 0.82rem; }
 
 /* ---- The statement table --------------------------------------------
    Hairline rules, tabular figures, and one ruled closing line per account —
@@ -531,23 +531,23 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 
 /* Account band */
 .stmt-table tr.stmt-acct td {
-    background: #f4f6fa; border-top: 1.5px solid #cbd5e1; border-bottom: 1px solid #e1e0d9;
+    background: #f4f6fa; border-top: 1.5px solid #d6d3d1; border-bottom: 1px solid #e1e0d9;
     padding-top: 5px; padding-bottom: 5px;
 }
 .stmt-table tr.stmt-acct:hover td { background: #eef2f8; }
-.stmt-acct-name { font-weight: 700; font-size: 0.78rem; color: #0f172a; letter-spacing: -0.1px; }
-.stmt-acct-fig { font-weight: 700; color: #334155; }
+.stmt-acct-name { font-weight: 700; font-size: 0.78rem; color: #1c1917; letter-spacing: -0.1px; }
+.stmt-acct-fig { font-weight: 700; color: #44403C; }
 
 /* Transaction lines. 4px rather than 7px: with the note now on one line
    nothing in a row is taller than a line of text, so the padding was the
    only thing left setting the row height. */
 .stmt-table tr.stmt-line td { padding-top: 4px; padding-bottom: 4px; }
 .stmt-table tr.stmt-line:hover td { background: #fbfcfe; }
-.stmt-date { font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.72rem; color: #64748b; white-space: nowrap; }
-.stmt-ref { font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.72rem; color: #94a3b8; letter-spacing: 0.3px; white-space: nowrap; }
-.stmt-ref-strong { font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.74rem; font-weight: 700; color: #475569; letter-spacing: 0.3px; }
-.stmt-desc-main { font-weight: 600; color: #0f172a; }
-.stmt-desc-detail { font-size: 0.7rem; color: #94a3b8; margin-left: 8px; }
+.stmt-date { font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.72rem; color: #78716c; white-space: nowrap; }
+.stmt-ref { font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.72rem; color: #a8a29e; letter-spacing: 0.3px; white-space: nowrap; }
+.stmt-ref-strong { font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.74rem; font-weight: 700; color: #57534E; letter-spacing: 0.3px; }
+.stmt-desc-main { font-weight: 600; color: #1c1917; }
+.stmt-desc-detail { font-size: 0.7rem; color: #a8a29e; margin-left: 8px; }
 /* Notes run to a paragraph on reconciliation entries, so they are held to a
    single line trailing the rest of the particular — the full text stays on
    the element's title. This was a two-line clamped block; before that it was
@@ -555,7 +555,7 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
    One line is the same rule taken one step further, for the same reason. */
 .stmt-desc-note {
     display: inline-block; vertical-align: baseline;
-    font-size: 0.66rem; color: #64748b; margin-left: 8px;
+    font-size: 0.66rem; color: #78716c; margin-left: 8px;
     max-width: 380px; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis;
 }
@@ -564,23 +564,23 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 .stmt-dash { color: #d5d9e0; }
 .stmt-bal { font-weight: 600; }
 .stmt-table tr.stmt-opening td { background: #fdfdfb; }
-.stmt-table tr.stmt-opening .stmt-desc-main { font-weight: 600; font-style: italic; color: #475569; }
+.stmt-table tr.stmt-opening .stmt-desc-main { font-weight: 600; font-style: italic; color: #57534E; }
 
 /* Closing line — ruled above, double-ruled beneath the figure, as on paper */
 .stmt-table tr.stmt-close td {
-    border-top: 1px solid #cbd5e1; border-bottom: none;
+    border-top: 1px solid #d6d3d1; border-bottom: none;
     padding-top: 5px; padding-bottom: 6px; background: #fff;
 }
 .stmt-table tr.stmt-close:hover td { background: #fff; }
 .stmt-close-label {
-    font-size: 0.7rem; font-weight: 700; color: #94a3b8; text-align: right;
+    font-size: 0.7rem; font-weight: 700; color: #a8a29e; text-align: right;
     text-transform: uppercase; letter-spacing: 0.5px;
 }
 .stmt-table tr.stmt-close td.stmt-close-bal {
-    font-weight: 700; font-size: 0.82rem; border-bottom: 3px double #cbd5e1;
+    font-weight: 700; font-size: 0.82rem; border-bottom: 3px double #d6d3d1;
 }
 .stmt-del {
-    border: none; background: transparent; color: #cbd5e1; cursor: pointer;
+    border: none; background: transparent; color: #d6d3d1; cursor: pointer;
     font-size: 1rem; line-height: 1; padding: 2px 5px; border-radius: 5px;
 }
 .stmt-del:hover { background: #fee2e2; color: #dc2626; }
@@ -588,20 +588,20 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
    on row hover — the list is a handful of rows in a modal, not a long ledger,
    and a control nobody can find is the reason this delete went missing once. */
 .adj-del {
-    flex: none; border: none; background: transparent; color: #cbd5e1; cursor: pointer;
+    flex: none; border: none; background: transparent; color: #d6d3d1; cursor: pointer;
     font-size: 1.05rem; line-height: 1; padding: 3px 7px; border-radius: 5px;
 }
 .adj-del:hover { background: #fee2e2; color: #dc2626; }
 .adj-locked {
     flex: none; font-size: 0.62rem; font-weight: 700; text-transform: uppercase;
-    letter-spacing: 0.4px; color: #94a3b8; background: #f1f5f9;
+    letter-spacing: 0.4px; color: #a8a29e; background: #f5f5f4;
     padding: 2px 7px; border-radius: 20px; cursor: help; white-space: nowrap;
 }
 .status-pill { display: inline-block; font-size: 0.68rem; font-weight: 700; padding: 2px 9px; border-radius: 20px; white-space: nowrap; }
-.status-active { background: #dbeafe; color: #1d4ed8; }
+.status-active { background: #ffedd5; color: #ea580c; }
 .status-paid { background: #dcfce7; color: #15803d; }
 .status-unpaid { background: #fef3c7; color: #b45309; }
-.status-done { background: #f1f5f9; color: #64748b; }
+.status-done { background: #f5f5f4; color: #78716c; }
 
 /* Modal */
 .modal-overlay {
@@ -616,16 +616,16 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
     max-height: 90vh; overflow-y: auto;
     box-shadow: 0 20px 60px rgba(0,0,0,0.2);
 }
-.modal-title { font-size: 1rem; font-weight: 700; color: #0f172a; margin-bottom: 20px; }
+.modal-title { font-size: 1rem; font-weight: 700; color: #1c1917; margin-bottom: 20px; }
 .form-group { margin-bottom: 16px; }
 .form-label { font-size: 0.8rem; font-weight: 600; color: #374151; margin-bottom: 6px; display: block; }
 .form-control {
-    width: 100%; padding: 9px 12px; border: 1px solid #e2e8f0; border-radius: 8px;
+    width: 100%; padding: 9px 12px; border: 1px solid #e7e5e4; border-radius: 8px;
     font-size: 0.875rem; box-sizing: border-box;
 }
 .form-control:focus { outline: none; border-color: #F97316; box-shadow: 0 0 0 3px rgba(249,115,22,0.18); }
 .form-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
-.modal-close { cursor: pointer; color: #94a3b8; font-size: 1.2rem; }
+.modal-close { cursor: pointer; color: #a8a29e; font-size: 1.2rem; }
 
 /* Final summary */
 .summary-grid {
@@ -635,12 +635,12 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
 .summary-card {
     border-radius: 10px; padding: 14px 16px; text-align: center;
 }
-.summary-card.aed { background: #eff6ff; border: 1px solid #bfdbfe; }
+.summary-card.aed { background: #fafaf9; border: 1px solid #e7e5e4; }
 .summary-card.inr { background: #e0f2fe; border: 1px solid #bae6fd; }
 .summary-card.combined { background: #f0fdf4; border: 1px solid #bbf7d0; }
-.summary-card-label { font-size: 0.72rem; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px; }
+.summary-card-label { font-size: 0.72rem; font-weight: 600; color: #78716c; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px; }
 .summary-card-value { font-size: 1.4rem; font-weight: 700; font-family: monospace; }
-.summary-card.aed .summary-card-value { color: #1d4ed8; }
+.summary-card.aed .summary-card-value { color: #1c1917; }
 .summary-card.inr .summary-card-value { color: #0369a1; }
 .summary-card.combined .summary-card-value { color: #15803d; }
 
@@ -660,7 +660,7 @@ tr.paid-row:hover td { background: #dcfce7 !important; }
     box-shadow: 0 1px 2px rgba(0,0,0,0.15);
     transition: background 0.15s, transform 0.1s;
 }
-.help-icon-btn:hover { background: #f59e0b; transform: scale(1.08); }
+.help-icon-btn:hover { background: #d97706; transform: scale(1.08); }
 .help-icon-btn:active { transform: scale(0.96); }
 .modal-explanation { font-size: 0.85rem; color: #374151; line-height: 1.6; }
 
@@ -671,8 +671,8 @@ tr.row-inr td:first-child { border-left: 3px solid #38bdf8; }
 tr.row-aed td:first-child { border-left: 3px solid #818cf8; }
 tr.row-npr td { background: #fffbeb; }
 tr.row-npr:hover td { background: #fef3c7; }
-tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
-.th-aed { background: #eff6ff !important; color: #1d4ed8 !important; }
+tr.row-npr td:first-child { border-left: 3px solid #d97706; }
+.th-aed { background: #f5f5f4 !important; color: #1c1917 !important; }
 .th-inr { background: #e0f2fe !important; color: #0369a1 !important; }
 .th-npr { background: #fef3c7 !important; color: #b45309 !important; }
 .val-inr { color: #0369a1; font-weight: 600; }
@@ -681,21 +681,21 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
     display: flex; gap: 6px; align-items: center; font-size: 0.72rem; font-weight: 600;
 }
 .curr-split span { padding: 1px 7px; border-radius: 4px; }
-.curr-split .s-aed { background: #eff6ff; color: #1d4ed8; }
+.curr-split .s-aed { background: #f5f5f4; color: #1c1917; }
 .curr-split .s-inr { background: #e0f2fe; color: #0369a1; }
 .curr-split .s-npr { background: #fef3c7; color: #b45309; }
 
 /* ---- Tabs ---- */
 .tab-bar {
-    display: flex; gap: 2px; background: #f1f5f9; border-radius: 10px;
+    display: flex; gap: 2px; background: #f5f5f4; border-radius: 10px;
     padding: 4px; margin-bottom: 0; flex-wrap: wrap;
 }
 .tab-btn {
     padding: 7px 14px; border: none; background: transparent; border-radius: 7px;
-    font-size: 0.8rem; font-weight: 600; color: #64748b; cursor: pointer;
+    font-size: 0.8rem; font-weight: 600; color: #78716c; cursor: pointer;
     white-space: nowrap; transition: all 0.15s; flex-shrink: 0;
 }
-.tab-btn:hover { color: #0f172a; background: rgba(255,255,255,0.6); }
+.tab-btn:hover { color: #1c1917; background: rgba(255,255,255,0.6); }
 .tab-btn.active { background: #fff; color: #C2410C; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
 .tab-btn .tab-count {
     display: inline-block; font-size: 0.68rem; font-weight: 700;
@@ -713,31 +713,31 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
 }
 /* Neutral cards with a colored accent bar + colored value — avoids competing pastel fills */
 .sov-card {
-    background: #fff; border: 1px solid #e2e8f0; border-left: 3px solid #cbd5e1;
+    background: #fff; border: 1px solid #e7e5e4; border-left: 3px solid #d6d3d1;
     border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px;
 }
-.sov-label { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: #64748b; }
-.sov-value { font-size: 1.3rem; font-weight: 700; font-family: monospace; color: #334155; }
-.sov-sub { font-size: 0.72rem; color: #94a3b8; }
+.sov-label { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: #78716c; }
+.sov-value { font-size: 1.3rem; font-weight: 700; font-family: monospace; color: #44403C; }
+.sov-sub { font-size: 0.72rem; color: #a8a29e; }
 
 /* Section summary table — the two-stage headers carry a small qualifier so
    "Gross" and "Net" say which side of attendance they sit on. */
-.ssum-note { font-size: 0.58rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: #94a3b8; margin-top: 2px; }
-#sectionSummaryTable thead .ssum-grp { background: #eef2fd; color: #1e3a8a; border-bottom: 2px solid #b6c4ee; letter-spacing: 0.8px; }
-#sectionSummaryTable thead .ssum-sub { background: #f7f9fe; color: #1e3a8a; font-size: 0.62rem; }
-.ssum-footnote { padding: 8px 20px 14px; font-size: 0.68rem; color: #94a3b8; }
+.ssum-note { font-size: 0.58rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: #a8a29e; margin-top: 2px; }
+#sectionSummaryTable thead .ssum-grp { background: #f5f5f4; color: #44403c; border-top: 3px solid #2563eb; border-bottom: 1px solid #e7e5e4; letter-spacing: 0.8px; }
+#sectionSummaryTable thead .ssum-sub { background: #fafaf9; color: #78716c; font-size: 0.62rem; }
+.ssum-footnote { padding: 8px 20px 14px; font-size: 0.68rem; color: #a8a29e; }
 
 .section-breakdown { margin: 0 20px 20px; }
-.breakdown-title { font-size: 0.78rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; }
+.breakdown-title { font-size: 0.78rem; font-weight: 700; color: #78716c; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; }
 .csym { font-size: 0.65rem; font-weight: 700; letter-spacing: 0.2px; opacity: 0.55; margin-right: 2px; vertical-align: baseline; }
-.csym-aed { color: #1d4ed8; opacity: 0.9; }
+.csym-aed { color: #1c1917; opacity: 0.9; }
 .csym-inr { color: #0369a1; opacity: 0.9; }
 .csym-npr { color: #b45309; opacity: 0.9; }
 
 /* ---- Phase E1: Workforce & ledger categories / Payment status summary tables ---- */
 .e1-section-label {
     font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
-    color: #94a3b8; margin: 0 0 10px;
+    color: #a8a29e; margin: 0 0 10px;
 }
 .e1-summary-tables {
     /* Payment status is the wider table of the two now that it carries a
@@ -759,35 +759,35 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
 .e1-status-paid { background: #16a34a; }
 .e1-status-partial { background: #d97706; }
 .e1-status-unpaid { background: #dc2626; }
-.e1-status-balance { background: #94a3b8; }
+.e1-status-balance { background: #a8a29e; }
 
 /* ── Payment status: click a row to expand its category breakdown ──────── */
 .ps-row { cursor: pointer; }
-.ps-row:hover td { background: #f8fafc; }
-.ps-caret { display: inline-block; width: 12px; color: #94a3b8; font-size: 0.7rem; transition: transform 0.15s; }
+.ps-row:hover td { background: #fafaf9; }
+.ps-caret { display: inline-block; width: 12px; color: #a8a29e; font-size: 0.7rem; transition: transform 0.15s; }
 .ps-caret.open { transform: rotate(90deg); }
 .ps-detail > td { padding: 0 12px 10px 26px !important; background: #fbfcfe; }
 .ps-sub { width: 100%; border-collapse: collapse; font-size: 0.74rem; }
 .ps-sub th {
     padding: 5px 8px; font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.3px;
-    color: #94a3b8; background: transparent; border-bottom: 1px solid #e2e8f0;
+    color: #a8a29e; background: transparent; border-bottom: 1px solid #e7e5e4;
 }
-.ps-sub td { padding: 4px 8px; border-bottom: 1px solid #f1f5f9; }
+.ps-sub td { padding: 4px 8px; border-bottom: 1px solid #f5f5f4; }
 .ps-sub tr:last-child td { border-bottom: none; }
 
 /* ── Arrange: group headings and per-group subtotals ─────────────────── */
 #finalTable tbody tr.ft-group td {
     background: #f4f6fb; font-weight: 700; font-size: 0.68rem;
-    text-transform: uppercase; letter-spacing: 0.5px; color: #334155;
-    padding: 6px 8px; border-top: 1px solid #cbd5e1;
+    text-transform: uppercase; letter-spacing: 0.5px; color: #44403C;
+    padding: 6px 8px; border-top: 1px solid #d6d3d1;
 }
 #finalTable tbody tr.ft-subtotal td {
-    background: #fbfcfe; font-weight: 700; border-top: 1px dashed #cbd5e1;
-    border-bottom: 1px solid #cbd5e1;
+    background: #fbfcfe; font-weight: 700; border-top: 1px dashed #d6d3d1;
+    border-bottom: 1px solid #d6d3d1;
 }
 #finalTable tbody tr.ft-subtotal td.ft-sub-label { text-transform: none; letter-spacing: 0; }
 /* A cell a mixed-currency group cannot honestly total. */
-#finalTable tbody tr.ft-subtotal td.ft-nosum { color: #cbd5e1; font-weight: 400; }
+#finalTable tbody tr.ft-subtotal td.ft-nosum { color: #d6d3d1; font-weight: 400; }
 
 /* ===================== Phase E6 — payment execution ===================== */
 .e6-status-partial { background: #d97706; }
@@ -834,21 +834,21 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
 .tbl-compact thead .e6-grp-inc { background: #f4f1fd; color: #4a3aa7; }
 /* Net Payroll — its own hue so the three currency columns read as one group
    and are not mistaken for the deduction columns beside them. */
-.tbl-compact thead .e6-grp-net { background: #eef2fd; color: #1e3a8a; border-bottom: 2px solid #b6c4ee; }
-.tbl-compact thead .e6-sub-net { background: #f7f9fe; color: #1e3a8a; }
+.tbl-compact thead .e6-grp-net { background: #eef2fd; color: #9a3412; border-bottom: 2px solid #b6c4ee; }
+.tbl-compact thead .e6-sub-net { background: #f7f9fe; color: #9a3412; }
 .tbl-compact thead .e6-sub-add { background: #faf8ff; color: #4a3aa7; }
 /* Paid leave is real money, but it is already inside Net Payroll. It is
    printed in brackets and greyed so it cannot be read as a further addition,
    and it is excluded from every total in this table. */
-#finalTable thead .e6-grp-leave { background: #f1f5f9; color: #475569; }
-#finalTable thead .e6-sub-leave { background: #f8fafc; color: #475569; }
-#finalTable .e6-paid-leave { color: #64748b; font-style: italic; }
+#finalTable thead .e6-grp-leave { background: #f5f5f4; color: #57534E; }
+#finalTable thead .e6-sub-leave { background: #fafaf9; color: #57534E; }
+#finalTable .e6-paid-leave { color: #78716c; font-style: italic; }
 /* "in net" — the attendance reduction is already inside the Net Payroll
    figure beside it. It reads as a state rather than a missing number, which
    a bare dash did not: the whole point of these two columns is to show that
    the absence has been accounted for and is not charged again. */
 #finalTable .e6-in-net {
-    color: #1e3a8a; background: #eef2fd; border: 1px solid #dbe3f8;
+    color: #57534e; background: #f5f5f4; border: 1px solid #e7e5e4;
     border-radius: 9px; padding: 1px 6px;
     font-size: 0.6rem; font-style: italic; white-space: nowrap;
 }
@@ -859,18 +859,18 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
     flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%;
     display: inline-flex; align-items: center; justify-content: center;
     font-size: 0.66rem; font-weight: 700; color: #fff; letter-spacing: 0.3px;
-    background: #94a3b8;
+    background: #a8a29e;
 }
 .e6-emp-txt { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
 .e6-emp-name { font-weight: 600; white-space: nowrap; }
-.e6-emp-code { font-size: 0.64rem; color: #94a3b8; letter-spacing: 0.3px; }
+.e6-emp-code { font-size: 0.64rem; color: #a8a29e; letter-spacing: 0.3px; }
 
 /* Category pill + matching avatar colour, one hue per section so a row's
    category is readable from the avatar alone when scrolled horizontally. */
 .e6-cat {
     display: inline-block; padding: 3px 10px; border-radius: 20px;
     font-size: 0.68rem; font-weight: 600; white-space: nowrap;
-    background: #f1f5f9; color: #475569;
+    background: #f5f5f4; color: #57534E;
 }
 .e6-cat-admin-in-house      { background: #fdeee6; color: #b4460f; }
 .e6-av-admin-in-house       { background: #eb6834; }
@@ -924,11 +924,11 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
 .cat-legend {
     display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
     padding: 8px 20px; border-bottom: 1px solid #eef2f7; background: #fcfdfe;
-    font-size: 0.72rem; color: #64748b;
+    font-size: 0.72rem; color: #78716c;
 }
 .cat-legend-label {
     text-transform: uppercase; letter-spacing: 0.5px; font-weight: 700;
-    font-size: 0.64rem; color: #94a3b8;
+    font-size: 0.64rem; color: #a8a29e;
 }
 .cat-legend-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .cat-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: middle; }
@@ -936,7 +936,7 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
 /* On a single-category tab the other four are dimmed, so the key reads as
    "you are here" rather than five equally-relevant options. */
 .cat-legend-item.muted-item { opacity: 0.32; }
-.cat-legend-item.is-active { font-weight: 700; color: #334155; }
+.cat-legend-item.is-active { font-weight: 700; color: #44403C; }
 
 
 /* ── Phase E11: tighter rows ───────────────────────────────────────────
@@ -975,10 +975,10 @@ tr.row-npr td:first-child { border-left: 3px solid #f59e0b; }
 }
 .ps-paid    { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
 .ps-paid:hover { background: #bbf7d0; }
-.ps-partial { background: #fef3c7; color: #92400e; border-color: #fde68a; }
-.ps-partial:hover { background: #fde68a; }
-.ps-unpaid  { background: #fee2e2; color: #b91c1c; border-color: #fecaca; }
-.ps-unpaid:hover { background: #fecaca; }
+.ps-partial { background: #eff6ff; color: #1d4ed8; border-color: #93c5fd; }
+.ps-partial:hover { background: #dbeafe; }
+.ps-unpaid  { background: #f5f5f4; color: #57534e; border-color: #d6d3d1; }
+.ps-unpaid:hover { background: #e7e5e4; }
 
 /* The .pay-toggle / .pt-* rules that stood here styled the three-button
    status toggle, replaced by the single .pay-state badge above. No element
@@ -1004,10 +1004,10 @@ tr.e6-partial-row { background: #fffcf5; }
 
 .e6-method {
     display: inline-block; padding: 2px 8px; border-radius: 5px; font-size: 0.68rem;
-    font-weight: 600; background: #f1f5f9; color: #334155; white-space: nowrap;
+    font-weight: 600; background: #f5f5f4; color: #44403C; white-space: nowrap;
 }
 .e6-method-wps { background: #dcfce7; color: #166534; }
-.e6-method-bank_transfer { background: #e0e7ff; color: #3730a3; }
+.e6-method-bank_transfer { background: #ede9fe; color: #3730a3; }
 .e6-method-cash { background: #fef3c7; color: #92400e; }
 .e6-method-mixed { background: #ede9fe; color: #5b21b6; }
 .e6-adv-badge {
@@ -1066,14 +1066,14 @@ tr.e6-partial-row { background: #fffcf5; }
 .e6-chip-group { display: inline-flex; border: 1px solid #dbe3ec; border-radius: 8px; overflow: hidden; }
 .e6-chip {
     padding: 5px 14px; font-size: 0.76rem; font-weight: 600; border: none; cursor: pointer;
-    background: #fff; color: #64748b; border-right: 1px solid #e8edf3;
+    background: #fff; color: #78716c; border-right: 1px solid #e8edf3;
 }
 .e6-chip:last-child { border-right: none; }
 .e6-chip:hover { background: #f5f7fa; }
 .e6-chip.active { background: #F97316; color: #fff; }
 .e6-select {
     padding: 5px 10px; font-size: 0.76rem; border: 1px solid #dbe3ec; border-radius: 8px;
-    background: #fff; color: #334155; cursor: pointer;
+    background: #fff; color: #44403C; cursor: pointer;
 }
 .e6-balance {
     margin-left: auto; padding: 5px 14px; border-radius: 8px; font-size: 0.78rem;
@@ -1082,22 +1082,22 @@ tr.e6-partial-row { background: #fffcf5; }
 
 /* Mark-as-Paid modal */
 .e6-pay-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
-.e6-pay-grid label { display: block; font-size: 0.74rem; font-weight: 600; color: #475569; margin-bottom: 4px; }
+.e6-pay-grid label { display: block; font-size: 0.74rem; font-weight: 600; color: #57534E; margin-bottom: 4px; }
 .e6-pay-grid input, .e6-pay-grid select {
     width: 100%; padding: 7px 10px; font-size: 0.82rem; border: 1px solid #dbe3ec; border-radius: 7px;
 }
 .e6-amt-table { width: 100%; font-size: 0.8rem; }
 .e6-amt-table input { width: 110px; padding: 4px 8px; text-align: right; border: 1px solid #dbe3ec; border-radius: 6px; }
-.wps-due-note { font-size: 0.78rem; padding: 7px 10px; border-radius: 7px; margin: 0 0 14px; background: #f8fafc; color: #475569; border: 1px solid #e2e8f0; }
+.wps-due-note { font-size: 0.78rem; padding: 7px 10px; border-radius: 7px; margin: 0 0 14px; background: #fafaf9; color: #57534E; border: 1px solid #e7e5e4; }
 .wps-due-note.ok { background: #f0fdf4; color: #166534; border-color: #bbf7d0; }
 .wps-due-note.late { background: #fef2f2; color: #991b1b; border-color: #fecaca; font-weight: 600; }
 .e6-wps-warn {
     margin-top: 12px; padding: 10px 12px; border-radius: 8px; font-size: 0.75rem;
-    background: #fffbeb; border-left: 3px solid #f59e0b; color: #78350f;
+    background: #fffbeb; border-left: 3px solid #d97706; color: #78350f;
 }
 .e6-split-link {
     display: inline-block; margin-top: 3px; font-size: 0.68rem; font-weight: 600;
-    color: #4F46E5; cursor: pointer; text-decoration: none;
+    color: #6D28D9; cursor: pointer; text-decoration: none;
 }
 .e6-split-link:hover { text-decoration: underline; }
 .e6-amt-split { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
@@ -1110,7 +1110,7 @@ tr.e6-partial-row { background: #fffcf5; }
     border: 1px solid #dbe3ec; border-radius: 6px;
 }
 .e6-split-row .e6-split-remove {
-    cursor: pointer; color: #94a3b8; font-weight: 700; font-size: 0.85rem; padding: 0 2px;
+    cursor: pointer; color: #a8a29e; font-weight: 700; font-size: 0.85rem; padding: 0 2px;
 }
 .e6-split-row .e6-split-remove:hover { color: #b91c1c; }
 .e6-split-actions { display: flex; gap: 8px; font-size: 0.68rem; }
@@ -1120,14 +1120,14 @@ tr.e6-partial-row { background: #fffcf5; }
 /* ---- Summary sub-navigation (keeps the Summary tab from dumping everything at once) ---- */
 .subtab-bar {
     display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 16px;
-    border-bottom: 1px solid #e2e8f0; padding-bottom: 0;
+    border-bottom: 1px solid #e7e5e4; padding-bottom: 0;
 }
 .subtab-btn {
     padding: 8px 14px; border: none; background: transparent; cursor: pointer;
-    font-size: 0.82rem; font-weight: 600; color: #64748b;
+    font-size: 0.82rem; font-weight: 600; color: #78716c;
     border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap;
 }
-.subtab-btn:hover { color: #0f172a; }
+.subtab-btn:hover { color: #1c1917; }
 .subtab-btn.active { color: #C2410C; border-bottom-color: #F97316; }
 .subtab-btn .tab-count {
     display: inline-block; font-size: 0.66rem; font-weight: 700;
@@ -1141,10 +1141,10 @@ tr.e6-partial-row { background: #fffcf5; }
 /* ---- Unpaid report: grouped tables (shared by dept / visa / location views) ---- */
 .unpaid-group { margin-bottom: 18px; }
 .unpaid-group-header {
-    font-size: 0.78rem; font-weight: 700; color: #334155; margin-bottom: 6px;
+    font-size: 0.78rem; font-weight: 700; color: #44403C; margin-bottom: 6px;
     display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
 }
-.unpaid-group-meta { font-weight: 400; color: #94a3b8; display: flex; gap: 10px; flex-wrap: wrap; }
+.unpaid-group-meta { font-weight: 400; color: #a8a29e; display: flex; gap: 10px; flex-wrap: wrap; }
 /* Partial-balance markers in the Unpaid Salary Report. Amber, not red: a
    part-paid month is a different state from one never paid, and the report
    now carries both. */
@@ -1163,22 +1163,22 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] .up-month-partial { color: #ebc98e; }
 .unpaid-grand-total {
     display: flex; justify-content: flex-end; gap: 20px; flex-wrap: wrap;
-    padding: 10px 20px; border-top: 1px solid #e2e8f0; font-weight: 600; font-size: 0.85rem;
+    padding: 10px 20px; border-top: 1px solid #e7e5e4; font-weight: 600; font-size: 0.85rem;
 }
 
 /* Carryover / visa filter buttons */
 .co-hist-row { border-bottom: 1px solid #f2f5f9; }
-.co-hist-row.co-hist-current { background: #eff6ff; }
+.co-hist-row.co-hist-current { background: #fff7ed; }
 
 /* Notes & Timeline modal (Phase C) */
 .nt-add-box { display:flex; gap:8px; margin-bottom:16px; }
 .nt-add-box textarea {
     flex:1; resize:vertical; min-height:44px; max-height:120px;
-    border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;
+    border:1px solid #e7e5e4; border-radius:8px; padding:8px 10px;
     font-size:0.82rem; font-family:inherit;
 }
 .nt-add-box button {
-    align-self:flex-end; background:#1e293b; color:#fff; border:none;
+    align-self:flex-end; background:#292524; color:#fff; border:none;
     border-radius:8px; padding:9px 14px; font-size:0.78rem; font-weight:600;
     cursor:pointer; white-space:nowrap;
 }
@@ -1189,26 +1189,26 @@ tr.e6-partial-row { background: #fffcf5; }
 .nt-dot { width:8px; height:8px; border-radius:50%; margin-top:5px; flex-shrink:0; }
 .nt-dot-note { background:#7c3aed; }
 .nt-dot-deduction { background:#dc2626; }
-.nt-dot-payment { background:#059669; }
+.nt-dot-payment { background:#15803D; }
 .nt-dot-carryover { background:#b45309; }
-.nt-line { width:2px; flex:1; min-height:20px; background:#e2e8f0; margin:2px 0; }
+.nt-line { width:2px; flex:1; min-height:20px; background:#e7e5e4; margin:2px 0; }
 .nt-card { padding-bottom:14px; }
 .nt-card-head { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
-.nt-title { font-weight:600; font-size:0.82rem; color:#1e293b; }
-.nt-meta { font-size:0.7rem; color:#94a3b8; margin-left:auto; white-space:nowrap; }
-.nt-detail { font-size:0.78rem; color:#475569; margin-top:2px; }
-.nt-empty { text-align:center; padding:24px 0; color:#94a3b8; font-size:0.82rem; }
+.nt-title { font-weight:600; font-size:0.82rem; color:#292524; }
+.nt-meta { font-size:0.7rem; color:#a8a29e; margin-left:auto; white-space:nowrap; }
+.nt-detail { font-size:0.78rem; color:#57534E; margin-top:2px; }
+.nt-empty { text-align:center; padding:24px 0; color:#a8a29e; font-size:0.82rem; }
 
 /* Currency key — spells out what each color/symbol means, for anyone new to the sheet */
 .curr-legend {
     display: inline-flex; align-items: center; gap: 5px;
-    font-size: 0.72rem; color: #94a3b8; cursor: help; white-space: nowrap;
+    font-size: 0.72rem; color: #a8a29e; cursor: help; white-space: nowrap;
 }
-.curr-legend-sep { color: #cbd5e1; }
+.curr-legend-sep { color: #d6d3d1; }
 
 /* Frozen-month banner, sized to match the compact header */
 .frozen-banner {
-    background: #fef3c7; border: 1px solid #f59e0b; border-radius: 7px;
+    background: #fef3c7; border: 1px solid #d97706; border-radius: 7px;
     padding: 7px 14px; margin-bottom: 10px; display: flex; align-items: center; gap: 10px;
 }
 .frozen-banner span { font-size: 0.82rem; color: #92400e; }
@@ -1303,7 +1303,7 @@ tr.e6-partial-row { background: #fffcf5; }
    one part allowed to be clipped when the column runs short, rather than
    wrapping the row back onto two lines. */
 .tbl-compact .emp-cell-sub {
-    color: #94a3b8; font-size: 0.65rem; min-width: 0; max-width: 140px;
+    color: #a8a29e; font-size: 0.65rem; min-width: 0; max-width: 140px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .tbl-compact .curr-aed,
@@ -1321,18 +1321,39 @@ tr.e6-partial-row { background: #fffcf5; }
 .tbl-compact .act-cell .e6-badge-unpaid { margin: 0; display: inline-block; }
 .tbl-compact .act-cell .paid-badge,
 .tbl-compact .act-cell .e6-badge-partial { cursor: pointer; }
-.tbl-compact .act-date { color: #94a3b8; font-size: 0.6rem; }
+.tbl-compact .act-date { color: #a8a29e; font-size: 0.6rem; }
 
 /* Icon buttons. The hit target is the icon, so the column ends up as wide as
    two 22px squares instead of as wide as the word "Adjustments". */
 .icon-btn {
     display: inline-flex; align-items: center; justify-content: center;
     width: 22px; height: 22px; padding: 0; border-radius: 6px;
-    border: 1px solid #e2e8f0; background: #f8fafc; color: #475569;
+    border: 1px solid #e7e5e4; background: #fafaf9; color: #57534E;
     cursor: pointer; flex: 0 0 auto; text-decoration: none;
 }
 .icon-btn:hover { background: #ede9fe; border-color: #c4b5fd; color: #5b21b6; }
 .icon-btn svg { width: 13px; height: 13px; display: block; }
+
+/* Palette (bhoopal, 13 Dec 2026): every column band is one light grey with a
+   coloured line on top saying what kind of money it holds. Gross green,
+   attendance amber, adjustments/earnings purple, deductions red, net blue,
+   bank submissions teal, information-only paid leave grey. */
+.tbl-compact thead .e6-grp,
+.tbl-compact thead .e6-grp-gross,
+.tbl-compact thead .e6-grp-inc,
+.tbl-compact thead .e6-grp-net,
+#finalTable thead .e6-grp-leave { background: #f5f5f4; color: #44403c; border-top: 3px solid #d97706; border-bottom: 1px solid #e7e5e4; }
+.tbl-compact thead .e6-grp-gross { border-top-color: #16a34a; }
+.tbl-compact thead .e6-grp-inc   { border-top-color: #7c3aed; }
+.tbl-compact thead .e6-grp-net   { border-top-color: #2563eb; }
+.tbl-compact thead .e6-grp[data-cg="ded"]   { border-top-color: #dc2626; }
+.tbl-compact thead .e6-grp[data-cg="banks"] { border-top-color: #0d9488; }
+#finalTable thead .e6-grp-leave  { border-top-color: #a8a29e; }
+.tbl-compact thead .e6-sub,
+.tbl-compact thead .e6-sub-gross,
+.tbl-compact thead .e6-sub-net,
+.tbl-compact thead .e6-sub-add,
+#finalTable thead .e6-sub-leave { background: #fafaf9; color: #78716c; }
 </style>
 <style>
 /* Auto-generated dark-mode overrides — 178 rules */
@@ -1400,7 +1421,7 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] .bank-btn:hover { background: #113b20; }
 [data-theme="dark"] .dled-head { background: #0d1526; border-bottom-color: #22304d; }
 [data-theme="dark"] .dled-filter { border-bottom-color: #22304d; }
-[data-theme="dark"] .dled-filter select { background: #0d1526; color: #e2e8f0; border-color: #22304d; }
+[data-theme="dark"] .dled-filter select { background: #0d1526; color: #e7e5e4; border-color: #22304d; }
 [data-theme="dark"] .dled-head-name { color: #E8EDF7; }
 [data-theme="dark"] .dled-head-meta,
 [data-theme="dark"] .dled-fig-label { color: #b0baca; }
@@ -1587,7 +1608,7 @@ tr.e6-partial-row { background: #fffcf5; }
 /* ==== Manual refinements on top of the auto-generated pass above ====
    The generator only transformed each selector's own background/color, so
    it missed: (a) an element with no rule at all (.pd-sticky-top), (b) the
-   near-universal 1px hairline borders (#e1e0d9/#e2e8f0/#eef2f7/etc.) that
+   near-universal 1px hairline borders (#e1e0d9/#e7e5e4/#eef2f7/etc.) that
    read as bright seams once the fills around them go dark, (c) pastel
    badge/card borders left bright next to a now-dark fill, and (d) two
    real specificity-trap bugs: a bare-class dark rule that (because it's
@@ -1675,17 +1696,17 @@ tr.e6-partial-row { background: #fffcf5; }
    This also fixes a real, severe bug: most of these were dark text shades
    (amber-800, rose-800, violet-800, slate-800/900, etc.) chosen for
    contrast against a WHITE page. Reused verbatim as text color on a dark
-   background, several compute under a 2:1 contrast ratio — e.g. #1e293b
-   and #0f172a are essentially invisible on the dark bg. This is not
+   background, several compute under a 2:1 contrast ratio — e.g. #292524
+   and #1c1917 are essentially invisible on the dark bg. This is not
    cosmetic polish, it's unreadable text. */
 
 /* Neutral text */
-[data-theme="dark"] [style*="color:#0f172a"],
-[data-theme="dark"] [style*="color:#1e293b"],
-[data-theme="dark"] [style*="color:#334155"] { color: var(--text-color) !important; }
-[data-theme="dark"] [style*="color:#475569"] { color: var(--text-secondary) !important; }
-[data-theme="dark"] [style*="color:#64748b"] { color: var(--text-muted) !important; }
-[data-theme="dark"] [style*="color:#94a3b8"] { color: var(--text-light) !important; }
+[data-theme="dark"] [style*="color:#1c1917"],
+[data-theme="dark"] [style*="color:#292524"],
+[data-theme="dark"] [style*="color:#44403C"] { color: var(--text-color) !important; }
+[data-theme="dark"] [style*="color:#57534E"] { color: var(--text-secondary) !important; }
+[data-theme="dark"] [style*="color:#78716c"] { color: var(--text-muted) !important; }
+[data-theme="dark"] [style*="color:#a8a29e"] { color: var(--text-light) !important; }
 
 /* Danger (red/rose) text */
 [data-theme="dark"] [style*="color:#dc2626"],
@@ -1714,7 +1735,7 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] [style*="color:#3730a3"] { color: #a5b4fc !important; }
 [data-theme="dark"] [style*="color:#0369a1"],
 [data-theme="dark"] [style*="color:#075985"] { color: #7dd3fc !important; }
-[data-theme="dark"] [style*="color:#1D4ED8"] { color: #93c5fd !important; }
+[data-theme="dark"] [style*="color:#EA580C"] { color: #fdba74 !important; }
 
 /* Pastel backgrounds (the "bright box on a dark page" bug) */
 [data-theme="dark"] [style*="background:#fee2e2"],
@@ -1724,10 +1745,10 @@ tr.e6-partial-row { background: #fffcf5; }
 [data-theme="dark"] [style*="background:#fef9c3"] { background: rgba(245, 158, 11, 0.16) !important; }
 [data-theme="dark"] [style*="background:#f5f3ff"] { background: rgba(124, 58, 237, 0.16) !important; }
 [data-theme="dark"] [style*="background:#fff7ed"] { background: rgba(249, 115, 22, 0.14) !important; }
-[data-theme="dark"] [style*="background:#DBEAFE"] { background: rgba(59, 130, 246, 0.16) !important; }
+[data-theme="dark"] [style*="background:#FFEDD5"] { background: rgba(59, 130, 246, 0.16) !important; }
 [data-theme="dark"] [style*="background:#f0f9ff"] { background: rgba(14, 165, 233, 0.16) !important; }
-[data-theme="dark"] [style*="background:#e2e8f0"] { background: var(--border-color) !important; }
-[data-theme="dark"] [style*="background:#f8fafc"] { background: var(--bg-light) !important; }
+[data-theme="dark"] [style*="background:#e7e5e4"] { background: var(--border-color) !important; }
+[data-theme="dark"] [style*="background:#fafaf9"] { background: var(--bg-light) !important; }
 
 /* Pastel borders paired with the backgrounds above */
 [data-theme="dark"] [style*="#fed7aa"] { border-color: rgba(249, 115, 22, 0.35) !important; }
@@ -1739,7 +1760,7 @@ tr.e6-partial-row { background: #fffcf5; }
 
 /* Plain neutral hairline dividers (border-top/border-bottom in various
    inline blocks — modals, JS-built table rows, notes panels) */
-[data-theme="dark"] [style*="#f1f5f9"],
+[data-theme="dark"] [style*="#f5f5f4"],
 [data-theme="dark"] [style*="#e8edf3"],
 [data-theme="dark"] [style*="#dbe3ec"] { border-color: var(--border-color) !important; }
 
@@ -1771,7 +1792,7 @@ tr.e6-partial-row { background: #fffcf5; }
 .pd-toast.error   { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
 .pd-toast.warning { background: #fef3c7; color: #92400e; border-color: #fde68a; }
 .pd-toast.success { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
-.pd-toast.info    { background: #e0e7ff; color: #3730a3; border-color: #c7d2fe; }
+.pd-toast.info    { background: #ede9fe; color: #3730a3; border-color: #c7d2fe; }
 @keyframes pdToastIn  { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
 @keyframes pdToastOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(16px); } }
 [data-theme="dark"] .pd-toast.error   { background: #3b1111; color: #eb8e8e; border-color: rgba(239, 68, 68, 0.35); }
@@ -2617,37 +2638,37 @@ three shapes.
             <!-- Totals bar -->
             <div style="display:flex;gap:12px;flex-wrap:wrap;padding:0 20px 16px;">
                 {% if unpaid_total_aed %}
-                <div class="sov-card" style="border-color:#ef4444;">
-                    <div class="sov-label" style="color:#ef4444;">Total Outstanding (AED)</div>
-                    <div class="sov-value" style="color:#ef4444;"><span class="csym csym-aed" style="font-size:0.75rem;">AED</span> {{ unpaid_total_aed|floatformat:2|intcomma }}</div>
+                <div class="sov-card" style="border-color:#dc2626;">
+                    <div class="sov-label" style="color:#dc2626;">Total Outstanding (AED)</div>
+                    <div class="sov-value" style="color:#dc2626;"><span class="csym csym-aed" style="font-size:0.75rem;">AED</span> {{ unpaid_total_aed|floatformat:2|intcomma }}</div>
                 </div>
                 {% endif %}
                 {% if unpaid_total_inr %}
-                <div class="sov-card" style="border-color:#ef4444;">
-                    <div class="sov-label" style="color:#ef4444;">Total Outstanding (INR)</div>
-                    <div class="sov-value" style="color:#ef4444;"><span class="csym csym-inr" style="font-size:0.75rem;">₹</span> {{ unpaid_total_inr|floatformat:2|intcomma }}</div>
+                <div class="sov-card" style="border-color:#dc2626;">
+                    <div class="sov-label" style="color:#dc2626;">Total Outstanding (INR)</div>
+                    <div class="sov-value" style="color:#dc2626;"><span class="csym csym-inr" style="font-size:0.75rem;">₹</span> {{ unpaid_total_inr|floatformat:2|intcomma }}</div>
                 </div>
                 {% endif %}
                 {% if unpaid_total_npr %}
-                <div class="sov-card" style="border-color:#ef4444;">
-                    <div class="sov-label" style="color:#ef4444;">Total Outstanding (NPR)</div>
-                    <div class="sov-value" style="color:#ef4444;"><span class="csym csym-npr" style="font-size:0.75rem;">Rs.</span> {{ unpaid_total_npr|floatformat:2|intcomma }}</div>
+                <div class="sov-card" style="border-color:#dc2626;">
+                    <div class="sov-label" style="color:#dc2626;">Total Outstanding (NPR)</div>
+                    <div class="sov-value" style="color:#dc2626;"><span class="csym csym-npr" style="font-size:0.75rem;">Rs.</span> {{ unpaid_total_npr|floatformat:2|intcomma }}</div>
                 </div>
                 {% endif %}
                 {% if unpaid_partial_aed %}
-                <div class="sov-card" style="border-color:#f59e0b;" title="Remaining balance of months already paid in part — included in the Total Outstanding above">
+                <div class="sov-card" style="border-color:#d97706;" title="Remaining balance of months already paid in part — included in the Total Outstanding above">
                     <div class="sov-label" style="color:#b45309;">Of which partial balance (AED)</div>
                     <div class="sov-value" style="color:#b45309;"><span class="csym csym-aed" style="font-size:0.75rem;">AED</span> {{ unpaid_partial_aed|floatformat:2|intcomma }}</div>
                 </div>
                 {% endif %}
                 {% if unpaid_partial_inr %}
-                <div class="sov-card" style="border-color:#f59e0b;" title="Remaining balance of months already paid in part — included in the Total Outstanding above">
+                <div class="sov-card" style="border-color:#d97706;" title="Remaining balance of months already paid in part — included in the Total Outstanding above">
                     <div class="sov-label" style="color:#b45309;">Of which partial balance (INR)</div>
                     <div class="sov-value" style="color:#b45309;"><span class="csym csym-inr" style="font-size:0.75rem;">₹</span> {{ unpaid_partial_inr|floatformat:2|intcomma }}</div>
                 </div>
                 {% endif %}
                 {% if unpaid_partial_npr %}
-                <div class="sov-card" style="border-color:#f59e0b;" title="Remaining balance of months already paid in part — included in the Total Outstanding above">
+                <div class="sov-card" style="border-color:#d97706;" title="Remaining balance of months already paid in part — included in the Total Outstanding above">
                     <div class="sov-label" style="color:#b45309;">Of which partial balance (NPR)</div>
                     <div class="sov-value" style="color:#b45309;"><span class="csym csym-npr" style="font-size:0.75rem;">Rs.</span> {{ unpaid_partial_npr|floatformat:2|intcomma }}</div>
                 </div>
@@ -2676,7 +2697,7 @@ three shapes.
             <!-- Grand total (same across all three grouping views, shown once) -->
             <div class="unpaid-grand-total">
                 <span>Grand Total Outstanding ({{ unpaid_unique_employees }} employee{{ unpaid_unique_employees|pluralize }}){% if unpaid_partial_month_count %} <span class="up-part-chip">incl. {{ unpaid_partial_month_count }} partial balance{{ unpaid_partial_month_count|pluralize }}</span>{% endif %}</span>
-                {% if unpaid_total_aed %}<span style="color:#ef4444;"><span class="csym csym-aed">AED</span> {{ unpaid_total_aed|floatformat:2|intcomma }}</span>{% endif %}
+                {% if unpaid_total_aed %}<span style="color:#dc2626;"><span class="csym csym-aed">AED</span> {{ unpaid_total_aed|floatformat:2|intcomma }}</span>{% endif %}
                 {% if unpaid_total_inr %}<span class="val-inr"><span class="csym csym-inr">₹</span> {{ unpaid_total_inr|floatformat:2|intcomma }}</span>{% endif %}
                 {% if unpaid_total_npr %}<span class="val-npr"><span class="csym csym-npr">Rs.</span> {{ unpaid_total_npr|floatformat:2|intcomma }}</span>{% endif %}
             </div>
@@ -3389,7 +3410,7 @@ three shapes.
                             </td>
                         </tr>
                         {% endfor %}
-                        <tr class="ded-nomatch-row" hidden><td colspan="7" style="text-align:center;color:#94a3b8;padding:24px;">No employee matches the current search.</td></tr>
+                        <tr class="ded-nomatch-row" hidden><td colspan="7" style="text-align:center;color:#a8a29e;padding:24px;">No employee matches the current search.</td></tr>
                     </tbody>
                     <tfoot>
                         <tr>
@@ -3452,14 +3473,14 @@ three shapes.
         <input type="hidden" id="adjEmpId">
         <input type="hidden" id="adjEmpType">
 
-        <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#64748b;margin:4px 0 8px;">
+        <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;color:#78716c;margin:4px 0 8px;">
             Recorded for <span id="adjExistingMonthLabel"></span>
         </div>
         <div id="adjExistingList" style="margin-bottom:18px;">
             <div class="muted" style="font-size:0.82rem;">Loading…</div>
         </div>
 
-        <div class="muted" style="font-size:0.78rem;line-height:1.5;border-top:1px solid #f1f5f9;padding-top:14px;">
+        <div class="muted" style="font-size:0.78rem;line-height:1.5;border-top:1px solid #f5f5f4;padding-top:14px;">
             Adjustments are <b>closed to new entries</b>. What is listed above still counts towards
             this month's pay, and can be deleted only while nothing has been settled against it —
             once the month is frozen or the employee is marked paid, the entry locks. To add money to someone's salary, use
@@ -3643,7 +3664,7 @@ three shapes.
             <span class="modal-close" onclick="closeModal('paidDetailModal')">✕</span>
         </div>
         <div id="paidDetailContent" style="font-size:0.85rem;"></div>
-        <div style="display:flex;justify-content:flex-end;margin-top:16px;padding-top:14px;border-top:1px solid #f1f5f9;">
+        <div style="display:flex;justify-content:flex-end;margin-top:16px;padding-top:14px;border-top:1px solid #f5f5f4;">
             <button type="button" class="unmark-btn" id="paidDetailUnmark"
                     style="font-size:0.75rem;padding:6px 12px;"
                     onclick="unmarkFromDetail()">
@@ -3710,7 +3731,7 @@ three shapes.
         </div>
         <div class="wps-due-note" id="e6DueNote" role="status" aria-live="polite"></div>
 
-        <div style="font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:6px;">
+        <div style="font-size:0.74rem;font-weight:600;color:#57534E;margin-bottom:6px;">
             Amount disbursed <span class="muted" style="font-weight:400;">— leave at the full figure for a normal payment</span>
         </div>
         <div class="table-wrap" style="max-height:280px;">
@@ -3722,7 +3743,7 @@ three shapes.
             </table>
         </div>
 
-        <div id="e6PayTotals" style="margin-top:12px;font-size:0.82rem;color:#334155;"></div>
+        <div id="e6PayTotals" style="margin-top:12px;font-size:0.82rem;color:#44403C;"></div>
 
         <div class="e6-wps-warn" id="e6WpsWarn" style="display:none;">
             <strong>WPS shortfall.</strong> The difference between the net salary and the amount
@@ -3735,7 +3756,7 @@ three shapes.
             after the due date above counts as a late payment under WPS.
         </div>
 
-        <div style="margin-top:16px;padding-top:14px;border-top:1px solid #e8edf3;font-size:0.75rem;color:#64748b;">
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid #e8edf3;font-size:0.75rem;color:#78716c;">
             The full payroll will be re-computed and locked permanently. This cannot be undone without an explicit unmark.
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
@@ -3753,15 +3774,15 @@ three shapes.
             <div class="modal-title">Add Payment — <span id="apEmpName"></span></div>
             <span class="modal-close" onclick="closeModal('addPaymentModal')">✕</span>
         </div>
-        <div style="font-size:0.8rem;color:#64748b;margin-bottom:14px;">
+        <div style="font-size:0.8rem;color:#78716c;margin-bottom:14px;">
             Balance due: <strong id="apBalanceDue"></strong>
         </div>
-        <label for="apPayDate" style="display:block;font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:4px;">Date paid</label>
+        <label for="apPayDate" style="display:block;font-size:0.74rem;font-weight:600;color:#57534E;margin-bottom:4px;">Date paid</label>
         <input type="date" id="apPayDate" oninput="wpsDueNote('apPayDate', 'apDueNote')" style="width:100%;padding:7px 10px;font-size:0.82rem;border:1px solid #dbe3ec;border-radius:7px;margin-bottom:8px;">
         <label for="apPayRef" style="display:block;font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:4px;">Bank / WPS reference (needed for WPS or bank transfer)</label>
         <input type="text" id="apPayRef" maxlength="100" placeholder="e.g. WPS batch or transfer ref" style="width:100%;padding:7px 10px;font-size:0.82rem;border:1px solid #dbe3ec;border-radius:7px;margin-bottom:8px;">
         <div class="wps-due-note" id="apDueNote" role="status" aria-live="polite"></div>
-        <div style="font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:6px;">Payment</div>
+        <div style="font-size:0.74rem;font-weight:600;color:#57534E;margin-bottom:6px;">Payment</div>
         <div class="e6-split-list" id="apSplitList"></div>
         <div class="e6-split-actions" style="margin-top:6px;">
             <a class="e6-split-link" href="#" onclick="apAddSplitRow();return false;">+ Add method</a>
@@ -3786,7 +3807,7 @@ three shapes.
                     <div class="section-title">Deduction entries</div>
                 </div>
                 <div style="padding:14px 20px;font-size:0.85rem;">
-                    <div style="margin-bottom:10px;color:#64748b;">{{ ledger_deduction_entries }} deduction{{ ledger_deduction_entries|pluralize }} · {{ ledger_addition_entries }} addition{{ ledger_addition_entries|pluralize }} across all employees</div>
+                    <div style="margin-bottom:10px;color:#78716c;">{{ ledger_deduction_entries }} deduction{{ ledger_deduction_entries|pluralize }} · {{ ledger_addition_entries }} addition{{ ledger_addition_entries|pluralize }} across all employees</div>
                     {% for cat in ledger_deduction_categories %}
                     <div style="display:flex;justify-content:space-between;padding:4px 0;">
                         <span class="muted">{{ cat.label }}</span>
@@ -3805,7 +3826,7 @@ three shapes.
                     <div class="section-title">Carryover balances</div>
                 </div>
                 <div style="padding:14px 20px;font-size:0.85rem;">
-                    <div style="margin-bottom:10px;color:#64748b;">{{ carryover_pending_count }} pending / partial balance{{ carryover_pending_count|pluralize }} of {{ ledger_carryovers_count }} total record{{ ledger_carryovers_count|pluralize }}</div>
+                    <div style="margin-bottom:10px;color:#78716c;">{{ carryover_pending_count }} pending / partial balance{{ carryover_pending_count|pluralize }} of {{ ledger_carryovers_count }} total record{{ ledger_carryovers_count|pluralize }}</div>
                     <div style="display:flex;justify-content:space-between;padding:4px 0;">
                         <span class="muted">Outstanding (AED)</span>
                         <span style="font-weight:600;">AED {{ carryover_pending_aed|floatformat:2|intcomma }}</span>
@@ -3840,7 +3861,7 @@ three shapes.
             </div>
             <div style="flex:1;min-width:0;">
                 <div class="modal-title" id="confirmModalTitle" style="margin-bottom:6px;">Confirm</div>
-                <div id="confirmModalMessage" style="font-size:0.85rem;color:#475569;line-height:1.55;white-space:pre-line;"></div>
+                <div id="confirmModalMessage" style="font-size:0.85rem;color:#57534E;line-height:1.55;white-space:pre-line;"></div>
             </div>
         </div>
         <div id="confirmModalReasonWrap" style="display:none;margin-bottom:14px;">
@@ -4623,7 +4644,7 @@ function confirmDialog(title, message, { okLabel = 'Confirm', danger = true, ask
     const okBtn = document.getElementById('confirmModalOkBtn');
     okBtn.textContent = okLabel;
     okBtn.className = 'btn ' + (danger ? 'btn-danger' : 'btn-primary');
-    document.getElementById('confirmModalIcon').style.background = danger ? '#fee2e2' : '#dbeafe';
+    document.getElementById('confirmModalIcon').style.background = danger ? '#fee2e2' : '#ffedd5';
     document.getElementById('confirmModalIcon').style.color = danger ? '#dc2626' : '#C2410C';
     openModal('confirmModal');
     return new Promise(resolve => { _confirmModalResolver = resolve; });
@@ -4658,12 +4679,12 @@ async function loadExistingAdjustments(empId, empType) {
         if (!data.adjustments.length) { listEl.innerHTML = '<div class="muted" style="font-size:0.82rem;">No adjustments for this month.</div>'; return; }
         const esc = s => (s || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
         listEl.innerHTML = data.adjustments.map(adj => `
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:9px 10px;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:6px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:9px 10px;border:1px solid #e7e5e4;border-radius:8px;margin-bottom:6px;">
                 <div style="flex:1;min-width:0;">
                     <span style="display:inline-block;padding:1px 8px;border-radius:20px;font-size:0.65rem;font-weight:700;letter-spacing:0.3px;${adj.type === 'incentive' ? 'background:#dcfce7;color:#15803d;' : 'background:#fee2e2;color:#991b1b;'}">${adj.type === 'incentive' ? 'INCENTIVE' : 'REDUCTION'}</span>
                     <strong style="font-family:monospace;margin-left:6px;">${adj.amount.toFixed(2)}</strong>
-                    <div style="font-size:0.78rem;color:#64748b;margin-top:3px;word-break:break-word;">${esc(adj.reason)}</div>
-                    <div style="font-size:0.68rem;color:#94a3b8;margin-top:2px;">${adj.created_at}</div>
+                    <div style="font-size:0.78rem;color:#78716c;margin-top:3px;word-break:break-word;">${esc(adj.reason)}</div>
+                    <div style="font-size:0.68rem;color:#a8a29e;margin-top:2px;">${adj.created_at}</div>
                 </div>
                 ${adj.can_delete
                     ? `<button type="button" class="adj-del" title="Delete this adjustment" onclick="deleteAdjustment(${adj.id})">&times;</button>`
@@ -5347,7 +5368,7 @@ function openBankModal(empId, empType, empName) {
     document.getElementById('bankEmpName').textContent = empName;
 
     const list = document.getElementById('bankSubmissionsList');
-    list.innerHTML = '<div style="color:#94a3b8;font-size:0.85rem;">Loading...</div>';
+    list.innerHTML = '<div style="color:#a8a29e;font-size:0.85rem;">Loading...</div>';
     openModal('bankModal');
 
     fetch(`/payroll/api/submissions/${empType}/${empId}/?month=${SELECTED_MONTH}&year=${SELECTED_YEAR}`)
@@ -5361,15 +5382,15 @@ function openBankModal(empId, empType, empName) {
             });
 
             const header = `
-                <div style="display:flex;justify-content:flex-end;gap:8px;padding:4px 0;font-size:0.75rem;color:#94a3b8;font-weight:600;">
+                <div style="display:flex;justify-content:flex-end;gap:8px;padding:4px 0;font-size:0.75rem;color:#a8a29e;font-weight:600;">
                     <span style="width:90px;text-align:center;">Submitted</span>
                     <span style="width:90px;text-align:center;">Approved</span>
                 </div>`;
             list.innerHTML = BANKS.length ? header + BANKS.map(b => `
-                <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #f1f5f9;">
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #f5f5f4;">
                     <div>
                         <div style="font-weight:600;font-size:0.875rem;">${b.name}</div>
-                        <div style="font-size:0.75rem;color:#94a3b8;">AED ${b.rate}/account${b.inr_rate ? ` · INR ${b.inr_rate}/account` : ''}</div>
+                        <div style="font-size:0.75rem;color:#a8a29e;">AED ${b.rate}/account${b.inr_rate ? ` · INR ${b.inr_rate}/account` : ''}</div>
                     </div>
                     <div style="display:flex;gap:8px;">
                         <input type="number" class="form-control" style="width:90px;text-align:center;"
@@ -5380,7 +5401,7 @@ function openBankModal(empId, empType, empName) {
                                data-approved-bank-id="${b.id}" value="${approvedMap[b.id] || 0}" min="0">
                     </div>
                 </div>
-            `).join('') : '<div style="color:#94a3b8;">No active banks configured.</div>';
+            `).join('') : '<div style="color:#a8a29e;">No active banks configured.</div>';
         });
 }
 
@@ -5889,9 +5910,9 @@ function openPaidDetail(empId, empType) {
     const fmtI = v => (v == null ? '—' : Number(v).toLocaleString('en-US', {maximumFractionDigits:0}));
 
     const row = (label, val, cls='') =>
-        `<tr><td style="padding:5px 8px;color:#64748b;white-space:nowrap;">${label}</td><td class="num ${cls}" style="padding:5px 8px;text-align:right;font-family:monospace;">${val}</td></tr>`;
+        `<tr><td style="padding:5px 8px;color:#78716c;white-space:nowrap;">${label}</td><td class="num ${cls}" style="padding:5px 8px;text-align:right;font-family:monospace;">${val}</td></tr>`;
     const sep = label =>
-        `<tr><td colspan="2" style="padding:8px 8px 4px;font-weight:700;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.5px;color:#C2410C;border-top:1px solid #f1f5f9;">${label}</td></tr>`;
+        `<tr><td colspan="2" style="padding:8px 8px 4px;font-weight:700;font-size:0.78rem;text-transform:uppercase;letter-spacing:0.5px;color:#C2410C;border-top:1px solid #f5f5f4;">${label}</td></tr>`;
 
     let bankRows = '';
     if (s.bank_submissions) {
@@ -6117,22 +6138,22 @@ function openDeductionBreakdown(empType, empId) {
     Object.entries(dedLabels).forEach(([k, label]) => {
         const v = items[k];
         if (v && v !== 0) {
-            rows += `<tr><td style="padding:6px 8px;color:#64748b;">${label}</td><td class="num val-negative" style="padding:6px 8px;text-align:right;font-family:monospace;">− ${curr} ${fmt(v)}</td></tr>`;
+            rows += `<tr><td style="padding:6px 8px;color:#78716c;">${label}</td><td class="num val-negative" style="padding:6px 8px;text-align:right;font-family:monospace;">− ${curr} ${fmt(v)}</td></tr>`;
         }
     });
     if (carryoverIn > 0) {
         rows += `<tr><td style="padding:6px 8px;color:#7c3aed;">Carryover In</td><td class="num" style="padding:6px 8px;text-align:right;font-family:monospace;color:#7c3aed;">− ${curr} ${fmt(carryoverIn)}</td></tr>`;
     }
     if (!rows) {
-        rows = `<tr><td colspan="2" style="padding:10px 8px;color:#94a3b8;">No itemized entries — deduction is attendance-based only.</td></tr>`;
+        rows = `<tr><td colspan="2" style="padding:10px 8px;color:#a8a29e;">No itemized entries — deduction is attendance-based only.</td></tr>`;
     }
 
     document.getElementById('dedBreakdownTitle').textContent = `${rec.name} — Deduction Breakdown`;
     document.getElementById('dedBreakdownContent').innerHTML = `
         <table style="width:100%;border-collapse:collapse;">
             ${rows}
-            <tr><td style="padding:8px 8px 6px;font-weight:700;border-top:1px solid #f1f5f9;">Total</td>
-                <td class="num val-negative" style="padding:8px 8px 6px;text-align:right;font-family:monospace;font-weight:700;border-top:1px solid #f1f5f9;">− ${curr} ${fmt(rec.total_deductions)}</td></tr>
+            <tr><td style="padding:8px 8px 6px;font-weight:700;border-top:1px solid #f5f5f4;">Total</td>
+                <td class="num val-negative" style="padding:8px 8px 6px;text-align:right;font-family:monospace;font-weight:700;border-top:1px solid #f5f5f4;">− ${curr} ${fmt(rec.total_deductions)}</td></tr>
         </table>
     `;
     openModal('dedBreakdownModal');

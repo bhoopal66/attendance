@@ -178,20 +178,20 @@ from the context entirely, so there is nothing in this markup to hide.
 </div>
 
 <style>
-.cmp-role { font-size:0.72rem; color:#64748b; margin-right:8px; }
-.cmp-sub { font-size:0.8rem; font-weight:700; color:#334155; margin:18px 0 8px; }
-.cmp-note { font-weight:400; color:#94a3b8; font-size:0.72rem; margin-left:6px; }
-.cmp-note-block { font-size:0.78rem; color:#64748b; background:#f8fafc; border:1px solid #e2e8f0;
+.cmp-role { font-size:0.72rem; color:#78716c; margin-right:8px; }
+.cmp-sub { font-size:0.8rem; font-weight:700; color:#44403C; margin:18px 0 8px; }
+.cmp-note { font-weight:400; color:#a8a29e; font-size:0.72rem; margin-left:6px; }
+.cmp-note-block { font-size:0.78rem; color:#78716c; background:#fafaf9; border:1px solid #e7e5e4;
     border-radius:8px; padding:10px 12px; margin-top:14px; line-height:1.5; }
-.cmp-empty { font-size:0.82rem; color:#475569; background:#fffbeb; border:1px solid #fde68a;
+.cmp-empty { font-size:0.82rem; color:#57534E; background:#fffbeb; border:1px solid #fde68a;
     border-radius:8px; padding:12px 14px; line-height:1.6; }
 .cmp-table { width:100%; border-collapse:collapse; font-size:0.8rem; }
 .cmp-table th { text-align:left; font-size:0.7rem; text-transform:uppercase; letter-spacing:0.4px;
-    color:#64748b; border-bottom:1px solid #e2e8f0; padding:6px 8px; }
-.cmp-table td { padding:8px; border-bottom:1px solid #f1f5f9; }
+    color:#78716c; border-bottom:1px solid #e7e5e4; padding:6px 8px; }
+.cmp-table td { padding:8px; border-bottom:1px solid #f5f5f4; }
 .cmp-mono { font-family:ui-monospace,Menlo,Consolas,monospace; letter-spacing:0.5px; }
 .cmp-reveal { margin-left:8px; font-size:0.68rem; padding:2px 8px; border-radius:20px;
-    border:1px solid #dbe3ec; background:#f8fafc; color:#475569; cursor:pointer; }
+    border:1px solid #dbe3ec; background:#fafaf9; color:#57534E; cursor:pointer; }
 .cmp-reveal:hover { background:#eef2f7; }
 .cmp-pill { display:inline-block; padding:2px 9px; border-radius:20px; font-size:0.68rem; font-weight:700; }
 .cmp-expired { background:#fee2e2; color:#991b1b; }
@@ -199,31 +199,31 @@ from the context entirely, so there is nothing in this markup to hide.
 .cmp-tier60  { background:#fef3c7; color:#92400e; }
 .cmp-tier90  { background:#fef9c3; color:#854d0e; }
 .cmp-valid   { background:#dcfce7; color:#15803d; }
-.cmp-missing { color:#94a3b8; font-style:italic; }
-.cmp-grey  { background:#f1f5f9; color:#475569; }
+.cmp-missing { color:#a8a29e; font-style:italic; }
+.cmp-grey  { background:#f5f5f4; color:#57534E; }
 .cmp-amber { background:#fef3c7; color:#92400e; }
 .cmp-green { background:#dcfce7; color:#15803d; }
-.cmp-days { font-size:0.68rem; color:#94a3b8; margin-left:5px; }
-.cmp-na { color:#cbd5e1; }
+.cmp-days { font-size:0.68rem; color:#a8a29e; margin-left:5px; }
+.cmp-na { color:#d6d3d1; }
 .cmp-tick { color:#15803d; font-size:0.75rem; }
 .cmp-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; }
-.cmp-field { background:#f8fafc; border:1px solid #eef2f7; border-radius:8px; padding:10px 12px; }
-.cmp-label { font-size:0.68rem; text-transform:uppercase; letter-spacing:0.4px; color:#64748b; margin-bottom:4px; }
-.cmp-value { font-size:0.85rem; color:#0f172a; }
+.cmp-field { background:#fafaf9; border:1px solid #eef2f7; border-radius:8px; padding:10px 12px; }
+.cmp-label { font-size:0.68rem; text-transform:uppercase; letter-spacing:0.4px; color:#78716c; margin-bottom:4px; }
+.cmp-value { font-size:0.85rem; color:#1c1917; }
 .cmp-warn { font-size:0.7rem; color:#b45309; margin-top:5px; line-height:1.45; }
 .cmp-banks { display:flex; flex-wrap:wrap; gap:8px; }
-.cmp-bank { font-size:0.75rem; padding:4px 10px; border-radius:20px; background:#eef2ff; color:#3730a3; }
+.cmp-bank { font-size:0.75rem; padding:4px 10px; border-radius:20px; background:#f5f3ff; color:#3730a3; }
 .cmp-bank-primary { background:#4338ca; color:#fff; font-weight:600; }
 .cmp-form { margin-top:4px; }
 .cmp-form select, .cmp-form input[type=text], .cmp-form input[type=date] {
-    width:100%; padding:7px 9px; border:1px solid #e2e8f0; border-radius:6px; font-size:0.8rem; }
+    width:100%; padding:7px 9px; border:1px solid #e7e5e4; border-radius:6px; font-size:0.8rem; }
 .cmp-form-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:14px; }
-.cmp-save { padding:8px 16px; border-radius:8px; border:1px solid #1D4ED8; background:#1D4ED8;
+.cmp-save { padding:8px 16px; border-radius:8px; border:1px solid #EA580C; background:#EA580C;
     color:#fff; font-size:0.8rem; cursor:pointer; }
 .cmp-confirm { padding:8px 16px; border-radius:8px; border:1px solid #bbf7d0; background:#f0fdf4;
     color:#166534; font-size:0.8rem; cursor:pointer; }
-.cmp-form-note { font-size:0.72rem; color:#94a3b8; flex:1; min-width:220px; line-height:1.45; }
-.cmp-msg { font-size:0.78rem; color:#64748b; margin-top:10px; }
+.cmp-form-note { font-size:0.72rem; color:#a8a29e; flex:1; min-width:220px; line-height:1.45; }
+.cmp-msg { font-size:0.78rem; color:#78716c; margin-top:10px; }
 .cmp-msg-bad { color:#b91c1c; }
 
 /* Dark mode — this include ships its own .cmp-* classes rather than
