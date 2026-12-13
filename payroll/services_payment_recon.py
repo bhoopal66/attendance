@@ -221,3 +221,37 @@ def match_statement(app_refs, lines):
             status = 'Matched'
         result.append({'ref': ref, 'app': a, 'statement': b, 'status': status})
     return result
+
+
+def save_statement_lines(year, month, lines, statement, user, upload=None):
+    """Keep every statement line with the result its reference got
+    (bhoopal, 13 Dec 2026). `lines` are parse_statement()'s (ref, amount)
+    pairs in file order; `statement` is match_statement()'s result."""
+    from django.utils import timezone
+    from .models import BankStatementLine
+    by_ref = {s['ref']: s for s in statement}
+    now = timezone.now()
+    who = getattr(user, 'username', None) or str(user)
+    rows = [BankStatementLine(
+        upload=upload, year=year, month=month, line_no=n, reference=str(ref)[:200], amount=amt,
+        result=by_ref[ref]['status'], app_amount=by_ref[ref]['app'], checked_by=who, checked_at=now)
+        for n, (ref, amt) in enumerate(lines, start=1)]
+    BankStatementLine.objects.bulk_create(rows)
+    return rows
+
+
+def saved_checks(year, month):
+    """Statement checks kept for a month, newest first: one entry per check
+    with its lines."""
+    from .models import BankStatementLine
+    checks = {}
+    for line in (BankStatementLine.objects.filter(year=year, month=month)
+                 .select_related('upload').order_by('-checked_at', 'upload_id', 'line_no')):
+        key = (line.upload_id, line.checked_at, line.checked_by)
+        c = checks.setdefault(key, {'checked_at': line.checked_at, 'checked_by': line.checked_by,
+                                    'file_name': line.upload.file_name if line.upload else '',
+                                    'lines': [], 'not_matched': 0})
+        c['lines'].append(line)
+        if line.result != 'Matched':
+            c['not_matched'] += 1
+    return list(checks.values())

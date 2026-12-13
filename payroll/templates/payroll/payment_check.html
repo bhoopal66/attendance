@@ -21,7 +21,7 @@
             <form method="post" enctype="multipart/form-data">{% csrf_token %}
                 <input type="file" name="statement" accept=".csv,.xlsx,.xls" required aria-label="Bank statement (Excel or CSV)">
                 <button class="tp-btn" type="submit">Check against statement</button>
-                <span class="tp-muted">The bank's Excel export (.xlsx or .xls) or a CSV, with a reference column (Reference, Description or Narration) and an amount column (Amount, Debit or Withdrawal). The account details above the table are skipped. Each check is kept in the upload register with its result; the file itself is not stored.</span>
+                <span class="tp-muted">The bank's Excel export (.xlsx or .xls) or a CSV, with a reference column (Reference, Description or Narration) and an amount column (Amount, Debit or Withdrawal). The account details above the table are skipped. Each check is kept in the upload register, and every statement line is saved with the result it got; the file itself is not stored.</span>
             </form>
             {% if statement %}
             <table class="tp-table" style="margin-top:10px;">
@@ -31,6 +31,21 @@
                     <td>{% if s.status == 'Matched' %}Matched{% else %}<strong style="color:#b91c1c;">{{ s.status }}</strong>{% endif %}</td></tr>
                 {% endfor %}
             </table>
+            {% endif %}
+            {% if saved_checks %}
+            <div class="tp-head" style="margin-top:14px;">Statement checks saved for this month</div>
+            {% for c in saved_checks %}
+            <details style="margin-top:6px;">
+                <summary>{{ c.checked_at|date:"d M Y H:i" }} by {{ c.checked_by }}{% if c.file_name %} · {{ c.file_name }}{% endif %} · {{ c.lines|length }} line{{ c.lines|length|pluralize }}, {% if c.not_matched %}<strong style="color:#b91c1c;">{{ c.not_matched }} not matched</strong>{% else %}all matched{% endif %}</summary>
+                <table class="tp-table" style="margin-top:6px;">
+                    <tr><th>Line</th><th>Reference</th><th>Amount on the statement</th><th>In the app</th><th>Result</th></tr>
+                    {% for l in c.lines %}
+                    <tr><td>{{ l.line_no }}</td><td>{{ l.reference }}</td><td>{{ l.amount }}</td><td>{{ l.app_amount|default_if_none:"—" }}</td>
+                        <td>{% if l.result == 'Matched' %}Matched{% else %}<strong style="color:#b91c1c;">{{ l.result }}</strong>{% endif %}</td></tr>
+                    {% endfor %}
+                </table>
+            </details>
+            {% endfor %}
             {% endif %}
         </div>
     </div>
