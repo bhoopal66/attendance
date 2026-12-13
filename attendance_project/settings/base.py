@@ -156,6 +156,13 @@ SUBMISSION_TRACKER_COUNTS_PATH = os.environ.get('SUBMISSION_TRACKER_COUNTS_PATH'
 # and the 9-digit routing code of the bank that sends the file.
 WPS_EMPLOYER_ID = os.environ.get('WPS_EMPLOYER_ID', '')
 WPS_EMPLOYER_BANK_ROUTING = os.environ.get('WPS_EMPLOYER_BANK_ROUTING', '')
+# Separate WPS file per visa provider (bhoopal, 13 Dec 2026): the provider's
+# 13-digit establishment ID (used when the employee has none of their own)
+# and the 9-digit routing code of the bank that sends that file.
+WPS_JUMBO_EMPLOYER_ID = os.environ.get('WPS_JUMBO_EMPLOYER_ID', '')
+WPS_JUMBO_BANK_ROUTING = os.environ.get('WPS_JUMBO_BANK_ROUTING', '')
+WPS_ONTIME_EMPLOYER_ID = os.environ.get('WPS_ONTIME_EMPLOYER_ID', '')
+WPS_ONTIME_BANK_ROUTING = os.environ.get('WPS_ONTIME_BANK_ROUTING', '')
 
 # Pay terms check and cutoff (payroll/services_pay_terms.py). Who gets the
 # monthly list of pay-term changes (comma-separated; kept in .env, not in the

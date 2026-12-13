@@ -683,6 +683,10 @@ Once a month's payroll is finalised, it can be frozen via `POST /payroll/api/fre
 - **Late corrections** (`payroll/services_corrections.py`, `PayCorrection`, migration `payroll 0056`): a change approved for a day in a month that is approved, frozen or paid keeps that month's figure; the difference is posted to the next open month as a pending entry for HR's check, and `moved_out_of` takes it off the source month in the dashboard, freeze and Mark as Paid. Uploads into a closed month are not covered.
 - **Salary is set on the Pay terms card only** (bhoopal, 13 Dec 2026); approving pay terms also sets the pay cycle (UAE 21st, outside UAE 1st). The profile Salary card only splits the salary on file.
 
+### WPS salary file
+
+`/payroll/wps/<year>/<month>/` (`views_wps.py`, `services_wps_sif.py`) builds the SIF only from `PayrollRun.sealed_figures`. In-house AED staff on Taamul's visa go in Taamul's file (one per establishment); staff on a **Jumbo or OnTime visa go in a separate file per provider** (bhoopal, 13 Dec 2026), under the provider's establishment ID and sending bank from `.env` (`WPS_JUMBO_EMPLOYER_ID`/`WPS_JUMBO_BANK_ROUTING`, `WPS_ONTIME_...`) or the employee's own establishment number — never Taamul's. A problem blocks only its own group's file. Remote staff are offshore contractors and are never in a WPS file. Pinned by `payroll/tests_wps_sif.py`.
+
 ## Git Workflow
 
 Main branch: `main`
