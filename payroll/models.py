@@ -2808,6 +2808,11 @@ class PmsActual(models.Model):
     source = models.CharField(max_length=8, choices=SOURCE_CHOICES, default='manual')
     entered_by = models.CharField(max_length=150, blank=True, default='')
     updated_at = models.DateTimeField(auto_now=True)
+    # Second-person check (bhoopal, 14 Dec 2026: every input is checked).
+    # Cleared whenever the value changes; freeze waits until every typed or
+    # imported actual is checked by someone other than who entered it.
+    checked_by = models.CharField(max_length=150, blank=True, default='')
+    checked_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['cycle', 'profile', 'kpi'],

@@ -103,6 +103,13 @@
 
 {% block content %}
 <div class="ssp-container">
+    {% if held_pending %}
+    <div style="background:#FEF3C7;border:1px solid #F59E0B;border-radius:8px;padding:10px 14px;margin-bottom:14px;">
+        <strong>Waiting for a second person:</strong>
+        {% for c in held_pending %}<div>{{ c.summary }} &middot; asked by {{ c.requested_by }}, {{ c.requested_at|date:"d M Y H:i" }}</div>{% endfor %}
+        <a href="{% url 'held_changes' %}">Open Held changes</a>
+    </div>
+    {% endif %}
 
     <!-- Page Header -->
     <div class="page-header">
@@ -428,6 +435,7 @@ async function saveModal() {
         });
         const data = await resp.json();
         if (data.success) {
+            if (data.held) alert(data.message);
             closeModal();
             location.reload();
         } else {
@@ -449,7 +457,9 @@ async function confirmDelete(id, name) {
         headers: { 'X-CSRFToken': getCsrf() },
     });
     const data = await resp.json();
-    if (data.success) {
+    if (data.success && data.held) {
+        alert(data.message);
+    } else if (data.success) {
         const card = document.getElementById(`card-${id}`);
         if (card) card.remove();
         // Show empty state if no cards left

@@ -168,7 +168,7 @@ def header_facts(employee, today=None):
         field = ('employee' if employee.__class__.__name__ == 'Employee'
                  else 'remote_employee')
         open_rows = list(Recoverable.objects.filter(**{field: employee})
-                         .exclude(status='settled'))
+                         .exclude(status__in=('settled',) + Recoverable.NOT_CHECKED))
         total = sum(float(getattr(r, 'outstanding_amount', 0) or 0) for r in open_rows)
         facts.append({'key': 'Recoverables',
                       'value': _fmt_money(total, currency) if open_rows else _fmt_money(0, currency),

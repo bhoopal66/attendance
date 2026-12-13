@@ -681,6 +681,7 @@
         btn.disabled = true;
         try {
             const d = await post('{% url "rule_save" %}', payload);
+            if (d.held) { closeRule(); toast(d.message); return; }
             const i = RULES.findIndex(x => x.id === d.rule.id);
             if (i >= 0) RULES[i] = d.rule; else RULES.push(d.rule);
             RULES.sort((a,b) => (b.is_active - a.is_active) || a.name.localeCompare(b.name));
@@ -701,6 +702,7 @@
             `From now on this applies to new deductions and loan activations.`)) return;
         try {
             const d = await post('{% url "rule_toggle" %}', {id: id});
+            if (d.held) { toast(d.message); return; }
             r.is_active = d.is_active; render();
             toast(d.is_active ? 'Rule active.' : 'Rule deactivated — nothing is enforced by it now.');
         } catch (e) { toast(e.message, 'error'); }
@@ -710,7 +712,8 @@
         const r = RULES.find(x => x.id === id);
         if (!r || !confirm(`Delete "${r.name}" permanently?`)) return;
         try {
-            await post('{% url "rule_delete" %}', {id: id});
+            const d = await post('{% url "rule_delete" %}', {id: id});
+            if (d.held) { toast(d.message); return; }
             RULES = RULES.filter(x => x.id !== id); render();
             toast('Rule deleted.');
         } catch (e) { toast(e.message, 'error'); }

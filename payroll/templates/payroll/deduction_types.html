@@ -748,6 +748,7 @@
         btn.disabled = true;
         try {
             const data = await post('{% url "deduction_type_save" %}', payload);
+            if (data.held) { closeModal(); toast(data.message); return; }
             const i = TYPES.findIndex(x => x.id === data.type.id);
             if (i >= 0) { TYPES[i] = data.type; } else { TYPES.push(data.type); }
             TYPES.sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
@@ -775,6 +776,7 @@
         }
         try {
             const data = await post('{% url "deduction_type_toggle" %}', {id: id});
+            if (data.held) { toast(data.message); return; }
             t.is_active = data.is_active;
             render();
             toast(t.is_active ? 'Type activated.' : 'Type deactivated.');
@@ -792,7 +794,8 @@
         if (!t) return;
         if (!confirm('Delete "' + t.name + '" permanently? This cannot be undone.')) return;
         try {
-            await post('{% url "deduction_type_delete" %}', {id: id});
+            const data = await post('{% url "deduction_type_delete" %}', {id: id});
+            if (data.held) { closeModal(); toast(data.message); return; }
             TYPES = TYPES.filter(x => x.id !== id);
             render();
             closeModal();

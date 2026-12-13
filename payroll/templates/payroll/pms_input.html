@@ -63,6 +63,14 @@ table.grid { width:100%; border-collapse:collapse; font-size:.8rem; }
     </div>
   </div>
 
+  <div class="pms-bar">
+    <span>Second-person check: <b>{{ waiting.actuals }}</b> actual(s) and <b>{{ waiting.targets }}</b>
+      target(s) still wait. The month can't freeze until both are 0. Nobody checks their own figure.</span>
+    {% if editable and may_manage and waiting.actuals %}
+      <button type="button" class="btn-pms" onclick="checkActuals()">Check actuals</button>
+    {% endif %}
+  </div>
+
   <div class="grid-card">
     <table class="grid">
       <thead><tr>
@@ -106,6 +114,13 @@ table.grid { width:100%; border-collapse:collapse; font-size:.8rem; }
 <script>
 const PMS_CSRF = '{{ csrf_token }}';
 const SAVE_URL = '{% url "pms_actual_save" cycle.id %}';
+const CHECK_URL = '{% url "pms_actuals_check" cycle.id %}';
+async function checkActuals() {
+  const resp = await fetch(CHECK_URL, {method:'POST', headers:{'X-CSRFToken': PMS_CSRF}});
+  const j = await resp.json();
+  if (j.ok) { pmsFlash(true, j.checked + ' checked' + (j.left_own ? ', ' + j.left_own + ' of your own left for someone else' : '') + '.'); setTimeout(() => location.reload(), 900); }
+  else { pmsFlash(false, j.error); }
+}
 function pmsFlash(ok, msg) {
   const el = document.getElementById('pmsFlash');
   el.className = 'pms-flash ' + (ok ? 'ok' : 'err');

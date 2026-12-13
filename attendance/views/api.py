@@ -316,6 +316,9 @@ def approve_early_leave(request, request_id):
 
     if early_leave.status != 'pending':
         return JsonResponse({'success': False, 'error': 'Request already processed'})
+    from .leave_management import OWN_REQUEST, _own
+    if _own(request.user, early_leave):
+        return JsonResponse({'success': False, 'error': OWN_REQUEST}, status=403)
 
     if early_leave.employee:
         new_first_in = request.POST.get('new_first_in', '').strip()
@@ -361,6 +364,7 @@ def approve_early_leave(request, request_id):
     early_leave.status = 'approved'
     early_leave.reviewed_at = timezone.now()
     early_leave.save()
+    _audit_on_duty(request.user, early_leave, 'On-duty request approved')
 
     logger.info(
         "Early leave approved: request_id=%s by %s",
@@ -384,12 +388,16 @@ def decline_early_leave(request, request_id):
     if early_leave.status != 'pending':
         return JsonResponse({'success': False, 'error': 'Request already processed'})
 
+    from .leave_management import OWN_REQUEST, _own
+    if _own(request.user, early_leave):
+        return JsonResponse({'success': False, 'error': OWN_REQUEST}, status=403)
     admin_notes = request.POST.get('admin_notes', '').strip()
 
     early_leave.status = 'rejected'
     early_leave.admin_notes = admin_notes
     early_leave.reviewed_at = timezone.now()
     early_leave.save()
+    _audit_on_duty(request.user, early_leave, 'On-duty request declined')
 
     logger.info(
         "Early leave declined: request_id=%s by %s",
@@ -411,7 +419,10 @@ def approve_all_on_duty(request):
     now = timezone.now()
     approved_count = 0
 
+    from .leave_management import _own
     for early_leave in pending:
+        if _own(request.user, early_leave):
+            continue   # nobody approves their own request
         if early_leave.employee:
             first_in_time = early_leave.leaving_time
             last_out_time = early_leave.return_time
@@ -445,6 +456,7 @@ def approve_all_on_duty(request):
         early_leave.status = 'approved'
         early_leave.reviewed_at = now
         early_leave.save()
+        _audit_on_duty(request.user, early_leave, 'On-duty request approved (approve all)')
         approved_count += 1
 
     logger.info(
@@ -611,3 +623,13 @@ def update_remote_attendance(request):
     except Exception:
         logger.exception("Error updating remote attendance")
         return JsonResponse({'error': 'An internal error occurred.'}, status=500)
+
+
+def _audit_on_duty(user, req, note):
+    """Every on-duty decision is logged with who and when (bhoopal, 13 Dec 2026)."""
+    person = req.employee or req.remote_employee
+    log_audit(user.username, 'update', req,
+              changes={'status': ['pending', req.status],
+                       'approved_first_in': [None, str(req.approved_first_in or '')],
+                       'approved_last_out': [None, str(req.approved_last_out or '')]},
+              note=f'{note}: {getattr(person, "name", "?")} {req.request_date}')

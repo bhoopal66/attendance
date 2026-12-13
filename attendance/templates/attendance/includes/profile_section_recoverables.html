@@ -113,6 +113,7 @@
                         <th>Status</th>
                         <th>Notes</th>
                         <th>Added By</th>
+                        <th>HR check</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -139,7 +140,15 @@
                             </span>
                         </td>
                         <td class="rec-notes-cell">{{ rec.notes|default:"—" }}</td>
-                        <td class="rec-added-cell">{{ rec.created_by }}</td>
+                        <td class="rec-added-cell">{{ rec.created_by }}<div class="rec-notes-cell">{{ rec.created_at|date:"d M Y H:i" }}</div></td>
+                        <td class="rec-added-cell">
+                            {% if rec.status == 'pending' %}
+                                <button type="button" class="btn-edit-section" onclick="checkRecoverable({{ rec.pk }}, 'confirm')">Confirm</button>
+                                <button type="button" class="btn-edit-section" onclick="checkRecoverable({{ rec.pk }}, 'reject')">Reject</button>
+                            {% elif rec.checked_by %}
+                                {{ rec.checked_by }}<div class="rec-notes-cell">{{ rec.checked_at|date:"d M Y H:i" }}{% if rec.check_note %} · {{ rec.check_note }}{% endif %}</div>
+                            {% else %}—{% endif %}
+                        </td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -180,6 +189,25 @@
 
     </div>
 </div>
+
+<script>
+async function checkRecoverable(id, decision) {
+    let reason = '';
+    if (decision === 'reject') {
+        reason = prompt('Reason for rejecting this recoverable:') || '';
+        if (!reason.trim()) return;
+    }
+    const fd = new FormData();
+    fd.append('recoverable_id', id);
+    fd.append('decision', decision);
+    fd.append('reason', reason);
+    const resp = await fetch(PROFILE_URL + '?section=recoverable_check', {
+        method: 'POST', body: fd, headers: { 'X-CSRFToken': CSRF }});
+    const data = await resp.json();
+    showToast(data.ok ? (data.message || 'Done') : (data.error || 'Failed'), data.ok ? 'success' : 'error');
+    if (data.ok) setTimeout(() => location.reload(), 700);
+}
+</script>
 
 <style>
 /* ── Recoverable Section ───────────────────────────────────────────────────── */

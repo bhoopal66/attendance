@@ -72,6 +72,7 @@ def mark_lost(asset, actor, recovery_amount=None, currency='AED', reason=''):
             recovery_start_year=asset.issued_date.year if asset.issued_date else 0,
             recovery_start_month=asset.issued_date.month if asset.issued_date else 1,
             notes=reason, created_by=actor or '',
+            status='pending',   # counts once HR (not the actor) checks it on the profile
         )
         asset.recoverable = rec
         update_fields.append('recoverable')

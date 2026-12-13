@@ -184,6 +184,11 @@ def freeze(cycle, actor=''):
     the TL metrics derived from them, then the TLs."""
     if cycle.status not in ('open', 'input'):
         raise ValidationError('Cycle is %s — only an open or input cycle can freeze.' % cycle.status)
+    waiting = waiting_checks(cycle)
+    if waiting['targets'] or waiting['actuals']:
+        raise ValidationError(
+            'Cannot freeze yet: %d target(s) await approval and %d actual(s) await '
+            "a second person's check." % (waiting['targets'], waiting['actuals']))
     n = _compute(cycle)
     while cycle.status != 'frozen':
         cycle.advance(actor=actor)
@@ -492,3 +497,64 @@ def _audit(actor, action, cycle, note):
         log_audit(actor=actor or 'system', action=action, instance=cycle, note=note)
     except Exception:                                           # noqa: BLE001
         logger.exception('pms audit failed: %s', action)
+
+
+# ───────────────────────────────── second-person checks on inputs (14 Dec) ──
+# bhoopal's standing rule: every input and every edit is checked by a second
+# person and audited with a time stamp. Targets already carry approved_by
+# (cleared on change); actuals get the same treatment here.
+
+def waiting_checks(cycle):
+    """Counts of targets not approved and typed/imported actuals not checked.
+    Derived actuals are the engine's own output and need no check."""
+    from payroll.models import PmsActual, PmsTarget
+    return {
+        'targets': PmsTarget.objects.filter(cycle=cycle, approved_at__isnull=True).count(),
+        'actuals': (PmsActual.objects.filter(cycle=cycle, checked_at__isnull=True)
+                    .exclude(source='derived').count()),
+    }
+
+
+def record_actual(cycle, profile, kpi, value, source, actor):
+    """The one writer for a typed or imported actual. A changed value clears
+    any earlier check, and every change is audited with old and new values."""
+    from payroll.models import PmsActual
+    obj = PmsActual.objects.filter(cycle=cycle, profile=profile, kpi=kpi).first()
+    old = obj.actual_value if obj else None
+    if obj is not None and old == value and obj.source == source:
+        return obj
+    if obj is None:
+        obj = PmsActual(cycle=cycle, profile=profile, kpi=kpi)
+    obj.actual_value = value
+    obj.source = source
+    obj.entered_by = actor
+    obj.checked_by = ''
+    obj.checked_at = None
+    obj.save()
+    try:
+        from attendance.audit import log_audit
+        log_audit(actor=actor or 'system',
+                  action='create' if old is None else 'update', instance=obj,
+                  changes={'actual_value': [None if old is None else str(old), str(value)]},
+                  note='PMS actual (%s) %s / %s' % (source, profile.display_name, kpi.label))
+    except Exception:                                           # noqa: BLE001
+        logger.exception('pms actual audit failed')
+    return obj
+
+
+@transaction.atomic
+def check_actuals(cycle, actor):
+    """Mark every unchecked typed/imported actual as checked by actor, except
+    the ones actor entered: nobody checks their own figure. Returns
+    (checked, skipped_own)."""
+    from django.utils import timezone
+    from payroll.models import PmsActual
+    if cycle.status not in ('open', 'input'):
+        raise ValidationError('The cycle is %s.' % cycle.status)
+    qs = (PmsActual.objects.select_for_update()
+          .filter(cycle=cycle, checked_at__isnull=True).exclude(source='derived'))
+    own = qs.filter(entered_by=actor).count()
+    n = qs.exclude(entered_by=actor).update(checked_by=actor, checked_at=timezone.now())
+    _audit(actor, 'pms.actuals.check', cycle,
+           '%d actuals checked, %d left for someone else (entered by %s)' % (n, own, actor))
+    return n, own

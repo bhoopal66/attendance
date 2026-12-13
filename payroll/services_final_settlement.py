@@ -131,7 +131,7 @@ def _outstanding_recoverables(employee, target_currency, year, month, notes):
     from .services import convert_amount
 
     rows = list(Recoverable.objects.filter(**_person_filter(employee))
-                .exclude(status__in=('settled', 'waived')))
+                .exclude(status__in=('settled', 'waived') + Recoverable.NOT_CHECKED))
     total = Decimal('0')
     skipped = 0
     for r in rows:

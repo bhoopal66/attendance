@@ -455,6 +455,45 @@ def _hr_pending(employee):
 
 # ── Section POST handlers ──────────────────────────────────────────────────────
 
+# Sections that edit fields on the employee row itself and had no audit
+# entry (bhoopal, 14 Dec 2026: every input and edit carries a dated audit).
+# The others write their own rows and audit them where they are saved.
+_FIELD_AUDITED_SECTIONS = ('personal', 'contact', 'identity', 'onboarding', 'first_week')
+# Identity numbers go into the audit masked to their last 4 characters, the
+# same way bank account numbers are.
+_MASKED_FIELDS = ('national_id', 'passport_number')
+
+
+def _field_snapshot(emp):
+    snap = {}
+    for f in emp._meta.concrete_fields:
+        val = getattr(emp, f.attname)
+        if f.get_internal_type() in ('FileField', 'ImageField'):
+            val = val.name or None
+        snap[f.attname] = val
+    return snap
+
+
+def _mask(val):
+    if val in (None, ''):
+        return val
+    val = str(val)
+    return '****' + val[-4:] if len(val) > 4 else '****'
+
+
+def _audit_field_edit(request, emp, section, before):
+    from ..audit import diff_fields
+    changes = diff_fields(before, _field_snapshot(emp))
+    changes.pop('updated_at', None)
+    if not changes:
+        return
+    for key in _MASKED_FIELDS:
+        if key in changes:
+            changes[key] = [_mask(changes[key][0]), _mask(changes[key][1])]
+    log_audit(_actor(request), AuditLog.ACTION_UPDATE, emp, changes=changes,
+              note=f'Profile {section} edited for {emp.name} ({_identifier(emp)})'[:255])
+
+
 def _handle_section_post(request, employee):
     section = request.GET.get('section', '')
     handlers = {
@@ -467,6 +506,7 @@ def _handle_section_post(request, employee):
         'cost':         _save_cost,
         'document':     _save_document,
         'recoverable':  _save_recoverable,
+        'recoverable_check': _check_recoverable,
         'onboarding':   _save_onboarding,
         'first_week':   _save_first_week,
         'compliance':   _save_compliance,
@@ -482,8 +522,11 @@ def _handle_section_post(request, employee):
         return JsonResponse({'ok': False, 'error': f'Unknown section: {section}'}, status=400)
 
     try:
+        before = _field_snapshot(employee) if section in _FIELD_AUDITED_SECTIONS else None
         result = handler(request, employee)
         employee.save()
+        if before is not None:
+            _audit_field_edit(request, employee, section, before)
         body = {'ok': True, 'completeness': employee.profile_completeness}
         if isinstance(result, dict):
             body.update(result)
@@ -876,36 +919,49 @@ def _save_cost(request, emp):
             return Decimal('0')
 
     effective_from = _get(request, 'effective_from') or str(date.today())
-    created_by     = request.user.username if request.user.is_authenticated else 'system'
-
-    new_cost = EmployerCostSetup.objects.create(
-        **_scope(emp),
-        effective_from=effective_from,
-        manpower_monthly_fee=_dec('manpower_monthly_fee'),
-        visa_amortisation_monthly=_dec('visa_amortisation_monthly'),
-        visa_status_change_amortisation=_dec('visa_status_change_amortisation'),
-        medical_insurance_monthly=_dec('medical_insurance_monthly'),
-        eos_provision_monthly=_dec('eos_provision_monthly'),
-        leave_salary_provision_monthly=_dec('leave_salary_provision_monthly'),
-        air_ticket_provision_monthly=_dec('air_ticket_provision_monthly'),
-        recruitment_cost_allocation=_dec('recruitment_cost_allocation'),
-        other_cost_monthly=_dec('other_cost_monthly'),
-        notes=_get(request, 'notes'),
-        created_by=created_by,
-    )
-    # _save_cost does not call emp.save() on extra fields — EmployerCostSetup
-    # is a standalone record, not a field on Employee itself.
-
-    # Phase 13 — audit trail
     try:
-        from ..audit import log_audit
-        from ..models import AuditLog
-        log_audit(
-            actor=created_by, action=AuditLog.ACTION_CREATE, instance=new_cost,
-            note=f'Employer cost setup for {emp.name} ({_identifier(emp)}), total AED {new_cost.total_monthly_cost:,.2f}',
-        )
-    except Exception:
-        pass
+        date.fromisoformat(effective_from)
+    except ValueError:
+        raise ValueError('Effective from must be a date.')
+    fields = {k: str(_dec(k)) for k in COST_FIELDS}
+    fields.update(effective_from=effective_from, notes=_get(request, 'notes'))
+    total = sum(Decimal(fields[k]) for k in COST_FIELDS)
+    # Employer cost feeds profitability, so a new revision waits for a second
+    # person (bhoopal's standing rule, 13 Dec 2026) and is written on approval.
+    from ..services_held_controls import hold_employer_cost
+    hold_employer_cost(emp, _kind(emp), fields, request.user,
+                       f'Employer cost for {emp.name} ({_identifier(emp)}) from {effective_from}: '
+                       f'AED {total:,.2f} a month')
+    return {'pending_approval': True,
+            'message': 'Saved as a request. The new employer cost takes effect once a second '
+                       'person approves it (Inbox, or Held changes).'}
+
+
+COST_FIELDS = ('manpower_monthly_fee', 'visa_amortisation_monthly', 'visa_status_change_amortisation',
+               'medical_insurance_monthly', 'eos_provision_monthly', 'leave_salary_provision_monthly',
+               'air_ticket_provision_monthly', 'recruitment_cost_allocation', 'other_cost_monthly')
+
+
+def _write_employer_cost(change, actor):
+    """Applier for a held employer cost revision: one new row, never an edit."""
+    from decimal import Decimal
+    from django.core.exceptions import ValidationError
+    from ..audit import log_audit
+    from ..models import AuditLog, Employee, RemoteEmployee
+    p = change.payload
+    model = Employee if p['kind'] == 'inhouse' else RemoteEmployee
+    emp = model.objects.filter(pk=p['id']).first()
+    if emp is None:
+        raise ValidationError('Employee not found.')
+    f = p['fields']
+    new_cost = EmployerCostSetup.objects.create(
+        **_scope(emp), effective_from=f['effective_from'], notes=f.get('notes', ''),
+        created_by=change.requested_by,
+        **{k: Decimal(f[k]) for k in COST_FIELDS})
+    log_audit(actor=actor, action=AuditLog.ACTION_CREATE, instance=new_cost,
+              changes={'asked_by': [None, change.requested_by]},
+              note=f'Employer cost setup for {emp.name} ({_identifier(emp)}), total AED '
+                   f'{new_cost.total_monthly_cost:,.2f} (approved)')
 
 
 def _save_document(request, emp):
@@ -937,6 +993,9 @@ def _save_document(request, emp):
         doc.file = request.FILES['file']
 
     doc.save()
+    log_audit(created_by, AuditLog.ACTION_CREATE, doc,
+              note=f'Document added for {emp.name} ({_identifier(emp)}): '
+                   f'{doc.document_type}, expires {doc.expiry_date or "-"}'[:255])
     # _save_document creates a standalone row — does NOT set fields on emp,
     # so the caller's emp.save() is a no-op for this section (harmless).
 
@@ -991,6 +1050,7 @@ def _save_recoverable(request, emp):
         recovery_start_month=_int('recovery_start_month', default=1),
         notes=_get(request, 'notes'),
         created_by=created_by,
+        status='pending',
     )
     rec.save()
     # _save_recoverable creates a standalone row — does NOT set fields on emp,
@@ -1002,10 +1062,43 @@ def _save_recoverable(request, emp):
         from ..models import AuditLog
         log_audit(
             actor=created_by, action=AuditLog.ACTION_CREATE, instance=rec,
-            note=f'Recoverable for {emp.name} ({_identifier(emp)}): {rec.currency} {rec.total_amount:,.2f}',
+            note=f'Recoverable for {emp.name} ({_identifier(emp)}): {rec.currency} {rec.total_amount:,.2f}, waiting for HR check',
         )
     except Exception:
         pass
+    return {'pending_approval': True,
+            'message': 'Saved. It counts once HR (not you) checks it.'}
+
+
+def _check_recoverable(request, emp):
+    """HR confirms or rejects a typed recoverable (bhoopal, 14 Dec 2026).
+    Same rule as hand deductions: HR's step, never the person who typed it,
+    never on one's own record. A rejection needs a reason. Audited."""
+    from django.utils import timezone
+    from payroll.services_deduction_confirm import confirm_refusal
+    rec = Recoverable.objects.get(pk=int(_get(request, 'recoverable_id')), **_scope(emp))
+    if rec.status != 'pending':
+        raise ValueError('This recoverable has already been checked.')
+    refusal = confirm_refusal(request.user, rec.created_by, rec)
+    if refusal:
+        raise ValueError(refusal)
+    decision = _get(request, 'decision')
+    reason = _get(request, 'reason')
+    if decision == 'reject' and not reason:
+        raise ValueError('Give a reason for rejecting.')
+    if decision not in ('confirm', 'reject'):
+        raise ValueError('Unknown decision.')
+    new_status = 'active' if decision == 'confirm' else 'rejected'
+    rec.status = new_status
+    rec.checked_by = _actor(request)
+    rec.checked_at = timezone.now()
+    rec.check_note = reason[:255]
+    rec.save()
+    log_audit(_actor(request), AuditLog.ACTION_UPDATE, rec,
+              changes={'status': ['pending', new_status]},
+              note=(f'Recoverable {"confirmed" if new_status == "active" else "rejected"} by HR '
+                    f'for {emp.name}. {reason}')[:255])
+    return {'message': 'Confirmed.' if new_status == 'active' else 'Rejected.'}
 
 
 def _save_onboarding(request, emp):
@@ -1103,7 +1196,7 @@ def _save_visa_cancel(request, emp):
 def _save_warning(request, emp):
     from ..services_warnings import issue_warning
 
-    issue_warning(
+    warning = issue_warning(
         emp, actor=_actor(request),
         severity=_get(request, 'severity'),
         category=_get(request, 'category') or 'other',
@@ -1114,6 +1207,8 @@ def _save_warning(request, emp):
         issued_by=_get(request, 'issued_by') or _actor(request),
         notes=_get(request, 'notes'),
     )
+    log_audit(_actor(request), AuditLog.ACTION_CREATE, warning,
+              note=f'Warning issued to {emp.name} ({_identifier(emp)})'[:255])
 
 
 def _save_asset(request, emp):

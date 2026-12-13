@@ -42,6 +42,19 @@ def _may_manage(user):
     return user.is_superuser or bool(prof and prof.role in ('hr_admin', 'exec_director'))
 
 
+def _audit_target(request, target, old_value, new_value=None, note_prefix='PMS target'):
+    """Audit a target typed or suggested before approval (bhoopal, 14 Dec 2026)."""
+    try:
+        from attendance.audit import log_audit
+        new = target.target_value if new_value is None else new_value
+        log_audit(actor=request.user.username,
+                  action='create' if old_value is None else 'update', instance=target,
+                  changes={'target_value': [None if old_value is None else str(old_value), str(new)]},
+                  note='%s %s / %s' % (note_prefix, target.profile.display_name, target.kpi.label))
+    except Exception:                                           # noqa: BLE001
+        logger.exception('pms target audit failed')
+
+
 def _cycles_ctx():
     from payroll.models import PmsCycle
     return list(PmsCycle.objects.order_by('-month')[:24])
@@ -208,10 +221,13 @@ def pms_target_save(request, cycle_id):
     if value < 0:
         return JsonResponse({'ok': False, 'error': 'A target cannot be negative.'}, status=400)
     obj = PmsTarget.objects.filter(cycle=cycle, profile=profile, kpi=kpi).first()
+    old_value = obj.target_value if obj else None
     if obj is None:
         obj = PmsTarget.objects.create(cycle=cycle, profile=profile, kpi=kpi,
                                        target_value=value)
+        _audit_target(request, obj, old_value)
     elif obj.target_value != value:
+        _audit_target(request, obj, old_value, value)
         # A figure changed after approval is not the figure that was approved.
         obj.target_value = value
         obj.approved_by = ''
@@ -239,8 +255,9 @@ def pms_targets_suggest(request, cycle_id):
     for (pid, kid), value in sug.items():
         if (pid, kid) in existing or pid not in profiles or kid not in kpis:
             continue
-        PmsTarget.objects.create(cycle=cycle, profile=profiles[pid], kpi=kpis[kid],
-                                 target_value=value, suggested_value=value)
+        t = PmsTarget.objects.create(cycle=cycle, profile=profiles[pid], kpi=kpis[kid],
+                                     target_value=value, suggested_value=value)
+        _audit_target(request, t, None, note_prefix='Suggested PMS target')
         made += 1
     return JsonResponse({'ok': True, 'created': made})
 
@@ -274,6 +291,7 @@ def pms_targets_approve(request, cycle_id):
 @_gate
 def pms_input(request, cycle_id):
     from payroll.models import PmsActual, PmsCycle
+    from payroll.services_pms import waiting_checks
     cycle = get_object_or_404(PmsCycle, pk=cycle_id)
     role = request.GET.get('role', 'TC')
     if role not in ('TC', 'RO', 'TL'):
@@ -286,6 +304,7 @@ def pms_input(request, cycle_id):
     return render(request, 'payroll/pms_input.html', {
         'cycle': cycle, 'role': role, 'kpis': kpis, 'rows': rows,
         'editable': cycle.status in ('open', 'input'),
+        'waiting': waiting_checks(cycle), 'may_manage': _may_manage(request.user),
         'fillable': fillable, 'filled': filled,
         'pct': int(filled * 100 / fillable) if fillable else 0,
     })
@@ -317,11 +336,28 @@ def pms_actual_save(request, cycle_id):
                                       'cannot be typed in.' % kpi.label}, status=400)
     if value < 0:
         return JsonResponse({'ok': False, 'error': 'An actual cannot be negative.'}, status=400)
-    obj, _ = PmsActual.objects.update_or_create(
-        cycle=cycle, profile=profile, kpi=kpi,
-        defaults={'actual_value': value, 'source': 'manual',
-                  'entered_by': request.user.username})
+    from payroll.services_pms import record_actual
+    obj = record_actual(cycle, profile, kpi, value, 'manual', request.user.username)
     return JsonResponse({'ok': True, 'value': str(obj.actual_value)})
+
+
+@login_required
+@_gate
+@require_http_methods(['POST'])
+def pms_actuals_check(request, cycle_id):
+    """HR Admin or Director checks the month's typed and imported actuals.
+    Their own entries are left for someone else."""
+    from django.core.exceptions import ValidationError
+    from payroll.models import PmsCycle
+    from payroll.services_pms import check_actuals
+    cycle = get_object_or_404(PmsCycle, pk=cycle_id)
+    if not _may_manage(request.user):
+        return JsonResponse({'ok': False, 'error': 'Only Admin or Director checks actuals.'}, status=403)
+    try:
+        n, own = check_actuals(cycle, request.user.username)
+    except ValidationError as exc:
+        return JsonResponse({'ok': False, 'error': '; '.join(exc.messages)}, status=409)
+    return JsonResponse({'ok': True, 'checked': n, 'left_own': own})
 
 
 # ════════════════════════════════════════════════════════════════ Phase C ══
@@ -652,7 +688,8 @@ def pms_import_apply(request, cycle_id):
     """Writes the clean rows, reports the skipped ones. Same parse as preview
     — the CSV is re-sent and re-validated, because applying a stale preview
     against data that moved in between is a silent overwrite."""
-    from payroll.models import PmsActual, PmsCycle
+    from payroll.models import PmsCycle
+    from payroll.services_pms import record_actual
     cycle = get_object_or_404(PmsCycle, pk=cycle_id)
     locked = _import_guard(cycle)
     if locked:
@@ -667,10 +704,8 @@ def pms_import_apply(request, cycle_id):
     for r in rows:
         if r['status'] not in ('create', 'update'):
             continue
-        PmsActual.objects.update_or_create(
-            cycle=cycle, profile=r['profile'], kpi=r['kpi_obj'],
-            defaults={'actual_value': r['decimal'], 'source': 'import',
-                      'entered_by': request.user.username})
+        record_actual(cycle, r['profile'], r['kpi_obj'], r['decimal'], 'import',
+                      request.user.username)
         written += 1
     skipped = [{k: r[k] for k in ('line', 'person', 'kpi', 'value', 'note')}
                for r in rows if r['status'] == 'error']

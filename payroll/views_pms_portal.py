@@ -146,10 +146,8 @@ def portal_actual_save(request, cycle_id):
                                       'cannot be typed in.' % kpi.label}, status=400)
     if value < 0:
         return JsonResponse({'ok': False, 'error': 'An actual cannot be negative.'}, status=400)
-    obj, _ = PmsActual.objects.update_or_create(
-        cycle=cycle, profile=profile, kpi=kpi,
-        defaults={'actual_value': value, 'source': 'manual',
-                  'entered_by': request.user.username})
+    from payroll.services_pms import record_actual
+    obj = record_actual(cycle, profile, kpi, value, 'manual', request.user.username)
     return JsonResponse({'ok': True, 'value': str(obj.actual_value)})
 
 

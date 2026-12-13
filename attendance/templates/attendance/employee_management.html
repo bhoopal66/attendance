@@ -1096,26 +1096,12 @@ select.em-input:focus { background-color: #fff; }
                     <input type="date" class="em-input" id="addJoiningDate">
                 </div>
                 <div>
-                    <label class="em-label">Monthly Salary</label>
-                    <input type="number" class="em-input" id="addSalary" step="0.01" min="0" placeholder="e.g. 4000">
-                </div>
-            </div>
-
-            <div class="em-g2">
-                <div>
-                    <label class="em-label">Currency</label>
-                    <select class="em-input" id="addCurrency">
-                        <option value="AED">AED</option>
-                        <option value="INR">INR</option>
-                        <option value="NPR">NPR</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="em-label">Payroll Type</label>
-                    <select class="em-input" id="addPayrollType">
-                        <option value="attendance">Attendance Based</option>
-                        <option value="performance">Performance Based</option>
-                    </select>
+                    <label class="em-label">Salary and pay type</label>
+                    <div style="font-size:0.75rem;color:var(--text-secondary);margin-top:4px">
+                        Set on the profile's Pay terms card once the person is added:
+                        salary, currency, payroll type and fixed or variable pay all
+                        wait there for a second person's approval.
+                    </div>
                 </div>
             </div>
 
@@ -2645,8 +2631,7 @@ document.getElementById('deleteModal').addEventListener('click', function(e) {
 // ── Add Employee ────────────────────────────────────────────────────
 const ADD_FIELDS = {
     name: 'addName', tcr_id: 'addTcrId', department: 'addDepartment',
-    person_id: 'addPersonId', joining_date: 'addJoiningDate', salary: 'addSalary',
-    currency: 'addCurrency', payroll_type: 'addPayrollType',
+    person_id: 'addPersonId', joining_date: 'addJoiningDate',
     shift_start: 'addShiftStart', shift_end: 'addShiftEnd',
     email: 'addEmail', phone: 'addPhone',
 };

@@ -120,6 +120,12 @@ def deduction_rules(request):
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(["POST"])
 def rule_save(request):
+    """Held for a second person (bhoopal's standing rule, 13 Dec 2026)."""
+    from .services_held_controls import hold_page_change
+    return hold_page_change('rule', 'save', request)
+
+
+def _rule_save(request):
     """Create or update a rule."""
     try:
         data = json.loads(request.body or '{}')
@@ -199,6 +205,12 @@ def rule_save(request):
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(["POST"])
 def rule_toggle(request):
+    """Held for a second person (bhoopal's standing rule, 13 Dec 2026)."""
+    from .services_held_controls import hold_page_change
+    return hold_page_change('rule', 'toggle', request)
+
+
+def _rule_toggle(request):
     """Switch a rule on or off.
 
     Turning one ON is the moment it starts affecting real entries, so the same
@@ -235,6 +247,12 @@ def rule_toggle(request):
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(["POST"])
 def rule_delete(request):
+    """Held for a second person (bhoopal's standing rule, 13 Dec 2026)."""
+    from .services_held_controls import hold_page_change
+    return hold_page_change('rule', 'delete', request)
+
+
+def _rule_delete(request):
     """Delete a rule outright. Refused while it is active."""
     try:
         data = json.loads(request.body or '{}')

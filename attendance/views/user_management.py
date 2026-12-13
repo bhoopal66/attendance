@@ -278,6 +278,13 @@ def update_user(request, user_id):
         user.set_password(password)
 
     user.save()
+    if password or any(k in data for k in ('email', 'first_name', 'last_name')):
+        from ..audit import log_audit
+        from ..models import AuditLog
+        log_audit(request.user.username, AuditLog.ACTION_UPDATE, user,
+                  changes={'details': [None, sorted(k for k in ('email', 'first_name', 'last_name')
+                                                    if k in data) + (['password reset'] if password else [])]},
+                  note=f'Login details changed: {user.username}')
 
     if ('is_it_admin' in data or 'sections_restricted' in data
             or 'allowed_sections' in data or 'role' in data or 'linked_employee' in data):
@@ -325,6 +332,11 @@ def delete_user(request, user_id):
         return JsonResponse({'success': False, 'error': 'Cannot delete the last active superuser'}, status=400)
 
     username = user.username
+    from ..audit import log_audit
+    from ..models import AuditLog
+    log_audit(request.user.username, AuditLog.ACTION_DELETE, user,
+              changes={'access': [_access_state(user, UserProfile.objects.filter(user=user).first()), None]},
+              note=f'Login deleted: {username}')
     user.delete()
     logger.info(f"User account '{username}' deleted by {request.user.username}")
     return JsonResponse({'success': True})
