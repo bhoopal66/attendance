@@ -323,6 +323,22 @@
         </form>
     </div>
 </div>
+
+<div class="tp-card" id="role-can-do" style="margin-top:24px;padding:16px 18px;">
+    <h3 style="margin:0 0 4px;font-size:1rem;">What each role can do</h3>
+    <p style="margin:0 0 12px;font-size:0.82rem;color:#78716c;">For everyone: nobody signs two of a month's payroll steps, and nobody approves, confirms or pays their own record.</p>
+    <table style="width:100%;font-size:0.85rem;border-collapse:collapse;">
+        <thead><tr><th style="text-align:left;padding:6px;width:22%;">Role</th><th style="text-align:left;padding:6px;">Can do</th></tr></thead>
+        <tbody>
+        {% for key, label, short, can in role_can_do %}
+        <tr style="border-top:1px solid #e7e5e4;vertical-align:top;">
+            <td style="padding:8px 6px;"><strong>{{ label }}</strong><div style="font-size:0.75rem;color:#78716c;">{{ short }}</div></td>
+            <td style="padding:8px 6px;"><ul style="margin:0;padding-left:18px;">{% for c in can %}<li>{{ c }}</li>{% endfor %}</ul></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
 {% endblock %}
 
 {% block extra_js %}

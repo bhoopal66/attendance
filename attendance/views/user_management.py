@@ -133,7 +133,9 @@ def user_management(request):
     """Admin page to manage Django auth User accounts."""
     users = User.objects.select_related('profile').order_by('username')
 
+    from ..role_can_do import ROLE_CAN_DO
     context = {
+        'role_can_do': ROLE_CAN_DO,
         'users': users,
         'total_count': users.count(),
         'superuser_count': users.filter(is_superuser=True).count(),
