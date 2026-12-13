@@ -1162,8 +1162,9 @@ def post_refusal(contest, user):
 # ── Entry from the Business Rules page ───────────────────────────────────────
 
 def add_bank(user, name):
-    """A new bank. It pays nothing until it has an approved payout rate, so
-    the legacy per-account charges start at 0."""
+    """Ask for a new bank (held for a second person). Once approved it pays
+    nothing until it has an approved payout rate, so the legacy per-account
+    charges start at 0. Returns the HeldChange."""
     if maker_refusal(user):
         raise CommissionError(maker_refusal(user))
     name = (name or '').strip()[:100]
@@ -1171,10 +1172,10 @@ def add_bank(user, name):
         raise CommissionError('Enter the bank name.')
     if Bank.objects.filter(name__iexact=name).exists():
         raise CommissionError(f'A bank called {name} already exists.')
-    bank = Bank.objects.create(name=name, per_account_charge=Decimal('0'))
-    log_audit(user.get_username(), AuditLog.ACTION_CREATE, bank,
-              note=f'Bank added on Business Rules: {name}'[:255])
-    return bank
+    # Standing rule (bhoopal, 13 Dec 2026): the new bank waits for a second
+    # person (Held changes); the applier creates it.
+    from payroll.services_held_settings import hold_new_bank
+    return hold_new_bank(name, user)
 
 
 def create_contest(user, *, name, kind, description, start_date, end_date, **rule):

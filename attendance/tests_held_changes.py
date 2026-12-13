@@ -156,3 +156,22 @@ class ReportTargetHeldTests(TestCase):
             'action': 'save_target', 'kind': 'inhouse', 'person_id': e.pk, 'target_accounts': 6}).json()
         self.assertFalse(r.get('held'), r)
         self.assertFalse(held.pending().exists())
+
+
+class BankHeldTests(TestCase):
+    def test_rename_and_deactivate_wait_for_a_second_person(self):
+        from attendance import services_held_changes as held
+        from payroll.models import Bank
+        boss = User.objects.create_superuser('boss', 'b@x.com', 'pw')
+        boss2 = User.objects.create_superuser('boss2', 'b2@x.com', 'pw')
+        bank = Bank.objects.create(name='NBF', per_account_charge=Decimal('0'))
+        self.client.force_login(boss)
+        r = self.client.post(f'/payroll/api/banks/{bank.id}/', json.dumps({'action': 'toggle'}),
+                             content_type='application/json').json()
+        self.assertTrue(r['held'], r)
+        bank.refresh_from_db()
+        self.assertTrue(bank.is_active)
+        held.decide(held.pending().get(), boss2, True)
+        bank.refresh_from_db()
+        self.assertFalse(bank.is_active)
+        self.assertTrue(AuditLog.objects.filter(note__startswith='Bank edited (asked by boss)').exists())

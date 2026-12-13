@@ -2337,41 +2337,25 @@ def bank_detail_api(request, bank_id):
                 return JsonResponse({'success': False, 'error': 'AED charge cannot be negative'}, status=400)
         except (ArithmeticError, ValueError, TypeError):
             return JsonResponse({'success': False, 'error': 'Invalid AED charge'}, status=400)
+        # Standing rule (bhoopal, 13 Dec 2026): a name change waits for a
+        # second person (Held changes); an unchanged name is an echo.
+        if name == bank.name:
+            return JsonResponse({'success': True, 'unchanged': True})
+        from attendance import services_held_changes as held
+        from payroll.services_held_settings import hold_bank_change
         try:
-            _rates_before = {'name': bank.name, 'per_account_charge': bank.per_account_charge,
-                             'inr_per_account_charge': bank.inr_per_account_charge,
-                             'npr_per_account_charge': bank.npr_per_account_charge}
-            bank.name = name
-            bank.per_account_charge = Decimal(str(per_account_charge))
-            bank.inr_per_account_charge = (
-                Decimal(str(inr_per_account_charge))
-                if inr_per_account_charge not in (None, '', 0, '0')
-                else None
-            )
-            bank.npr_per_account_charge = (
-                Decimal(str(npr_per_account_charge))
-                if npr_per_account_charge not in (None, '', 0, '0')
-                else None
-            )
-            bank.save()
-        except (ValueError, TypeError) as e:
-            return JsonResponse({'success': False, 'error': f'Invalid data: {e}'}, status=400)
-        from attendance.audit import audit_fields_changed
-        audit_fields_changed(request.user.username, bank, _rates_before, 'Bank rates edited')
-        logger.info("Bank updated: %s by %s", bank.name, request.user.username)
-        return JsonResponse({'success': True, 'bank': {
-            'id': bank.id, 'name': bank.name,
-            'per_account_charge': float(bank.per_account_charge),
-            'inr_per_account_charge': float(bank.inr_per_account_charge) if bank.inr_per_account_charge else None,
-            'npr_per_account_charge': float(bank.npr_per_account_charge) if bank.npr_per_account_charge else None,
-            'is_active': bank.is_active,
-        }})
+            hold_bank_change(bank, {'name': name}, request.user)
+        except ValidationError as e:
+            return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
+        return JsonResponse({'success': True, 'held': True, 'message': held.HELD_MESSAGE})
 
     elif action == 'toggle':
-        bank.is_active = not bank.is_active
-        bank.save()
-        logger.info("Bank %s: %s by %s", 'activated' if bank.is_active else 'deactivated', bank.name, request.user.username)
-        return JsonResponse({'success': True, 'is_active': bank.is_active})
+        # Held for a second person like any other edit (13 Dec 2026).
+        from attendance import services_held_changes as held
+        from payroll.services_held_settings import hold_bank_change
+        hold_bank_change(bank, {'is_active': not bank.is_active}, request.user)
+        return JsonResponse({'success': True, 'held': True, 'is_active': bank.is_active,
+                             'message': held.HELD_MESSAGE})
 
     return JsonResponse({'success': False, 'error': 'Unknown action'}, status=400)
 

@@ -78,8 +78,9 @@ def _post(request, tab, y, m):
                     percent=_dec(p.get('percent')), reason=p.get('reason') or '')
         return 'Rate saved. It applies once another person approves it.'
     if action == 'add_bank':
-        bank = sc.add_bank(user, p.get('bank_name'))
-        return f'{bank.name} added. Propose its payout rates below; it pays nothing until one is approved.'
+        change = sc.add_bank(user, p.get('bank_name'))
+        return (f"{change.payload['name']} is waiting for a second person to approve it (Held changes). "
+                'Once approved, propose its payout rates here; it pays nothing until one is approved.')
     if action == 'add_target':
         from django.core.exceptions import ValidationError
         from .views_targets import save_target_from_post

@@ -143,6 +143,7 @@ class RateTests(TestCase):
             {'action': 'update', 'name': 'NBF Bank', 'per_account_charge': '100'}),
             content_type='application/json')
         self.assertEqual(r.status_code, 200, r.content)
+        self._approve_all()   # standing rule: the rename waits for a second person
         bank.refresh_from_db()
         self.assertEqual((bank.name, bank.per_account_charge), ('NBF Bank', Decimal('100')))
         r = self.client.post('/payroll/api/banks/', json.dumps({'name': 'New', 'per_account_charge': '1'}),

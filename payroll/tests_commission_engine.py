@@ -487,6 +487,11 @@ class InlineFormTests(Base):
         self.client.force_login(self.accounts)
         r = self.client.post(self.URL, {'tab': 'rates', 'action': 'add_bank', 'bank_name': 'Delta'})
         self.assertEqual(r.status_code, 302)
+        # Standing rule (13 Dec 2026): the new bank waits for a second person.
+        self.assertFalse(Bank.objects.filter(name='Delta').exists())
+        from attendance import services_held_changes as held
+        checker = User.objects.create_superuser('bank_checker', 'bc@x.com', 'pw')
+        held.decide(held.pending().get(), checker, True)
         self.assertEqual(Bank.objects.get(name='Delta').per_account_charge, Decimal('0'))
         r = self.client.post(self.URL, {'tab': 'rates', 'action': 'add_bank', 'bank_name': 'delta'})
         self.assertContains(r, 'already exists')

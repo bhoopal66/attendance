@@ -167,3 +167,54 @@ def apply_report_target(change, actor):
               changes={'target_accounts': [prev.target_accounts if prev else None, p['target_accounts']]},
               note=f'Team Performance target {p["month"]:02d}/{p["year"]} (asked by {change.requested_by}, '
                    f'held change #{change.pk})')
+
+
+# ── Banks: name, active/inactive, new bank ──
+
+KIND_BANK = 'bank'
+
+
+def hold_bank_change(bank, changes, actor):
+    from attendance import services_held_changes as held
+    from payroll.models import Bank
+    if 'name' in changes and Bank.objects.filter(name__iexact=changes['name']).exclude(pk=bank.pk).exists():
+        raise ValidationError('Another bank with this name already exists')
+    words = []
+    if 'name' in changes:
+        words.append(f'rename to {changes["name"]}')
+    if 'is_active' in changes:
+        words.append('activate' if changes['is_active'] else 'deactivate')
+    return held.request(
+        KIND_BANK, f'bank {bank.pk}', {'action': 'update', 'bank_id': bank.pk, 'changes': changes},
+        actor, f'{bank.name}: ' + ', '.join(words),
+        previous={'name': bank.name, 'is_active': bank.is_active})
+
+
+def hold_new_bank(name, actor):
+    from attendance import services_held_changes as held
+    return held.request(KIND_BANK, f'new bank {name.lower()}', {'action': 'create', 'name': name},
+                        actor, f'Add bank {name}')
+
+
+@register(KIND_BANK, 'Bank')
+def apply_bank(change, actor):
+    from attendance.audit import audit_fields_changed
+    from payroll.models import Bank
+    p = change.payload
+    if p['action'] == 'create':
+        if Bank.objects.filter(name__iexact=p['name']).exists():
+            raise ValidationError(f'A bank called {p["name"]} already exists.')
+        bank = Bank.objects.create(name=p['name'], per_account_charge=Decimal('0'))
+        log_audit(actor, 'create', bank,
+                  note=f'Bank added on Business Rules: {p["name"]} (asked by {change.requested_by})'[:255])
+        return
+    bank = Bank.objects.get(pk=p['bank_id'])
+    changes = p['changes']
+    if 'name' in changes and Bank.objects.filter(name__iexact=changes['name']).exclude(pk=bank.pk).exists():
+        raise ValidationError('Another bank with this name already exists')
+    before = {'name': bank.name, 'is_active': bank.is_active}
+    for f, v in changes.items():
+        if f in ('name', 'is_active'):
+            setattr(bank, f, v)
+    bank.save()
+    audit_fields_changed(actor, bank, before, f'Bank edited (asked by {change.requested_by})')
