@@ -16,14 +16,14 @@
 
   /* ── Print action bar ── */
   .action-bar {
-    background: #1E3A8A;
+    background: #9A3412;
     padding: 11px 24px;
     display: flex;
     align-items: center;
     gap: 12px;
   }
   .btn-print {
-    background: #1D4ED8;
+    background: #EA580C;
     color: #fff;
     border: none;
     padding: 8px 22px;
@@ -33,7 +33,7 @@
     cursor: pointer;
     letter-spacing: 0.3px;
   }
-  .btn-print:hover { background: #1E40AF; }
+  .btn-print:hover { background: #C2410C; }
   .action-bar span {
     color: #c7d2fe;
     font-size: 0.82rem;
@@ -53,7 +53,7 @@
 
   /* ── Header ── */
   .ps-header {
-    background: #1D4ED8;
+    background: #EA580C;
     color: #fff;
     text-align: center;
     padding: 13px 20px 9px;
@@ -71,20 +71,20 @@
 
   /* ── Title band ── */
   .ps-title {
-    background: #DBEAFE;
+    background: #FFEDD5;
     text-align: center;
     padding: 7px 20px;
     font-size: 11pt;
     font-weight: 700;
     color: #3730a3;
     border-top: 1px solid #c7d2fe;
-    border-bottom: 2px solid #1D4ED8;
+    border-bottom: 2px solid #EA580C;
   }
 
   /* ── Employee info grid ── */
   .ps-info {
     padding: 10px 20px 8px;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e7e5e4;
   }
   .ps-info table {
     width: 100%;
@@ -96,13 +96,13 @@
     vertical-align: middle;
   }
   .ps-info td.lbl {
-    color: #64748b;
+    color: #78716c;
     width: 18%;
     white-space: nowrap;
   }
   .ps-info td.val {
     font-weight: 700;
-    color: #1e293b;
+    color: #292524;
     width: 30%;
   }
 
@@ -117,13 +117,13 @@
 
   /* Section header row */
   .ps-table .sec-head th {
-    background: #1D4ED8;
+    background: #EA580C;
     color: #fff;
     font-size: 9.5pt;
     font-weight: 700;
     text-align: center;
     padding: 6px 8px;
-    border: 1px solid #1E40AF;
+    border: 1px solid #C2410C;
   }
   .ps-table .sec-head td.divider {
     min-width: 20px;
@@ -134,7 +134,7 @@
 
   /* Column sub-header row */
   .ps-table .col-head th {
-    background: #DBEAFE;
+    background: #FFEDD5;
     color: #3730a3;
     font-size: 8.5pt;
     font-weight: 700;
@@ -153,7 +153,7 @@
   .ps-table tbody tr td {
     padding: 4px 8px;
     font-size: 9.5pt;
-    border: 1px solid #e2e8f0;
+    border: 1px solid #e7e5e4;
     vertical-align: middle;
   }
   .ps-table tbody tr td.amt {
@@ -161,7 +161,7 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  .ps-table tbody tr td.amt.zero { color: #94a3b8; }
+  .ps-table tbody tr td.amt.zero { color: #a8a29e; }
   .ps-table tbody tr td.divider {
     border: none;
     background: #fff;
@@ -171,13 +171,13 @@
 
   /* Total row */
   .ps-table tr.total-row td {
-    background: #F8FAFC;
+    background: #FAFAF9;
     font-weight: 700;
     font-size: 9.5pt;
-    border: 1px solid #cbd5e1;
-    border-top: 2px solid #94a3b8;
+    border: 1px solid #d6d3d1;
+    border-top: 2px solid #a8a29e;
   }
-  .ps-table tr.total-row td.amt { color: #1e3a8a; }
+  .ps-table tr.total-row td.amt { color: #9a3412; }
   .ps-table tr.total-row td.ded { color: #dc2626; }
 
   /* ── Net salary ── */
@@ -185,12 +185,12 @@
     margin: 12px 20px 0;
     display: flex;
     align-items: stretch;
-    border: 2px solid #1D4ED8;
+    border: 2px solid #EA580C;
     border-radius: 5px;
     overflow: hidden;
   }
   .ps-net-row .net-label {
-    background: #DBEAFE;
+    background: #FFEDD5;
     color: #3730a3;
     font-size: 10.5pt;
     font-weight: 700;
@@ -200,7 +200,7 @@
     align-items: center;
   }
   .ps-net-row .net-value {
-    background: #1D4ED8;
+    background: #EA580C;
     color: #fff;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
@@ -217,25 +217,25 @@
   .ps-words {
     margin: 6px 20px 0;
     font-size: 9pt;
-    color: #475569;
+    color: #57534E;
   }
-  .ps-words .lbl { font-weight: 600; color: #334155; }
-  .ps-words .wrd { font-weight: 700; color: #1e293b; }
+  .ps-words .lbl { font-weight: 600; color: #44403C; }
+  .ps-words .wrd { font-weight: 700; color: #292524; }
 
   /* ── Payment method ── */
   .ps-payment {
     margin: 10px 20px 0;
     font-size: 9.5pt;
-    color: #475569;
+    color: #57534E;
     display: flex;
     align-items: center;
     gap: 20px;
-    border: 1px solid #e2e8f0;
+    border: 1px solid #e7e5e4;
     border-radius: 4px;
     padding: 7px 12px;
     background: #fafafa;
   }
-  .ps-payment .plbl { font-weight: 700; color: #1e293b; }
+  .ps-payment .plbl { font-weight: 700; color: #292524; }
   .ps-payment .opt {
     display: flex;
     align-items: center;
@@ -244,7 +244,7 @@
   .ps-payment .chk {
     width: 13px;
     height: 13px;
-    border: 1.5px solid #94a3b8;
+    border: 1.5px solid #a8a29e;
     display: inline-block;
     border-radius: 2px;
     flex-shrink: 0;
@@ -258,27 +258,27 @@
     gap: 12px;
   }
   .ps-box {
-    border: 1px solid #e2e8f0;
+    border: 1px solid #e7e5e4;
     border-radius: 5px;
     overflow: hidden;
   }
   .ps-box-title {
-    background: #f1f5f9;
-    border-bottom: 1px solid #e2e8f0;
+    background: #f5f5f4;
+    border-bottom: 1px solid #e7e5e4;
     padding: 5px 10px;
     font-size: 9pt;
     font-weight: 700;
-    color: #334155;
+    color: #44403C;
   }
   .ps-box-row {
     display: flex;
     justify-content: space-between;
     padding: 4px 10px;
     font-size: 9pt;
-    color: #475569;
-    border-bottom: 1px solid #f8fafc;
+    color: #57534E;
+    border-bottom: 1px solid #fafaf9;
   }
-  .ps-box-row .v { font-weight: 600; color: #1e293b; }
+  .ps-box-row .v { font-weight: 600; color: #292524; }
 
   /* ── Signature row ── */
   .ps-signature-row {
@@ -294,7 +294,7 @@
   }
   .ps-sig-label {
     font-size: 9pt;
-    color: #475569;
+    color: #57534E;
     text-align: center;
   }
 
@@ -304,8 +304,8 @@
     text-align: center;
     font-size: 8.5pt;
     font-weight: 700;
-    color: #64748b;
-    border-top: 1px dashed #e2e8f0;
+    color: #78716c;
+    border-top: 1px dashed #e7e5e4;
     padding-top: 10px;
   }
 
@@ -339,7 +339,7 @@
   <!-- Title -->
   <div class="ps-title" style="display:flex;justify-content:space-between;align-items:center;padding:7px 20px;">
     <span>Payslip for the month of {{ month_name }} {{ selected_year }}</span>
-    <span style="font-size:9pt;font-weight:600;color:#6366f1;letter-spacing:0.5px;font-family:'SF Mono','Monaco',monospace;">{{ doc_ref }}</span>
+    <span style="font-size:9pt;font-weight:600;color:#7c3aed;letter-spacing:0.5px;font-family:'SF Mono','Monaco',monospace;">{{ doc_ref }}</span>
   </div>
 
   <!-- Employee info (4-column table matching template: label | value | label | value) -->

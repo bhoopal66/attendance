@@ -9,7 +9,7 @@
         <td>
             {% for s in item.steps %}
             <div class="tp-muted">{{ s.sequence }}. {{ s.label|default:s.role_required }}:
-                {% if s.decision == 'approved' %}<span style="color:#047857;">approved</span> by {{ s.decided_by }}
+                {% if s.decision == 'approved' %}<span style="color:#15803D;">approved</span> by {{ s.decided_by }}
                 {% elif s.decision == 'rejected' %}<span style="color:#b91c1c;">rejected</span> by {{ s.decided_by }}{% if s.comments %} ({{ s.comments }}){% endif %}
                 {% else %}waiting{% endif %}</div>
             {% endfor %}

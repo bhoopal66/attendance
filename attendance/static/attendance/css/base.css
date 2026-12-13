@@ -6,58 +6,63 @@
    CSS Variables — Design Tokens
    ============================================ */
 :root {
+    /* Palette (bhoopal, 13 Dec 2026): charcoal + orange, warm stone neutrals,
+       and one meaning per colour on every page. Status: draft grey, HR check
+       amber, awaiting approval purple, approved teal, payment recorded blue,
+       paid green, query red. Money: added green, taken off red. The Employee
+       Portal overrides these in employee_portal.css and stays blue. */
     /* Primary — Taamul Orange */
     --primary-color: #F97316;
     --primary-rgb: 249, 115, 22;
     --chip-text: #9A3412;
-    --primary-hover: #EA6C00;
+    --primary-hover: #EA580C;
     --primary-light: #FFF7ED;
     --primary-gradient: linear-gradient(135deg, #F97316 0%, #FB923C 100%);
 
     /* Accent */
-    --accent-purple: #6366F1;
-    --accent-purple-light: #EEF2FF;
+    --accent-purple: #7C3AED;
+    --accent-purple-light: #F5F3FF;
 
     /* Semantic */
-    --success-color: #10B981;
-    --success-gradient: linear-gradient(135deg, #10B981 0%, #059669 100%);
-    --success-light: #ECFDF5;
+    --success-color: #16A34A;
+    --success-gradient: linear-gradient(135deg, #16A34A 0%, #15803D 100%);
+    --success-light: #F0FDF4;
     --success-light-gradient: linear-gradient(135deg, #BBF7D0 0%, #86EFAC 100%);
 
-    --warning-color: #F59E0B;
+    --warning-color: #D97706;
     --warning-gradient: linear-gradient(135deg, #F59E0B 0%, #D97706 100%);
     --warning-light: #FFFBEB;
     --warning-light-gradient: linear-gradient(135deg, #FEF08A 0%, #FCD34D 100%);
 
-    --danger-color: #EF4444;
+    --danger-color: #DC2626;
     --danger-gradient: linear-gradient(135deg, #EF4444 0%, #DC2626 100%);
     --danger-light: #FEF2F2;
     --danger-light-gradient: linear-gradient(135deg, #FCA5A5 0%, #F87171 100%);
 
-    --info-color: #3B82F6;
-    --info-light: #DBEAFE;
+    --info-color: #2563EB;
+    --info-light: #EFF6FF;
 
     /* Neutral */
-    --bg-color: #F1F5F9;
-    --bg-light: #F8FAFC;
+    --bg-color: #FAFAF9;
+    --bg-light: #FAFAF9;
     --card-bg: #FFFFFF;
-    --text-color: #0F172A;
-    --text-muted: #64748B;
-    --text-light: #94A3B8;
-    --text-secondary: #475569;
-    --border-color: #E2E8F0;
-    --border-light: #F1F5F9;
+    --text-color: #1C1917;
+    --text-muted: #78716C;
+    --text-light: #A8A29E;
+    --text-secondary: #57534E;
+    --border-color: #E7E5E4;
+    --border-light: #F5F5F4;
 
     /* Component Tokens — shared aliases */
-    --text-primary: #0F172A;
+    --text-primary: #1C1917;
     --surface-color: #FFFFFF;
-    --hover-color: #F1F5F9;
+    --hover-color: #F5F5F4;
     --border-radius: 10px;
 
     /* Sidebar */
     --sidebar-width: 248px;
     --sidebar-collapsed-width: 60px;
-    --sidebar-bg: #0C1120;
+    --sidebar-bg: #1C1917;
     --sidebar-border: rgba(255, 255, 255, 0.05);
     --sidebar-item-hover: rgba(255, 255, 255, 0.06);
     --sidebar-item-active-bg: rgba(249, 115, 22, 0.15);
@@ -426,7 +431,7 @@ body.sidebar-collapsed .sidebar-coming-soon {
 /* Notification Badge */
 .sidebar-item .notification-badge {
     margin-left: auto;
-    background: #EF4444;
+    background: #DC2626;
     color: white;
     font-size: 0.6rem;
     font-weight: 700;
@@ -1051,7 +1056,7 @@ button, .btn {
 }
 
 .btn-success:hover {
-    background: linear-gradient(135deg, #059669 0%, #047857 100%);
+    background: linear-gradient(135deg, #15803D 0%, #15803D 100%);
     box-shadow: 0 6px 16px rgba(16, 185, 129, 0.35);
 }
 
@@ -1241,13 +1246,13 @@ tr:hover {
 .badge-warning { background: var(--warning-light); color: var(--warning-color); }
 .badge-danger  { background: var(--danger-light);  color: var(--danger-color);  }
 .badge-info    { background: var(--info-light);    color: var(--info-color);    }
-.badge-gray    { background: #F1F5F9;              color: var(--text-muted);    }
+.badge-gray    { background: #F5F5F4;              color: var(--text-muted);    }
 
 /* Attendance status */
 .status-present { background: #DCFCE7; color: #16A34A; padding: 0.2rem 0.5rem; border-radius: 5px; font-size: 0.6875rem; font-weight: 600; }
 .status-absent  { background: #FEE2E2; color: #DC2626; padding: 0.2rem 0.5rem; border-radius: 5px; font-size: 0.6875rem; font-weight: 600; }
 .status-half    { background: #FEF9C3; color: #CA8A04; padding: 0.2rem 0.5rem; border-radius: 5px; font-size: 0.6875rem; font-weight: 600; }
-.status-holiday { background: #E0E7FF; color: #3730A3; padding: 0.2rem 0.5rem; border-radius: 5px; font-size: 0.6875rem; font-weight: 600; }
+.status-holiday { background: #EDE9FE; color: #3730A3; padding: 0.2rem 0.5rem; border-radius: 5px; font-size: 0.6875rem; font-weight: 600; }
 
 /* ============================================
    Filter Bar
@@ -1337,7 +1342,7 @@ tr:hover {
 }
 
 .dropdown-badge {
-    background: #EF4444;
+    background: #DC2626;
     color: white;
     font-size: 0.625rem;
     padding: 0.15rem 0.45rem;
@@ -1566,8 +1571,8 @@ tr:hover {
 
 .remote-notice {
     background: var(--info-light);
-    border: 1px solid #BFDBFE;
-    color: #1E40AF;
+    border: 1px solid #FED7AA;
+    color: #C2410C;
     padding: 0.875rem;
     border-radius: var(--radius-md);
     display: flex;
@@ -1667,11 +1672,11 @@ tr:hover {
 }
 
 .btn-approve-modal:hover {
-    background: linear-gradient(135deg, #059669, #047857);
+    background: linear-gradient(135deg, #15803D, #15803D);
 }
 
 .btn-approve-modal:disabled {
-    background: #CBD5E1;
+    background: #D6D3D1;
     cursor: not-allowed;
 }
 
@@ -1825,7 +1830,7 @@ main { flex: 1; }
 
 [data-theme="dark"] .theme-switch-thumb {
     transform: translateX(18px);
-    color: #1e293b;
+    color: #292524;
 }
 
 .theme-icon-moon {
@@ -1934,7 +1939,7 @@ html[data-theme="dark"] {
 
 /* Approval modal notices */
 [data-theme="dark"] .no-data-warning { color: #fde68a; border-color: rgba(245, 158, 11, 0.35); }
-[data-theme="dark"] .remote-notice   { color: #93c5fd; border-color: rgba(59, 130, 246, 0.35); }
+[data-theme="dark"] .remote-notice   { color: #fdba74; border-color: rgba(59, 130, 246, 0.35); }
 [data-theme="dark"] .approval-message.success { color: #6ee7b7; }
 [data-theme="dark"] .approval-message.error   { color: #fca5a5; }
 [data-theme="dark"] .time-display { border-color: rgba(var(--primary-rgb), 0.35); }

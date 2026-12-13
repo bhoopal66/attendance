@@ -15,7 +15,7 @@
     <title>Administrator Sign In — Taamul People</title>
     <link rel="icon" type="image/png" href="{% static 'attendance/img/favicon.png' %}">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'attendance/css/login_identity.css' %}?v=1">
+    <link rel="stylesheet" href="{% static 'attendance/css/login_identity.css' %}?v=2">
     <style>
         /* Administrator login: dark + orange (employee login is blue) */
         :root {
@@ -29,14 +29,14 @@
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
             min-height: 100vh;
             display: flex;
-            background: #F1F5F9;
+            background: #F5F5F4;
         }
 
         /* ── Brand Panel ── */
         .brand-panel {
             width: 400px;
             min-height: 100vh;
-            background: #0F172A;
+            background: #1C1917;
             display: flex;
             flex-direction: column;
             padding: 36px 40px;
@@ -164,7 +164,7 @@
             align-items: center;
             justify-content: center;
             padding: 40px 24px;
-            background: #F1F5F9;
+            background: #F5F5F4;
         }
 
         .form-container {
@@ -188,21 +188,21 @@
         .form-title {
             font-size: 1.625rem;
             font-weight: 800;
-            color: #0F172A;
+            color: #1C1917;
             letter-spacing: -0.04em;
             margin-bottom: 0.4rem;
         }
 
         .form-subtitle {
             font-size: 0.875rem;
-            color: #64748B;
+            color: #78716C;
             line-height: 1.5;
         }
 
         .error-alert {
             background: #FEF2F2;
             border: 1px solid #FECACA;
-            border-left: 3px solid #EF4444;
+            border-left: 3px solid #DC2626;
             border-radius: 8px;
             padding: 0.875rem 1rem;
             margin-bottom: 1.5rem;
@@ -219,7 +219,7 @@
             display: block;
             font-size: 0.8125rem;
             font-weight: 600;
-            color: #0F172A;
+            color: #1C1917;
             margin-bottom: 0.5rem;
         }
 
@@ -232,7 +232,7 @@
             left: 12px;
             top: 50%;
             transform: translateY(-50%);
-            color: #94A3B8;
+            color: #A8A29E;
             display: flex;
             align-items: center;
             pointer-events: none;
@@ -241,10 +241,10 @@
         .form-field input {
             width: 100%;
             padding: 0.75rem 0.875rem 0.75rem 2.625rem;
-            border: 1.5px solid #E2E8F0;
+            border: 1.5px solid #E7E5E4;
             border-radius: 10px;
             font-size: 0.9375rem;
-            color: #0F172A;
+            color: #1C1917;
             background: white;
             transition: border-color 0.15s ease, box-shadow 0.15s ease;
             font-family: inherit;
@@ -257,7 +257,7 @@
         }
 
         .form-field input::placeholder {
-            color: #CBD5E1;
+            color: #D6D3D1;
         }
 
         .submit-btn {
@@ -299,15 +299,15 @@
             position: absolute;
             left: 0; top: 50%;
             width: 100%; height: 1px;
-            background: #E2E8F0;
+            background: #E7E5E4;
         }
 
         .divider-text {
             position: relative;
-            background: #F1F5F9;
+            background: #F5F5F4;
             padding: 0 12px;
             font-size: 0.75rem;
-            color: #94A3B8;
+            color: #A8A29E;
             font-weight: 500;
         }
 
@@ -316,15 +316,15 @@
             align-items: flex-start;
             gap: 9px;
             background: white;
-            border: 1px solid #E2E8F0;
+            border: 1px solid #E7E5E4;
             border-radius: 9px;
             padding: 0.75rem 1rem;
             font-size: 0.75rem;
-            color: #64748B;
+            color: #78716C;
             line-height: 1.55;
         }
 
-        .security-note svg { color: #10B981; flex-shrink: 0; margin-top: 1px; }
+        .security-note svg { color: #16A34A; flex-shrink: 0; margin-top: 1px; }
 
         @media (max-width: 860px) {
             .brand-panel { display: none; }
@@ -346,12 +346,12 @@
             padding: 0;
             border: none;
             border-radius: 9999px;
-            background: #E2E8F0;
+            background: #E7E5E4;
             cursor: pointer;
             transition: background 0.2s ease;
         }
 
-        .theme-switch:hover { background: #CBD5E1; }
+        .theme-switch:hover { background: #D6D3D1; }
 
         .theme-switch-thumb {
             position: absolute;
@@ -379,7 +379,7 @@
 
         [data-theme="dark"] .theme-switch { background: #C2410C; }
         [data-theme="dark"] .theme-switch:hover { background: #EA580C; }
-        [data-theme="dark"] .theme-switch-thumb { transform: translateX(18px); color: #1e293b; }
+        [data-theme="dark"] .theme-switch-thumb { transform: translateX(18px); color: #292524; }
 
         [data-theme="dark"] .form-title,
         [data-theme="dark"] .form-field label { color: #E8EDF7; }

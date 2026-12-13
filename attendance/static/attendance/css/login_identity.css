@@ -10,18 +10,18 @@
     gap: 7px;
     margin-bottom: 1rem;
     padding: 0.75rem 1rem;
-    border: 1.5px solid #E2E8F0;
+    border: 1.5px solid #E7E5E4;
     border-radius: 10px;
     font-size: 0.8125rem;
     font-weight: 600;
-    color: #64748B;
+    color: #78716C;
     text-decoration: none;
     background: white;
     transition: all 0.15s ease;
 }
 
-/* Hover takes the colour of where the link goes: the blue employee portal. */
-.portal-back-link:hover { border-color: #1D4ED8; color: #1D4ED8; background: #DBEAFE; }
+/* Hover uses the shared orange accent. */
+.portal-back-link:hover { border-color: #EA580C; color: #EA580C; background: #FFEDD5; }
 
 .portal-back-link:focus-visible {
     outline: 2px solid var(--login-accent);
@@ -40,4 +40,4 @@
 }
 
 [data-theme="dark"] .portal-back-link { background: #121A2E; border-color: #26324A; color: #93A0B8; }
-[data-theme="dark"] .portal-back-link:hover { background: rgba(29, 78, 216, 0.18); border-color: #2563EB; color: #93C5FD; }
+[data-theme="dark"] .portal-back-link:hover { background: rgba(249, 115, 22, 0.18); border-color: #F97316; color: #FDBA74; }
