@@ -4337,7 +4337,7 @@ def payroll_dashboard(request):
     from payroll.services_corrections import moved_out_by_person
     # A late change to an approved or paid month is paid in a later month
     # (PayCorrection), so it comes off this month's figure here.
-    _moved_out = moved_out_by_person(year, month)
+    _moved_out = moved_out_by_person(selected_year, selected_month)
     final_rows = []
     for emp in all_payroll_inhouse:
         key = ('inhouse', emp.id)

@@ -93,3 +93,12 @@ class CorrectionTests(TestCase):
         self.assertTrue(PayCorrection.objects.exists())
         again, _failed = compute_seal(Y, M)
         self.assertAlmostEqual(again[f'inhouse:{self.e.id}'], sealed, places=2)
+
+    def test_dashboard_shows_approved_figure_for_source_month(self):
+        before = float(corr._pay(self.e, True, Y, M))
+        PayrollRun.objects.create(year=Y, month=M, status=PayrollRun.STATUS_APPROVED)
+        marks.approve(self._ask_half_day(), 'boss')
+        self.client.force_login(self.boss)
+        ctx = self.client.get(f'/payroll/?year={Y}&month={M}').context
+        row = [r for r in ctx['final_rows'] if r['employee'].id == self.e.id][0]
+        self.assertAlmostEqual(row['final_salary'], before, places=2)
