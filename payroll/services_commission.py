@@ -66,7 +66,7 @@ from attendance.audit import log_audit
 from attendance.models import AuditLog, Employee, RemoteEmployee, UploadRecord
 
 from . import services_run_workflow as wf
-from .models import (Bank, CaseUpload, CommissionCase, CommissionStatement, Contest,
+from .models import (Bank, BankSubmission, CaseUpload, CommissionCase, CommissionStatement, Contest,
                      ContestAward, ExchangeRate, PayoutRate, TargetPlan)
 
 logger = logging.getLogger('payroll')
@@ -497,6 +497,7 @@ def decide_upload(upload, user, accept, note=''):
         upload.save(update_fields=['status', 'decided_by', 'decided_at', 'decision_note', 'history'])
         if accept:
             _apply_staged(upload, user.get_username())
+            sync_approved_counts(upload, user.get_username())
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, upload,
               changes={'status': ['pending', upload.status]},
               note=f"Case file {'accepted' if accept else 'rejected'}: {upload.file_name}"[:255])
@@ -1350,3 +1351,74 @@ def decide_tier(user, currency, approve, note=''):
               note=(f"Commission rates for {currency} {'approved' if approve else 'rejected'} "
                     f"(asked by {asked_by}) {note}")[:255])
     return row
+
+
+# ── Approved counts come from accepted cases (one place, 13 Dec 2026) ───────
+
+def _pay_month_of(person, day):
+    """The payroll month whose pay period holds `day` for this person."""
+    from attendance.services_salary_cycle import get_employee_pay_period
+    y, m = day.year, day.month
+    for cand in ((y, m), (y + (m == 12), m % 12 + 1)):
+        start, end, _d, _h = get_employee_pay_period(person, *cand)
+        if start <= day <= end:
+            return cand
+    return (y, m)
+
+
+def _account_cases(fk, start, end):
+    return (CommissionCase.objects.filter(product=PayoutRate.PRODUCT_ACCOUNT,
+                                          upload__status=CaseUpload.STATUS_ACCEPTED,
+                                          approved_on__range=(start, end), **fk))
+
+
+def cases_govern(fk, year, month):
+    """True when accepted tracker cases exist for this person's pay month
+    (fk = {'employee': e} or {'remote_employee': r}): then their approved
+    counts come from the cases, not from typing."""
+    from attendance.services_salary_cycle import get_employee_pay_period
+    person = next(iter(fk.values()))
+    start, end, _d, _h = get_employee_pay_period(person, year, month)
+    return _account_cases(fk, start, end).exists()
+
+
+def sync_approved_counts(upload, actor):
+    """Approved account openings per bank and pay month are worked out from
+    accepted cases (bhoopal, 13 Dec 2026: cases from the tracker are the one
+    source; bank counts follow them). Submissions stay as entered. A closed
+    month keeps its figures. Returns the number of counts changed."""
+    from attendance.models import Employee
+    from attendance.services_salary_cycle import get_employee_pay_period
+    from .services_submission_approval import month_locked
+    touched = set()
+    for c in upload.cases.filter(product=PayoutRate.PRODUCT_ACCOUNT, approved_on__isnull=False):
+        person = c.person
+        touched.add((type(person), person.pk, _pay_month_of(person, c.approved_on)))
+    changed = 0
+    for model, pk, (y, m) in touched:
+        person = model.objects.get(pk=pk)
+        key = 'employee' if model is Employee else 'remote_employee'
+        fk = {key: person}
+        if month_locked(y, m, fk):
+            continue
+        start, end, _d, _h = get_employee_pay_period(person, y, m)
+        per_bank = {}
+        for bank_id in _account_cases(fk, start, end).values_list('bank_id', flat=True):
+            per_bank[bank_id] = per_bank.get(bank_id, 0) + 1
+        existing = {b.bank_id: b for b in BankSubmission.objects.filter(year=y, month=m, **fk)}
+        for bank_id in set(per_bank) | set(existing):
+            want = per_bank.get(bank_id, 0)
+            row = existing.get(bank_id)
+            if row is not None and row.approved_count == want:
+                continue
+            before = row.approved_count if row is not None else 0
+            if row is None:
+                row = BankSubmission.objects.create(bank_id=bank_id, year=y, month=m, submission_count=0,
+                                                    approved_count=want, **fk)
+            else:
+                row.approved_count = want
+                row.save(update_fields=['approved_count'])
+            log_audit(actor, AuditLog.ACTION_UPDATE, row, changes={'approved_count': [before, want]},
+                      note=f'Approved count from accepted tracker cases ({upload.file_name})'[:255])
+            changed += 1
+    return changed

@@ -27,6 +27,11 @@ from .models import BankSubmissionChangeRequest as Req
 
 APPLIED, HELD, UNCHANGED, LOCKED = 'applied', 'held', 'unchanged', 'locked'
 CORRECTED = 'corrected'
+# Nothing saved: the only change was an approved count, and that person's
+# month has accepted tracker cases, which decide approved counts (13 Dec 2026).
+FROM_CASES = 'from_cases'
+FROM_CASES_MESSAGE = ('Approved counts for this month come from the accepted Submission Tracker '
+                      'cases, so they were not changed here.')
 
 # Sources whose counts for a closed month become a correction in the next
 # open month instead of being refused (bhoopal, 13 Dec 2026: "corrections to
@@ -60,6 +65,12 @@ def save_or_request(user, bank, year, month, fk_kwargs, count, approved, source)
     old_sub = existing.submission_count if existing else 0
     old_appr = existing.approved_count if existing else 0
     new_appr = old_appr if approved is None else approved
+    if new_appr != old_appr:
+        from .services_commission import cases_govern
+        if cases_govern(fk_kwargs, year, month):
+            approved, new_appr = None, old_appr
+            if count == old_sub:
+                return FROM_CASES
     if (count, new_appr) == (old_sub, old_appr):
         return UNCHANGED
     locked = month_locked(year, month, fk_kwargs)

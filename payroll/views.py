@@ -2579,7 +2579,7 @@ def save_submissions(request):
         return JsonResponse({'success': False, 'error': 'Invalid year/month'}, status=400)
 
     from . import services_submission_approval as subs_approval
-    held = locked = 0
+    held = locked = from_cases = 0
     for bank_id_str, count_val in submissions.items():
         try:
             bank_id = int(bank_id_str)
@@ -2596,6 +2596,8 @@ def save_submissions(request):
             held += 1
         elif outcome == subs_approval.LOCKED:
             locked += 1
+        elif outcome == subs_approval.FROM_CASES:
+            from_cases += 1
 
     # Re-calculate total commission after saving using the same tiered logic as the dashboard
     total_commission = _get_commission(year, month, currency=emp_currency, **{
@@ -2610,6 +2612,8 @@ def save_submissions(request):
                        'Saved counts stay as they were until then.')
     if locked:
         message.append(f'{locked} count(s) not changed: ' + subs_approval.LOCKED_MESSAGE)
+    if from_cases:
+        message.append(subs_approval.FROM_CASES_MESSAGE)
     return JsonResponse({
         'success': True, 'total_commission': round(total_commission, 2), 'held': held,
         'locked': locked, 'message': ' '.join(message),

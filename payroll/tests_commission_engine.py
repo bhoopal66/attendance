@@ -128,6 +128,23 @@ class PricingTests(Base):
             {'currency': 'INR', 'threshold': 1, 'overflow_rate': 1}), content_type='application/json')
         self.assertEqual(r.status_code, 400)
 
+    def test_approved_counts_follow_accepted_cases(self):
+        from payroll import services_submission_approval as sa
+        p = self.remote('Hana')
+        BankSubmission.objects.create(remote_employee=p, bank=self.alpha, year=Y, month=M,
+                                      submission_count=5, approved_count=1)
+        self.cases([('H1', 'Hana', 'Alpha', 'account', f'{Y}-{M:02d}-04', '', ''),
+                    ('H2', 'Hana', 'Alpha', 'account', f'{Y}-{M:02d}-05', '', ''),
+                    ('H3', 'Hana', 'Bravo', 'account', f'{Y}-{M:02d}-06', '', ''),
+                    ('H4', 'Hana', 'Charlie', 'loan', f'{Y}-{M:02d}-06', '', '1000')])
+        got = {b.bank.name: (b.submission_count, b.approved_count)
+               for b in BankSubmission.objects.filter(remote_employee=p, year=Y, month=M)}
+        self.assertEqual(got, {'Alpha': (5, 2), 'Bravo': (0, 1)})   # submissions untouched, loans not counted
+        # Typing a different approved count no longer changes it.
+        out = sa.save_or_request(self.boss, self.alpha, Y, M, {'remote_employee': p}, 5, 9, 'popup')
+        self.assertEqual(out, sa.FROM_CASES)
+        self.assertEqual(BankSubmission.objects.get(remote_employee=p, bank=self.alpha).approved_count, 2)
+
     def test_bank_charges_follow_the_approved_account_rate(self):
         # Business Rules > Payout rates is the only place for a bank rate
         # (13 Dec 2026); the legacy charges payroll reads are copied from it.
