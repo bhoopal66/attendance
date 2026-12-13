@@ -188,7 +188,9 @@ class TargetPlanTests(TestCase):
                     m2_submissions=5, extra_account_rate='', note='')
         data.update(self._default_rules() if rules is None else rules)
         data.update(over)
-        r = self.client.post('/payroll/targets/', data)
+        data.update(tab='targets', action='add_target')
+        # Targets are entered on Business Rules > Sales targets only (13 Dec 2026).
+        r = self.client.post('/payroll/business-rules/', data)
         # Maker-checker (bhoopal, 13 Dec 2026): a saved target applies only
         # once a second approver accepts it on the Business Rules page.
         from payroll.models import TargetPlan
@@ -200,10 +202,10 @@ class TargetPlanTests(TestCase):
         return r
 
     def test_page_prefills_default_rules_with_banks_ticked(self):
-        r = self.client.get('/payroll/targets/')
+        r = self.client.get('/payroll/business-rules/?tab=targets')
         self.assertContains(r, f'name="rule_2_banks" value="{self.rak.id}" checked')
         self.assertContains(r, f'name="rule_1_banks" value="{self.wio.id}" checked')
-        self.assertContains(r, 'Add bank rule')
+        self.assertContains(r, 'Add bank group')
 
     def test_rules_can_be_changed_added_and_deleted(self):
         # RAK rule deleted, RUYA rule added with 2 approvals.
@@ -262,7 +264,9 @@ class TargetPlanTests(TestCase):
         self.assertIs(ramp.plan_for(2027, 2), ramp.DEFAULTS)
 
     def test_page_renders_and_rejects_bad_input(self):
-        self.assertContains(self.client.get('/payroll/targets/'), 'Set a new target')
+        self.assertRedirects(self.client.get('/payroll/targets/'), '/payroll/business-rules/?tab=targets',
+                             fetch_redirect_response=False)
+        self.assertContains(self.client.get('/payroll/business-rules/?tab=targets'), 'Propose a target')
         r = self._post('nope')
         self.assertContains(r, 'Check the fields')
 
@@ -278,7 +282,8 @@ class ContestTests(TestCase):
                                            salary_cycle_start_day=1, joining_date=datetime.date(2026, 1, 1))
 
     def _create(self):
-        r = self.client.post('/payroll/contests/', {'name': 'Jan sprint', 'kind': 'contest',
+        r = self.client.post('/payroll/business-rules/', {'tab': 'contests', 'action': 'add_contest',
+                             'name': 'Jan sprint', 'kind': 'contest',
                              'start_date': '2027-01-01', 'end_date': '2027-01-31'})
         self.assertEqual(r.status_code, 302)
         return self.Contest.objects.get()
@@ -294,9 +299,10 @@ class ContestTests(TestCase):
             approve_contest(contest, checker)
 
     def test_end_before_start_refused(self):
-        r = self.client.post('/payroll/contests/', {'name': 'x', 'kind': 'award',
+        r = self.client.post('/payroll/business-rules/', {'tab': 'contests', 'action': 'add_contest',
+                             'name': 'x', 'kind': 'award',
                              'start_date': '2027-02-01', 'end_date': '2027-01-01'})
-        self.assertContains(r, 'End date is before')
+        self.assertContains(r, 'a to date on or after it')
 
     def test_post_adds_other_addition_in_next_unpaid_month(self):
         c = self._create()

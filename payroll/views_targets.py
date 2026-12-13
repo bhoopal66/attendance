@@ -116,72 +116,19 @@ def save_target_from_post(request):
 
 @login_required
 @user_passes_test(section_required('payroll'), login_url='/report/')
-@require_http_methods(['GET', 'POST'])
 def target_plans(request):
-    error = ''
-    if request.method == 'POST':
-        try:
-            save_target_from_post(request)
-            return redirect('/payroll/targets/?held=1')
-        except (ValueError, TypeError, InvalidOperation):
-            error = 'Check the fields: pick a month and enter whole numbers of 0 or more.'
-        except ValidationError as e:
-            error = '; '.join(e.messages)
-    plans = list(TargetPlan.objects.all())
-    today = datetime.date.today()
-    current = services_target_ramp.plan_for(today.year, today.month)
-    banks = list(Bank.objects.filter(is_active=True).order_by('name'))
-    rows = _rule_rows(current, banks)
-    in_rules = {i for r in rows for i in r['bank_ids']}
-    banks += [b for b in Bank.objects.filter(id__in=in_rules, is_active=False)]
-    history = [(p, services_target_ramp.steady_groups(p)) for p in plans]
-    return render(request, 'payroll/targets.html', {
-        'plans': history,
-        'current': current,
-        'current_groups': services_target_ramp.steady_groups(current),
-        'rule_rows': rows,
-        'banks': banks,
-        'max_rules': MAX_RULES,
-        'defaults': services_target_ramp.DEFAULTS,
-        'ramp_start': '%02d/%d' % (services_target_ramp.TARGET_RAMP_START[1],
-                                   services_target_ramp.TARGET_RAMP_START[0]),
-        'error': error,
-        'ok': request.GET.get('ok'),
-        'held': request.GET.get('held'),
-    })
+    """Sales targets are entered on Business Rules > Sales targets only
+    (bhoopal, 13 Dec 2026: one place per input); old links land there."""
+    return redirect('/payroll/business-rules/?tab=targets')
 
 
 @login_required
 @user_passes_test(section_required('payroll'), login_url='/report/')
-@require_http_methods(['GET', 'POST'])
 def contests(request):
-    error = ''
-    if request.method == 'POST':
-        try:
-            c = Contest(
-                name=(request.POST.get('name') or '').strip()[:150],
-                kind=request.POST.get('kind') or 'contest',
-                description=(request.POST.get('description') or '').strip(),
-                start_date=datetime.date.fromisoformat(request.POST.get('start_date', '')),
-                end_date=datetime.date.fromisoformat(request.POST.get('end_date', '')),
-                created_by=_actor(request))
-            if not c.name:
-                raise ValidationError('Give the contest a name.')
-            c.full_clean()
-            from .services_commission import stamp
-            stamp(c, 'Created', request.user)
-            c.save()
-            log_audit(_actor(request), AuditLog.ACTION_CREATE, c, note=f'Contest created: {c.name}'[:255])
-            return redirect(f'/payroll/contests/{c.pk}/')
-        except ValueError:
-            error = 'Enter a valid from and to date.'
-        except ValidationError as e:
-            error = '; '.join(e.messages)
-    return render(request, 'payroll/contests.html', {
-        'contests': Contest.objects.prefetch_related('awards'),
-        'kinds': Contest.KIND_CHOICES,
-        'error': error,
-    })
+    """Contests, awards and incentives are created on Business Rules >
+    Contests & awards only (bhoopal, 13 Dec 2026); old links land there.
+    A contest's own page (contest_detail) stays."""
+    return redirect('/payroll/business-rules/?tab=contests')
 
 
 def _find_person(token):

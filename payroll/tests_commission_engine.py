@@ -320,8 +320,8 @@ class ControlTests(Base):
         old = TargetPlan.objects.create(effective_year=2027, effective_month=3, m1_approvals=1,
                                         m1_submissions=1, m2_approvals=1, m2_submissions=1, status='approved')
         self.client.force_login(self.accounts)
-        r = self.client.post('/payroll/targets/', {
-            'effective': '2027-03', 'm1_approvals': 2, 'm1_submissions': 2, 'm2_approvals': 9,
+        r = self.client.post('/payroll/business-rules/', {
+            'tab': 'targets', 'action': 'add_target', 'effective': '2027-03', 'm1_approvals': 2, 'm1_submissions': 2, 'm2_approvals': 9,
             'm2_submissions': 9, 'rule_0_label': 'A', 'rule_0_banks': [self.alpha.id],
             'rule_0_approvals': 1, 'rule_0_penalty': 0})
         self.assertEqual(r.status_code, 302)
