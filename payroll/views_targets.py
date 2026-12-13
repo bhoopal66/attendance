@@ -18,6 +18,7 @@ from attendance.views.utils import section_required
 
 from . import services_contests, services_target_ramp
 from .models import Bank, Contest, ContestAward, TargetPlan
+from .services_commission import CommissionError
 
 logger = logging.getLogger('payroll')
 
@@ -94,8 +95,16 @@ def target_plans(request):
             rate = Decimal(rate) if rate else None
             if rate is not None and rate < 0:
                 raise ValueError
+            # A target takes effect once an approver (admin with the
+            # Approvals section, or a super admin) other than its maker
+            # accepts it on the Business Rules page (maker-checker).
+            from .services_commission import maker_refusal
+            if maker_refusal(request.user):
+                raise ValidationError(maker_refusal(request.user))
+            approver = False
+            # One waiting change per month: a second save replaces it.
             plan, created = TargetPlan.objects.update_or_create(
-                effective_year=y, effective_month=m,
+                effective_year=y, effective_month=m, status=TargetPlan.STATUS_PENDING,
                 defaults=dict(values, extra_account_rate=rate,
                               note=(request.POST.get('note') or '')[:255],
                               created_by=_actor(request)))
@@ -103,7 +112,7 @@ def target_plans(request):
                       plan, changes={k: [None, v if k == 'bank_rules' else str(v)]
                                      for k, v in values.items()},
                       note=f'Target plan from {m:02d}/{y}')
-            return redirect('/payroll/targets/?ok=1')
+            return redirect('/payroll/targets/?ok=1' if approver else '/payroll/targets/?held=1')
         except (ValueError, TypeError, InvalidOperation):
             error = 'Check the fields: pick a month and enter whole numbers of 0 or more.'
         except ValidationError as e:
@@ -128,6 +137,7 @@ def target_plans(request):
                                    services_target_ramp.TARGET_RAMP_START[0]),
         'error': error,
         'ok': request.GET.get('ok'),
+        'held': request.GET.get('held'),
     })
 
 
@@ -183,11 +193,15 @@ def contest_detail(request, contest_id):
         try:
             if contest.status != Contest.STATUS_DRAFT and action in ('add', 'remove'):
                 raise ValidationError('This contest is already posted to payroll.')
+            from . import services_commission as sc
+            if action in ('add', 'remove') and sc.maker_refusal(request.user):
+                raise ValidationError(sc.maker_refusal(request.user))
             if action == 'add':
                 person, is_inhouse = _find_person(request.POST.get('person'))
                 amount = Decimal(request.POST.get('amount') or '')
                 award = services_contests.add_award(
                     contest, person, is_inhouse, amount, (request.POST.get('reason') or '')[:255])
+                sc.contest_changed(contest, request.user)
                 log_audit(_actor(request), AuditLog.ACTION_CREATE, award,
                           note=f'Award {award.amount} {award.currency} to {person.name} in {contest.name}'[:255])
             elif action == 'remove':
@@ -195,9 +209,25 @@ def contest_detail(request, contest_id):
                 log_audit(_actor(request), AuditLog.ACTION_DELETE, award,
                           note=f'Award removed from {contest.name}'[:255])
                 award.delete()
+                sc.contest_changed(contest, request.user)
+            elif action == 'rule':
+                p = request.POST
+                dec = lambda k: Decimal(p[k]) if (p.get(k) or '').strip() else None
+                sc.save_contest_rule(contest, request.user, basis=p.get('basis') or 'manual',
+                                     value=dec('value'), amount_inr=dec('amount_inr'),
+                                     amount_npr=dec('amount_npr'), min_cases=int(p.get('min_cases') or 0),
+                                     bank_ids=p.getlist('banks'), product=p.get('product') or '')
+            elif action == 'calculate':
+                made, problems = sc.calculate_contest(contest, request.user)
+                if problems:
+                    raise ValidationError(f'{made} award(s) calculated. Not priced: ' + '; '.join(problems[:10]))
+            elif action == 'approve':
+                sc.approve_contest(contest, request.user)
             elif action == 'post':
                 if not contest.awards.exists():
                     raise ValidationError('Add at least one award before posting.')
+                if sc.post_refusal(contest, request.user):
+                    raise ValidationError(sc.post_refusal(contest, request.user))
                 try:
                     services_contests.post_to_payroll(contest, _actor(request))
                 except ValueError as e:
@@ -210,6 +240,8 @@ def contest_detail(request, contest_id):
             error = 'Pick an employee and enter an amount more than zero.'
         except ValidationError as e:
             error = '; '.join(e.messages)
+        except CommissionError as e:
+            error = str(e)
     people = ([('inhouse:%d' % e.pk, e.name, e.currency) for e in
                Employee.objects.filter(is_active=True).order_by('name')]
               + [('remote:%d' % e.pk, e.name, e.currency) for e in
@@ -218,7 +250,12 @@ def contest_detail(request, contest_id):
     totals = {}
     for a in awards:
         totals[a.currency] = totals.get(a.currency, Decimal('0')) + a.amount
+    from . import services_commission as sc
+    from .models import PayoutRate
     return render(request, 'payroll/contest_detail.html', {
         'contest': contest, 'awards': awards, 'people': people,
         'totals': sorted(totals.items()), 'error': error,
+        'rule_text': sc.contest_rule_text(contest),
+        'bases': Contest.BASIS_CHOICES, 'products': PayoutRate.PRODUCT_CHOICES,
+        'banks': list(Bank.objects.order_by('name')),
     })

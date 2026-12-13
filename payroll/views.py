@@ -756,6 +756,11 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
     # their pay terms (bhoopal, 13 Dec 2026); earlier months keep paying it.
     if fixed_salary_commission_applies(year, month):
         commission = round(commission * _commission_share(emp, year, month), 2)
+    # An approved commission statement (Business Rules) replaces the
+    # count-based figure; it already carries the pay-terms share.
+    _engine = _engine_commission(emp, 'inhouse', year, month)
+    if _engine is not None:
+        commission = _engine
 
     # Annual leave adjustment:
     # - Paid leave at X%: compensate X% of daily_rate × working_leave_days
@@ -936,6 +941,17 @@ def fixed_salary_commission_applies(year, month):
     return (year, month) >= FIXED_SALARY_COMMISSION_FROM
 
 
+def _engine_commission(emp, emp_type, year, month):
+    """The commission on this person's approved statement (commission engine,
+    Business Rules page), or None when there is none: then the count-based
+    calculation stands. The statement already applies the pay-terms share
+    and the target rule, so callers use it as the amount paid."""
+    from .services_commission import approved_commission
+    if emp_type == 'inhouse':
+        return approved_commission(year, month, employee=emp)
+    return approved_commission(year, month, remote_employee=emp)
+
+
 def _commission_share(emp, year, month):
     """Share of the normal commission this person is paid this month, from
     their pay terms (switch, start/stop month, percentage)."""
@@ -966,6 +982,7 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             bank_counts.get(b.id, 0) * float(b.per_account_charge)
             for b in banks
         )
+    _engine = _engine_commission(emp, emp_type, year, month)
 
     incentives = float(
         adjustments.filter(adjustment_type='incentive').aggregate(total=Sum('amount'))['total'] or 0
@@ -1094,6 +1111,8 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
         # coordinators and analysts are not, until switched on.
         commission_paid = (round(commission * _commission_share(emp, year, month), 2)
                            if fixed_salary_commission_applies(year, month) else 0.0)
+        if _engine is not None:
+            commission_paid = _engine
         net_payroll = round(base_salary + al_compensation - al_extra_deduction + incentives
                             + commission_paid - reductions, 2)
 
@@ -1168,6 +1187,8 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             # display, so the dashboard, payslip and paid snapshot cannot
             # disagree about what the employee received.
             commission_paid = v2['overflow_commission']
+            if _engine is not None:
+                commission_paid = _engine
             net_payroll = round(base_salary + commission_paid + incentives - reductions, 2)
             return {
                 'employee': emp,
@@ -1356,6 +1377,8 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             'net_payroll': net_payroll,
         }
 
+    if _engine is not None:
+        commission = _engine
     net_payroll = commission + incentives - reductions
     return {
         'employee': emp,

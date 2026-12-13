@@ -286,7 +286,7 @@ def plan_for(year, month):
     """The TargetPlan in force for (year, month), or DEFAULTS."""
     from django.db.models import Q
     from payroll.models import TargetPlan
-    plan = TargetPlan.objects.filter(
+    plan = TargetPlan.objects.filter(status=TargetPlan.STATUS_APPROVED).filter(
         Q(effective_year__lt=year) | Q(effective_year=year, effective_month__lte=month)
     ).order_by('-effective_year', '-effective_month').first()
     return plan or DEFAULTS

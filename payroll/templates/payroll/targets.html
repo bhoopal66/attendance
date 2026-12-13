@@ -8,6 +8,7 @@
     <p class="tp-sub">Reaching the target pays full salary for the month. Every approval above it is paid the extra-account rate. If the target is missed, pay follows attendance.
         A new setting applies from the month you pick onward. Earlier months keep the targets they had. With no setting, the defaults apply from {{ ramp_start }}.</p>
     {% if ok %}<div class="tp-msg ok">Target saved.</div>{% endif %}
+    {% if held %}<div class="tp-msg ok">Target saved. It takes effect once an approver accepts it on the <a href="/payroll/business-rules/?tab=targets">Business Rules</a> page.</div>{% endif %}
     {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
 
     <div class="tp-card">

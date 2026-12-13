@@ -2958,16 +2958,18 @@ class TargetPlan(models.Model):
     note = models.CharField(max_length=255, blank=True)
     created_by = models.CharField(max_length=150, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
-    # Business Rules approval (13 Dec 2026): a plan from anyone who can't
-    # approve waits for an admin with the Approvals section or a super
-    # admin. Only approved plans are used. Plans that existed before are
-    # approved.
+    # Business Rules approval (13 Dec 2026): every new or changed plan is a
+    # new row that waits for an approver who is not its maker; the approved
+    # plan for that month stays in force until then, and is marked
+    # superseded when the new one is approved. Only approved plans are used.
+    # Plans that existed before are approved.
     STATUS_PENDING = 'pending'
     STATUS_APPROVED = 'approved'
     STATUS_REJECTED = 'rejected'
+    STATUS_SUPERSEDED = 'superseded'
     status = models.CharField(max_length=10, default=STATUS_APPROVED, choices=[
         (STATUS_PENDING, 'Waiting for approval'), (STATUS_APPROVED, 'Approved'),
-        (STATUS_REJECTED, 'Rejected')])
+        (STATUS_REJECTED, 'Rejected'), (STATUS_SUPERSEDED, 'Replaced')])
     decided_by = models.CharField(max_length=150, blank=True)
     decided_at = models.DateTimeField(null=True, blank=True)
     decision_note = models.CharField(max_length=255, blank=True)
@@ -2975,7 +2977,8 @@ class TargetPlan(models.Model):
     class Meta:
         ordering = ['-effective_year', '-effective_month']
         constraints = [models.UniqueConstraint(
-            fields=['effective_year', 'effective_month'], name='unique_target_plan_month')]
+            fields=['effective_year', 'effective_month'], condition=models.Q(status='approved'),
+            name='unique_target_plan_month')]
 
     def __str__(self):
         return f'Target plan from {self.effective_month:02d}/{self.effective_year}'
@@ -3032,6 +3035,9 @@ class Contest(models.Model):
     # Approval before posting: an admin with the Approvals section or a
     # super admin who didn't create it. Contests posted before this existed
     # have none.
+    # Last person who changed the awards or the rule; neither they nor the
+    # creator may approve it.
+    prepared_by = models.CharField(max_length=150, blank=True)
     approved_by = models.CharField(max_length=150, blank=True)
     approved_at = models.DateTimeField(null=True, blank=True)
 
@@ -3373,9 +3379,10 @@ class PayoutRate(RuleApprovalMixin):
 
 
 class CaseUpload(models.Model):
-    """One file of cases uploaded by hand. Its cases count only once an
-    approver accepts the file (the tracker API is the source and applies
-    directly)."""
+    """One batch of cases: a file uploaded by hand or one Submission Tracker
+    import. Its new cases count, and its changes to cases already counted
+    are applied, only once an approver other than the importer accepts it
+    (bhoopal, 13 Dec 2026: every import is checked)."""
     STATUS_PENDING = 'pending'
     STATUS_ACCEPTED = 'accepted'
     STATUS_REJECTED = 'rejected'
@@ -3386,6 +3393,10 @@ class CaseUpload(models.Model):
     rows = models.PositiveIntegerField(default=0)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_PENDING)
     problems = models.JSONField(default=list, blank=True)
+    source = models.CharField(max_length=10, default='upload')
+    # Changes to cases that already count, applied on acceptance:
+    # [{'case_ref': ..., 'fields': {...}, 'before': {...}}]
+    pending_changes = models.JSONField(default=list, blank=True)
     uploaded_by = models.CharField(max_length=150)
     uploaded_at = models.DateTimeField(auto_now_add=True)
     decided_by = models.CharField(max_length=150, blank=True)
@@ -3441,9 +3452,8 @@ class CommissionCase(models.Model):
 
     @property
     def counts(self):
-        """Hand-uploaded cases count only once their file is accepted."""
-        return self.source == self.SOURCE_TRACKER or (
-            self.upload is not None and self.upload.status == CaseUpload.STATUS_ACCEPTED)
+        """A case counts once its import batch has been accepted."""
+        return self.upload is not None and self.upload.status == CaseUpload.STATUS_ACCEPTED
 
     def __str__(self):
         return f'{self.case_ref} {self.bank.name} {self.get_product_display()}'

@@ -4,15 +4,17 @@ Commission is worked out apart from payroll, in three steps:
 
 1. Cases. Each approved or funded case comes from the Submission Tracker
    (`import_from_tracker`), or from a file while the tracker's address is
-   not known (`upload_cases`). A file's cases count only once an approver
-   accepts the file; the tracker is the source and applies directly.
+   not known (`upload_cases`). Accounts imports; every import (file or
+   tracker) is a batch whose cases count, and whose changes to counted
+   cases apply, only once an approver other than the importer accepts it.
 
 2. Rules, on the Business Rules page. A bank payout rate per bank and
    product, from a payroll month on: account opening pays a fixed amount
    per case, a loan pays a % of the disbursed amount. The target rules
    (TargetPlan, CommissionTierSettings) and contests stay where they were
-   and are shown on the same page. A rule from anyone who can't approve
-   waits for an admin with the Approvals section or a super admin.
+   and are shown on the same page. Accounts proposes a rule; it applies
+   only once an admin with the Approvals section or a super admin, who is
+   not its maker, approves it. Every step is audited.
 
 3. Statements. `prepare_month` prices every case in each person's pay
    period and writes one CommissionStatement per person: Accounts prepares,
@@ -29,14 +31,16 @@ How a case is priced
   funded" (a loan not yet funded waits).
 - Remote target-based staff (Method 2, foreign currency): reaching the
   target buys the full salary, so only the cases above the target are paid,
-  at their bank's rate (bhoopal's design reply, 13 Dec 2026). The latest
-  cases in the period are the ones above target. Target not met: nothing.
+  at their bank's rate (bhoopal, 13 Dec 2026). Cases are lined up bank A
+  to Z, as today's tier counts them; the last ones are above target.
+  Target not met: nothing. Other salaried staff get none (as today).
 - Other foreign-currency staff keep today's tier: the first `threshold`
   cases at the bank's rate, the rest at the flat overflow rate.
 - AED staff: every case at its bank's rate.
 - Loans pay `percent` of the disbursed AED amount, converted at the month's
   exchange rate for non-AED staff.
-- Commission is 0 for someone not eligible on their pay terms (from
+- In-house Admin and fixed-salary staff are paid the pay-terms share of
+  it (switch, start/stop month, percentage; from
   FIXED_SALARY_COMMISSION_FROM), the same rule payroll uses.
 
 Anything that can't be priced (no rate, no amount for the currency, no
@@ -94,6 +98,13 @@ def can_approve_rules(user):
     return can_approve(user)
 
 
+def maker_refusal(user):
+    """Rules are proposed by Accounts (or a super admin)."""
+    if not wf.has_role(user, wf.ROLE_ACCOUNTS):
+        return 'Business rules are proposed by Accounts (or a super admin).'
+    return None
+
+
 def rule_refusal(user, row):
     if not can_approve_rules(user):
         return 'Business rules are approved by an admin with the Approvals section or a super admin.'
@@ -126,13 +137,27 @@ def decide_rate(rate, user, approve, note=''):
 
 
 def decide_target_plan(plan, user, approve, note=''):
-    return _decide(plan, user, approve, note)
+    """Approve or reject a waiting target plan. Approving replaces the
+    plan approved for the same month (kept, marked superseded)."""
+    from .models import TargetPlan
+    from .services_contests import month_closed
+    if approve and month_closed(plan.effective_year, plan.effective_month):
+        raise CommissionError('That payroll month is already approved or frozen; '
+                              'the target must start from an open month.')
+    with transaction.atomic():
+        if approve and rule_refusal(user, plan) is None:
+            TargetPlan.objects.filter(
+                effective_year=plan.effective_year, effective_month=plan.effective_month,
+                status=TargetPlan.STATUS_APPROVED).update(status=TargetPlan.STATUS_SUPERSEDED)
+        return _decide(plan, user, approve, note)
 
 
 def add_rate(user, *, bank, product, pay_on, year, month, amounts=None, percent=None, reason=''):
-    """A new payout rate. An approver's own rate applies at once (audited);
-    anyone else's waits for approval."""
+    """A new payout rate, held until an approver other than its maker
+    approves it (maker-checker, bhoopal 13 Dec 2026)."""
     from .services_contests import month_closed
+    if maker_refusal(user):
+        raise CommissionError(maker_refusal(user))
     if month_closed(year, month):
         raise CommissionError(f'{month:02d}/{year} payroll is already approved or frozen. '
                               'Start the new rate from the next open month.')
@@ -149,11 +174,6 @@ def add_rate(user, *, bank, product, pay_on, year, month, amounts=None, percent=
     else:
         rate.percent = None
     rate.full_clean()
-    if can_approve_rules(user):
-        rate.status = PayoutRate.STATUS_APPROVED
-        rate.decided_by = user.get_username()
-        rate.decided_at = timezone.now()
-        rate.decision_note = 'Set by an approver'
     rate.save()
     log_audit(user.get_username(), AuditLog.ACTION_CREATE, rate,
               note=f'Payout rate {"set" if rate.status == "approved" else "requested"}: {rate}'[:255])
@@ -255,37 +275,89 @@ def normalise_row(row, banks):
                 raw={k: (str(v) if v is not None else None) for k, v in row.items()})
 
 
-def _store(fields, source, actor, upload=None):
-    """Create or update one case. A case already priced in an approved
-    statement is left alone. Returns 'created' / 'updated' / 'unchanged' /
-    'locked'."""
+_CASE_FIELDS = ('bank_id', 'product', 'customer', 'approved_on', 'funded_on', 'loan_amount',
+                'employee_id', 'remote_employee_id')
+
+
+def _jsonable(v):
+    if isinstance(v, (datetime.date, Decimal)):
+        return str(v)
+    return v
+
+
+def _store(fields, source, actor, upload):
+    """Create or stage one case in an import batch. A new case belongs to the
+    batch and counts once the batch is accepted; a change to a case that
+    already counts is staged on the batch and applied on acceptance. A case
+    priced in an approved statement is left alone. Returns 'created' /
+    'updated' (staged) / 'unchanged' / 'locked'."""
     person = fields.pop('person')
     existing = CommissionCase.objects.filter(case_ref=fields['case_ref']).first()
-    values = dict(fields, source=source, upload=upload, **_fk(person))
+    values = dict(fields, source=source, **_fk(person))
     if existing:
         if any(l.get('case') == existing.case_ref
                for s in CommissionStatement.objects.filter(
                    status=CommissionStatement.STATUS_APPROVED, **_fk(existing.person))
                for l in s.lines):
             return 'locked'
-        same = all(getattr(existing, k) == v for k, v in values.items()
-                   if k not in ('raw', 'upload'))
-        if same:
-            return 'unchanged'
         if existing.source == CommissionCase.SOURCE_TRACKER and source == CommissionCase.SOURCE_UPLOAD:
             return 'locked'  # a file never overrides the tracker
-        for k, v in values.items():
-            setattr(existing, k, v)
-        existing.employee = values.get('employee')
-        existing.remote_employee = values.get('remote_employee')
-        existing.imported_by = actor
-        existing.save()
+        new = dict(values, employee_id=getattr(values.get('employee'), 'pk', None),
+                   remote_employee_id=getattr(values.get('remote_employee'), 'pk', None),
+                   bank_id=values['bank'].pk)
+        diff = {k: _jsonable(new.get(k)) for k in _CASE_FIELDS
+                if _jsonable(getattr(existing, k)) != _jsonable(new.get(k))}
+        if not diff:
+            return 'unchanged'
+        if not existing.counts:
+            # Not counted yet (its own batch is pending or was rejected):
+            # move it into this batch with the new values.
+            for k, v in values.items():
+                setattr(existing, k, v)
+            existing.employee = values.get('employee')
+            existing.remote_employee = values.get('remote_employee')
+            existing.upload, existing.imported_by = upload, actor
+            existing.save()
+            return 'updated'
+        upload.pending_changes = list(upload.pending_changes) + [{
+            'case_ref': existing.case_ref, 'fields': diff, 'source': source,
+            'before': {k: _jsonable(getattr(existing, k)) for k in diff}}]
         return 'updated'
-    CommissionCase.objects.create(imported_by=actor, **values)
+    CommissionCase.objects.create(imported_by=actor, upload=upload, **values)
     return 'created'
 
 
-def apply_case_rows(rows, actor, source, upload=None):
+def _apply_staged(upload, actor):
+    """Apply a batch's staged changes to cases that already count."""
+    applied = 0
+    for ch in upload.pending_changes:
+        case = CommissionCase.objects.filter(case_ref=ch['case_ref']).first()
+        if case is None:
+            continue
+        if any(l.get('case') == case.case_ref
+               for s in CommissionStatement.objects.filter(
+                   status=CommissionStatement.STATUS_APPROVED, **_fk(case.person))
+               for l in s.lines):
+            continue  # priced in an approved statement since: leave it
+        f = ch['fields']
+        for k in ('approved_on', 'funded_on'):
+            if k in f:
+                f[k] = _date(f[k]) if f[k] else None
+        if 'loan_amount' in f:
+            f['loan_amount'] = Decimal(f['loan_amount']) if f['loan_amount'] not in (None, '') else None
+        for k, v in f.items():
+            setattr(case, k, v)
+        case.source = ch.get('source', case.source)
+        case.imported_by = actor
+        case.save()
+        log_audit(actor, AuditLog.ACTION_UPDATE, case,
+                  changes={k: [ch['before'].get(k), _jsonable(v)] for k, v in f.items()},
+                  note=f'Commission case changed by accepted import {upload.pk}'[:255])
+        applied += 1
+    return applied
+
+
+def apply_case_rows(rows, actor, source, upload):
     banks = {b.name.lower(): b for b in Bank.objects.all()}
     stats = {'rows': len(rows), 'created': 0, 'updated': 0, 'unchanged': 0, 'locked': 0,
              'problems': []}
@@ -318,36 +390,46 @@ def read_case_file(name, data):
     raise CommissionError('Upload a .csv or .xlsx file.')
 
 
-def upload_cases(user, name, data):
-    """Store a file's cases, held until an approver accepts the file. An
-    approver's own file is accepted at once."""
-    rows = read_case_file(name, data)
+def upload_cases(user, name, data, source=None):
+    """Store a batch of cases (a file, or a tracker import), held until an
+    approver other than the importer accepts it."""
+    source = source or CommissionCase.SOURCE_UPLOAD
+    refusal = import_refusal(user)
+    if refusal:
+        raise CommissionError(refusal)
+    if source == CommissionCase.SOURCE_UPLOAD:
+        rows = read_case_file(name, data)
+    else:
+        from .services_tracker_import import parse
+        rows = parse(data)
     if not rows:
         raise CommissionError('The file has no rows.')
     digest = hashlib.sha256(data).hexdigest()
     with transaction.atomic():
-        upload = CaseUpload.objects.create(file_name=name[:255], sha256=digest,
+        upload = CaseUpload.objects.create(file_name=name[:255], sha256=digest, source=source,
                                            uploaded_by=user.get_username())
-        stats = apply_case_rows(rows, user.get_username(), CommissionCase.SOURCE_UPLOAD, upload)
+        stats = apply_case_rows(rows, user.get_username(), source, upload)
         upload.rows = stats['created'] + stats['updated']
         upload.problems = stats['problems'][:200]
-        if can_approve_rules(user):
-            upload.status = CaseUpload.STATUS_ACCEPTED
-            upload.decided_by = user.get_username()
-            upload.decided_at = timezone.now()
-            upload.decision_note = 'Uploaded by an approver'
         upload.save()
     _register(name, data, digest, stats, user.get_username())
     log_audit(user.get_username(), AuditLog.ACTION_CREATE, upload,
-              note=f'Commission cases uploaded: {upload}'[:255])
+              note=f'Commission cases imported, waiting for approval: {upload}'[:255])
     return upload, stats
+
+
+def import_refusal(user):
+    """Cases are brought in by Accounts (or a super admin)."""
+    if not wf.has_role(user, wf.ROLE_ACCOUNTS):
+        return 'Cases are imported by Accounts (or a super admin).'
+    return None
 
 
 def decide_upload(upload, user, accept, note=''):
     if not can_approve_rules(user):
-        raise CommissionError('A case file is accepted by an admin with the Approvals section or a super admin.')
+        raise CommissionError('An import is accepted by an admin with the Approvals section or a super admin.')
     if upload.uploaded_by == user.get_username():
-        raise CommissionError('You uploaded this file, so someone else must accept it.')
+        raise CommissionError('You imported these cases, so someone else must accept them.')
     if upload.status != CaseUpload.STATUS_PENDING:
         raise CommissionError('This file is not waiting for approval.')
     if not accept and not (note or '').strip():
@@ -356,7 +438,10 @@ def decide_upload(upload, user, accept, note=''):
     upload.decided_by = user.get_username()
     upload.decided_at = timezone.now()
     upload.decision_note = (note or '')[:255]
-    upload.save(update_fields=['status', 'decided_by', 'decided_at', 'decision_note'])
+    with transaction.atomic():
+        upload.save(update_fields=['status', 'decided_by', 'decided_at', 'decision_note'])
+        if accept:
+            _apply_staged(upload, user.get_username())
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, upload,
               changes={'status': ['pending', upload.status]},
               note=f"Case file {'accepted' if accept else 'rejected'}: {upload.file_name}"[:255])
@@ -407,15 +492,13 @@ def fetch_tracker_cases(year, month, timeout=30):
         raise TrackerError(f'Could not reach the Submission Tracker: {e}') from e
 
 
-def import_from_tracker(year, month, actor, body=None):
-    from .services_tracker_import import parse
+def import_from_tracker(year, month, user, body=None):
+    """Pull the month's cases from the Submission Tracker into a batch that
+    waits for an approver, like a file."""
     if body is None:
         body = fetch_tracker_cases(year, month)
-    rows = parse(body)
-    stats = apply_case_rows(rows, actor, CommissionCase.SOURCE_TRACKER)
-    _register(f'Submission Tracker API {year}-{month:02d}', body,
-              hashlib.sha256(body).hexdigest(), stats, actor)
-    return stats
+    return upload_cases(user, f'Submission Tracker API {year}-{month:02d}', body,
+                        source=CommissionCase.SOURCE_TRACKER)
 
 
 # ── Pricing ──────────────────────────────────────────────────────────────────
@@ -445,12 +528,37 @@ def price_case(case, rate, currency, fx):
     return _d(amount), f'{currency} {amount:,.2f} per account'
 
 
-def _target_based(person, year, month):
-    from .views import SALES_PERFORMANCE_V2_START
-    return (isinstance(person, RemoteEmployee) and not person.is_fixed_salary
-            and getattr(person, 'payroll_type', 'attendance') == 'attendance'
-            and bool(person.salary) and (person.currency or 'AED') != 'AED'
-            and (year, month) >= SALES_PERFORMANCE_V2_START)
+def commission_kind(person, year, month):
+    """Which of payroll's commission rules applies to this person-month, so
+    the statement pays exactly what the payroll row would add to pay:
+
+    admin       in-house Admin: every case, times the pay-terms share (Dec 2026+)
+    fixed       fixed-salary Sales: every case, times the share (Dec 2026+; 0 before)
+    target      remote salaried foreign-currency (Method 2): only cases above target
+    salaried    other salaried attendance staff: no commission (no target model)
+    commission  commission-only: every case
+    """
+    from .views import SALES_PERFORMANCE_V2_START, fixed_salary_commission_applies
+    if isinstance(person, Employee) and person.department == 'Admin':
+        return 'admin'
+    if person.is_fixed_salary:
+        return 'fixed'
+    if getattr(person, 'payroll_type', 'attendance') == 'attendance' and person.salary:
+        if (isinstance(person, RemoteEmployee) and (person.currency or 'AED') != 'AED'
+                and (year, month) >= SALES_PERFORMANCE_V2_START):
+            return 'target'
+        return 'salaried'
+    return 'commission'
+
+
+def _share(person, kind, year, month):
+    """Fraction of the commission paid on the pay terms (PR 14 schedule)."""
+    from .views import _commission_share, fixed_salary_commission_applies
+    if kind in ('admin', 'fixed'):
+        if not fixed_salary_commission_applies(year, month):
+            return 1.0 if kind == 'admin' else 0.0
+        return float(_commission_share(person, year, month))
+    return 1.0
 
 
 def target_check(person, year, month):
@@ -477,13 +585,14 @@ def target_check(person, year, month):
 
 def compute(person, year, month):
     """Price one person-month. Returns a dict with the statement fields;
-    writes nothing."""
+    writes nothing. `commission` is what payroll adds to pay."""
     from attendance.services_salary_cycle import get_employee_pay_period
-    from .views import _get_tier_settings, _commission_eligible, fixed_salary_commission_applies
+    from .views import _get_tier_settings
 
     currency = (getattr(person, 'currency', None) or 'AED')
     start, end, _d1, _h = get_employee_pay_period(person, year, month)
     fx = fx_rate(currency, year, month)
+    kind = commission_kind(person, year, month)
     cache = {}
     warnings = []
     priced = []
@@ -506,21 +615,26 @@ def compute(person, year, month):
                        'product': case.product, 'date': d.isoformat(),
                        'rate_amount': str(amount) if amount is not None else None,
                        'note': note, 'amount': '0.00', 'paid': False})
-    priced.sort(key=lambda l: (l['date'], l['case']))
+    # Bank A to Z, then date: the order today's tier counts accounts in.
+    priced.sort(key=lambda l: (l['bank'].lower(), l['date'], l['case']))
 
     target = None
-    if _target_based(person, year, month):
+    if kind == 'target':
         achieved, extra, target = target_check(person, year, month)
-        if achieved:
-            # The latest `extra` cases are the ones above the target.
-            for line in priced[len(priced) - extra:] if extra else []:
+        if achieved and extra:
+            # Cases above the target are paid at their own bank's rate
+            # (bhoopal, 13 Dec 2026); the ones before them buy the salary.
+            for line in priced[max(0, len(priced) - extra):]:
                 line['paid'] = True
-                line['why'] = 'Above target'
+                line['why'] = 'Above target, bank rate'
             if extra > len(priced):
-                warnings.append(f'Target count shows {extra} accounts above target but only '
+                warnings.append(f'Bank counts show {extra} account(s) above target but only '
                                 f'{len(priced)} case(s) are on file; {extra - len(priced)} not paid.')
         for line in priced:
             line.setdefault('why', 'Buys the target (full salary)' if achieved else 'Target not met')
+    elif kind == 'salaried':
+        for line in priced:
+            line['why'] = 'Salaried, no target model: no commission'
     elif currency != 'AED':
         threshold, overflow = _get_tier_settings(currency)
         for i, line in enumerate(priced):
@@ -536,23 +650,29 @@ def compute(person, year, month):
             line['paid'] = True
             line['why'] = 'Bank rate'
 
-    eligible = not (fixed_salary_commission_applies(year, month)
-                    and not _commission_eligible(person, year, month))
-    if not eligible and priced:
-        warnings.append('Not eligible for commission on their pay terms: nothing paid.')
+    share = Decimal(str(_share(person, kind, year, month)))
+    if share == 0 and any(l['paid'] for l in priced):
+        warnings.append('Not eligible for commission this month on their pay terms: nothing paid.')
+    elif share != 1:
+        warnings.append(f'Pay terms pay {share * 100:.0f}% of the normal commission.')
     total = Decimal('0')
     for line in priced:
-        if line['paid'] and eligible and line['rate_amount'] is not None:
-            line['amount'] = line['rate_amount']
-            total += Decimal(line['rate_amount'])
-        elif line['paid'] and not eligible:
+        if not line['paid']:
+            continue
+        if share == 0:
             line['paid'] = False
-            line['why'] = 'Not commission-eligible'
+            line['why'] = 'Not commission-eligible this month'
+            continue
+        if line['rate_amount'] is None:
+            continue
+        amt = _d(Decimal(line['rate_amount']) * share)
+        line['amount'] = str(amt)
+        total += amt
     return {
         'currency': currency, 'period_start': start, 'period_end': end,
         'commission': _d(total), 'cases_counted': len(priced),
         'cases_paid': sum(1 for l in priced if l['paid'] and Decimal(l['amount']) > 0),
-        'target': target, 'lines': priced, 'warnings': warnings,
+        'target': target, 'lines': priced, 'warnings': warnings, 'kind': kind,
     }
 
 
@@ -607,13 +727,15 @@ def prepare_month(year, month, user):
         if not data['lines'] and not existing:
             stats['empty'] += 1
             continue
+        kind = data.pop('kind')
+        data['target'] = dict(data['target'] or {}, kind=kind)
         stmt, _ = CommissionStatement.objects.update_or_create(
             year=year, month=month, **_fk(person),
             defaults=dict(data, status=CommissionStatement.STATUS_DRAFT,
                           prepared_by=actor, prepared_at=timezone.now(),
                           checked_by='', checked_at=None, approved_by='', approved_at=None))
         stats['prepared'] += 1
-    log_audit(actor, AuditLog.ACTION_UPDATE, None if False else _month_anchor(year, month),
+    log_audit(actor, AuditLog.ACTION_UPDATE, _month_anchor(year, month),
               note=f'Commission statements prepared for {month:02d}/{year}: {stats}'[:255])
     return stats
 
@@ -771,6 +893,8 @@ def _contest_amount(contest, currency, cases, year, month):
 
 def save_contest_rule(contest, user, *, basis, value=None, amount_inr=None, amount_npr=None,
                       min_cases=0, bank_ids=(), product=''):
+    if maker_refusal(user):
+        raise CommissionError(maker_refusal(user))
     if contest.status != Contest.STATUS_DRAFT:
         raise CommissionError('This contest is already posted to payroll.')
     if basis not in dict(Contest.BASIS_CHOICES):
@@ -791,6 +915,7 @@ def save_contest_rule(contest, user, *, basis, value=None, amount_inr=None, amou
     contest.rule_product = product or ''
     # A changed rule needs approving again.
     contest.approved_by, contest.approved_at = '', None
+    contest.prepared_by = user.get_username()
     contest.save()
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, contest,
               changes={k: [str(v), str(getattr(contest, k))] for k, v in before.items()},
@@ -821,6 +946,8 @@ def contest_rule_text(contest):
 
 def calculate_contest(contest, user):
     """Replace the contest's awards with the ones its rule gives."""
+    if maker_refusal(user):
+        raise CommissionError(maker_refusal(user))
     if contest.status != Contest.STATUS_DRAFT:
         raise CommissionError('This contest is already posted to payroll.')
     if contest.rule_basis == Contest.BASIS_MANUAL:
@@ -846,7 +973,8 @@ def calculate_contest(contest, user):
                                         reason=note[:255], **_fk(person))
             made += 1
         contest.approved_by, contest.approved_at = '', None
-        contest.save(update_fields=['approved_by', 'approved_at'])
+        contest.prepared_by = user.get_username()
+        contest.save(update_fields=['approved_by', 'approved_at', 'prepared_by'])
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, contest,
               note=f'Contest awards calculated: {contest.name}, {made} award(s)'[:255])
     return made, problems
@@ -855,8 +983,10 @@ def calculate_contest(contest, user):
 def approve_contest(contest, user):
     if not can_approve_rules(user):
         raise CommissionError('A contest is approved by an admin with the Approvals section or a super admin.')
-    if contest.created_by == user.get_username():
-        raise CommissionError('You created this contest, so someone else must approve it.')
+    if user.get_username() in (contest.created_by, contest.prepared_by):
+        raise CommissionError('You created or changed this contest, so someone else must approve it.')
+    if contest.approved_by:
+        raise CommissionError('This contest is already approved.')
     if contest.status != Contest.STATUS_DRAFT:
         raise CommissionError('This contest is already posted to payroll.')
     if not contest.awards.exists():
@@ -865,3 +995,23 @@ def approve_contest(contest, user):
     contest.save(update_fields=['approved_by', 'approved_at'])
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, contest,
               note=f'Contest approved: {contest.name}'[:255])
+
+
+def contest_changed(contest, user):
+    """An award was added or removed by hand: the contest needs approving
+    again, and whoever changed it can't approve it."""
+    contest.approved_by, contest.approved_at = '', None
+    contest.prepared_by = user.get_username()
+    contest.save(update_fields=['approved_by', 'approved_at', 'prepared_by'])
+
+
+def post_refusal(contest, user):
+    """Posting puts the awards into payroll: Accounts, after approval."""
+    if not wf.has_role(user, wf.ROLE_ACCOUNTS):
+        return 'Awards are posted to payroll by Accounts (or a super admin).'
+    if not contest.approved_by:
+        return ('This contest has not been approved yet. An admin with the Approvals section '
+                'or a super admin who did not create or change it approves it first.')
+    if contest.approved_by == user.get_username():
+        return 'You approved this contest, so someone else must post it.'
+    return None
