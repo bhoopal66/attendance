@@ -8,6 +8,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 from attendance.models import Employee
 
 
@@ -3575,3 +3576,34 @@ class CommissionStatement(StepHistory):
 
     def __str__(self):
         return f'{self.person} {self.month:02d}/{self.year}: {self.currency} {self.commission}'
+
+
+class BankStatementLine(models.Model):
+    """One line of a bank statement checked on the Payment check page
+    (bhoopal, 13 Dec 2026). Saved when the statement is matched, with the
+    result its reference got, so an auditor can see later how each payment
+    was matched. The file itself is still not stored. Never edited."""
+    RESULT_CHOICES = [
+        ('Matched', 'Matched'),
+        ('Amounts differ', 'Amounts differ'),
+        ('Only on the statement', 'Only on the statement'),
+    ]
+    upload = models.ForeignKey('attendance.UploadRecord', on_delete=models.PROTECT, null=True, blank=True,
+                               related_name='statement_lines')
+    year = models.PositiveIntegerField()
+    month = models.PositiveSmallIntegerField()
+    line_no = models.PositiveIntegerField(help_text='Order of the line in the statement, from 1')
+    reference = models.CharField(max_length=200)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    result = models.CharField(max_length=30, choices=RESULT_CHOICES)
+    app_amount = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True,
+                                     help_text="The app's bank total for this reference when checked")
+    checked_by = models.CharField(max_length=150)
+    checked_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-checked_at', 'line_no']
+        indexes = [models.Index(fields=['year', 'month'], name='payroll_stmtline_ym_idx')]
+
+    def __str__(self):
+        return f'{self.month:02d}/{self.year} line {self.line_no}: {self.reference} {self.amount} ({self.result})'

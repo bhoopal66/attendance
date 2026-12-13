@@ -44,6 +44,7 @@
                 <label class="pt-agreed">Agreed amount<input name="agreed_amount" type="number" step="0.01" min="0" value="{{ pay_terms_current.agreed_amount|default_if_none:'' }}"></label>
                 <label class="pt-mohre" title="Paid at least this every month; anything paid above what they earned is taken off later months">MOHRE salary (AED)<input name="mohre_salary" type="number" step="0.01" min="0" value="{{ pay_terms_current.mohre_salary|default_if_none:'' }}"></label>
                 <label class="pt-mohre" title="Basic salary as per the MOHRE employment contract; gratuity and leave encashment are worked out on it">Contract basic salary (AED)<input name="contract_basic" type="number" step="0.01" min="0" value="{% if pay_terms_current.contract_basic is not None %}{{ pay_terms_current.contract_basic }}{% else %}{{ contract_basic|default_if_none:'' }}{% endif %}"></label>
+                <div class="pt-mohre-warn" style="display:none;font-size:0.78rem;color:#B45309;align-self:end;">The MOHRE salary equals or exceeds the salary, so deductions that take pay below it can't be recovered: each month is topped back up to it.</div>
                 <label>Starts in payroll month<select name="effective">
                     {% for y, m in pay_terms_months %}<option value="{{ y }}-{{ m }}">{{ m|stringformat:"02d" }}/{{ y }}</option>{% endfor %}</select></label>
             </div>
@@ -83,10 +84,13 @@ function payTermsToggle(f) {
     f.querySelector('.pt-remote').style.display = uaeRemote ? '' : 'none';
     f.querySelector('.pt-agreed').style.display = uaeRemote && f.remote_rule.value === 'agreed' ? '' : 'none';
     f.querySelectorAll('.pt-mohre').forEach(el => el.style.display = f.region.value === 'uae' ? '' : 'none');
+    const mohre = parseFloat(f.mohre_salary.value), reg = parseFloat(f.regular_salary.value);
+    f.querySelector('.pt-mohre-warn').style.display =
+        f.region.value === 'uae' && mohre > 0 && reg > 0 && mohre >= reg ? '' : 'none';
 }
 document.addEventListener('DOMContentLoaded', function () {
     const f = document.getElementById('payTermsForm');
-    if (f) { f.region.addEventListener('change', () => payTermsToggle(f)); payTermsToggle(f); }
+    if (f) { f.region.addEventListener('change', () => payTermsToggle(f)); f.mohre_salary.addEventListener('input', () => payTermsToggle(f)); f.regular_salary.addEventListener('input', () => payTermsToggle(f)); payTermsToggle(f); }
 });
 async function savePayTerms(e) {
     e.preventDefault();
