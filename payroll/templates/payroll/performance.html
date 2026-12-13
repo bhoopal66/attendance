@@ -248,12 +248,16 @@
                     </td>
                     <td>{{ r.team|default:'—' }}</td>
                     <td class="num">
+                        {% if r.from_plan %}
+                        <a href="{% url 'business_rules' %}?tab=targets" title="Approvals needed under the Target plan, set on Business Rules > Sales targets">{{ r.target }}</a>
+                        {% else %}
                         <input type="number" min="0" step="1"
                                class="tgt-input"
                                value="{{ r.target }}"
                                data-original="{{ r.target }}"
                                onchange="saveTarget(this)"
                                title="Edit target and press Enter or click away to save">
+                        {% endif %}
                     </td>
                     <td class="num cell-achieved">{{ r.achieved }}</td>
                     <td class="pct-cell cell-pct">

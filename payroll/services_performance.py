@@ -130,6 +130,31 @@ def _make_row(person, kind, target_obj, sub):
     }
 
 
+def plan_target(remp, year, month):
+    """For remote target-based staff (salaried, foreign currency, not Admin)
+    in a month the Target plan applies, the plan's TargetResult; else None.
+    Their target is set on Business Rules > Sales targets only (bhoopal,
+    13 Dec 2026: one place per input), so the report reads it from there
+    and a per-person target can't be typed for them."""
+    from payroll import services_target_ramp as ramp
+    if (not remp.salary or (remp.currency or 'AED') == 'AED' or remp.department == 'Admin'
+            or not ramp.applies(year, month)):
+        return None
+    return ramp.result_for(remp, year, month)
+
+
+def _plan_row(remp, res, sub):
+    target, achieved = res.required_approvals, res.counted_approvals
+    pct = round(achieved * 100 / target, 1) if target else None
+    status = status_for_pct(pct)
+    return {
+        'kind': 'remote', 'person_id': remp.pk, 'ref': remp.extension_id, 'name': remp.name,
+        'team': remp.team or '', 'target': target, 'target_id': None, 'from_plan': True,
+        'achieved': achieved, 'pct': pct, 'revenue': sub['revenue'] if sub else Decimal('0'),
+        'status': status, 'status_label': STATUS_LABELS[status],
+    }
+
+
 # ── Public API ────────────────────────────────────────────────────────────────
 
 def month_performance(year, month, include_inactive=False):
@@ -158,6 +183,10 @@ def month_performance(year, month, include_inactive=False):
         if row['target'] or row['achieved']:
             rows.append(row)
     for remp in remp_qs:
+        res = plan_target(remp, year, month)
+        if res is not None:
+            rows.append(_plan_row(remp, res, sub_rem.get(remp.pk)))
+            continue
         row = _make_row(remp, 'remote', tgt_rem.get(remp.pk), sub_rem.get(remp.pk))
         if row['target'] or row['achieved']:
             rows.append(row)

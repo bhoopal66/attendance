@@ -106,6 +106,12 @@ def _save_target(request, year, month):
     except (Employee.DoesNotExist, RemoteEmployee.DoesNotExist, ValueError):
         return JsonResponse({'ok': False, 'error': 'Employee not found.'}, status=404)
 
+    from payroll.services_performance import plan_target
+    if kind == 'remote' and plan_target(person, year, month) is not None:
+        return JsonResponse({'ok': False, 'error': (
+            "This person's target comes from the Target plan, set on Business Rules > "
+            "Sales targets, where a change waits for a second person.")}, status=400)
+
     username = request.user.username if request.user.is_authenticated else 'system'
 
     target, created = EmployeeTarget.objects.update_or_create(

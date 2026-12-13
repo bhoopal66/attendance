@@ -471,3 +471,25 @@ class VariablePayTests(TestCase):
         e = _emp('52', datetime.date(2026, 9, 1))
         self.assertEqual(sc.commission_kind(e, 2027, 5), 'variable')
         self.assertEqual(sc.commission_kind(e, 2027, 4), 'target')
+
+
+class TeamPerformanceReadsTargetPlanTests(TestCase):
+    """Targets have one home (bhoopal, 13 Dec 2026): for remote target staff
+    the Team Performance report shows the Target plan's requirement, and a
+    per-person target can't be typed for them there."""
+
+    def test_report_uses_plan_and_refuses_typed_target(self):
+        from payroll.models import Bank, BankSubmission, EmployeeTarget
+        from payroll.services_performance import month_performance
+        e = _emp('91', datetime.date(2026, 1, 1))
+        nbf = Bank.objects.create(name='NBF', per_account_charge=Decimal('1'))
+        BankSubmission.objects.create(remote_employee=e, bank=nbf, year=2027, month=3,
+                                      submission_count=4, approved_count=2)
+        row = [r for r in month_performance(2027, 3)['rows'] if r['person_id'] == e.pk][0]
+        self.assertTrue(row['from_plan'])
+        self.assertEqual(row['target'], ramp.result_for(e, 2027, 3).required_approvals)
+        self.client.force_login(User.objects.create_superuser('boss9', 'b9@x.com', 'pw'))
+        r = self.client.post('/payroll/performance/2027/3/', {
+            'action': 'save_target', 'kind': 'remote', 'person_id': e.pk, 'target_accounts': 9})
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(EmployeeTarget.objects.exists())
