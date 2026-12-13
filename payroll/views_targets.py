@@ -88,10 +88,9 @@ def save_target_from_post(request):
         raise ValidationError(
             f'{m:02d}/{y} payroll is already paid, frozen or approved. '
             'Start the new target from the next open month.')
-    rate = (request.POST.get('extra_account_rate') or '').strip()
-    rate = Decimal(rate) if rate else None
-    if rate is not None and rate < 0:
-        raise ValueError
+    # The rate per extra case is set once per currency on Business Rules >
+    # Sales targets (13 Dec 2026), no longer on each plan.
+    rate = None
     # A target takes effect once an approver (admin with the
     # Approvals section, or a super admin) other than its maker
     # accepts it on the Business Rules page (maker-checker).

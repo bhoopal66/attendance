@@ -17,7 +17,7 @@ from django.views.decorators.http import require_http_methods
 from attendance.views.utils import section_required
 
 from . import services_commission as sc
-from .models import (Bank, CaseUpload, CommissionCase, CommissionStatement, Contest,
+from .models import (CommissionTierSettings, Bank, CaseUpload, CommissionCase, CommissionStatement, Contest,
                      PayoutRate, TargetPlan)
 
 MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July',
@@ -89,6 +89,13 @@ def _post(request, tab, y, m):
             raise sc.CommissionError('; '.join(e.messages))
         return (f'Target from {plan.effective_month:02d}/{plan.effective_year} saved. '
                 'It applies once another person approves it.')
+    if action == 'propose_tier':
+        sc.propose_tier(user, p.get('currency'), int(p.get('threshold') or -1), _dec(p.get('overflow_rate')),
+                        _dec(p.get('variable_rate')), p.get('reason') or '')
+        return 'Rates saved. They apply once another person approves them.'
+    if action in ('approve_tier', 'reject_tier'):
+        sc.decide_tier(user, p.get('currency'), action == 'approve_tier', p.get('note') or '')
+        return 'Rates approved.' if action == 'approve_tier' else 'Rates rejected.'
     if action == 'add_contest':
         def date(k):
             v = (p.get(k) or '').strip()
@@ -198,7 +205,8 @@ def business_rules(request):
            'years': list(range(y - 2, y + 2))}
     counts = {
         'rates': PayoutRate.objects.filter(status=PayoutRate.STATUS_PENDING).count(),
-        'targets': TargetPlan.objects.filter(status=TargetPlan.STATUS_PENDING).count(),
+        'targets': TargetPlan.objects.filter(status=TargetPlan.STATUS_PENDING).count()
+                   + CommissionTierSettings.objects.exclude(pending_by='').count(),
         'contests': Contest.objects.filter(status=Contest.STATUS_DRAFT, approved_by='')
                                    .exclude(awards=None).distinct().count(),
         'cases': CaseUpload.objects.filter(status=CaseUpload.STATUS_PENDING).count(),
@@ -226,6 +234,8 @@ def business_rules(request):
         ctx['max_rules'] = MAX_RULES
         from . import services_target_watch as watch
         ctx['watch_rows'] = watch.watch_list(y, m)
+        tiers = {t.currency: t for t in CommissionTierSettings.objects.filter(currency__in=sc.TIER_CURRENCIES)}
+        ctx['tiers'] = [(c, tiers.get(c), watch.variable_rate(c, y, m)) for c in sc.TIER_CURRENCIES]
     elif tab == 'contests':
         from attendance.models import Employee, RemoteEmployee
         contests = list(Contest.objects.prefetch_related('awards'))

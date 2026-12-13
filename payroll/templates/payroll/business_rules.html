@@ -180,11 +180,41 @@
             </template>
             <button type="button" class="tp-btn secondary" id="br-add-rule" style="margin-top:8px;">+ Add bank group</button>
             <div class="tp-grid" style="margin-top:12px;">
-                <div class="tp-field"><label for="rate">Per extra approval (blank = each bank's rate)</label><input type="number" min="0" step="0.01" id="rate" name="extra_account_rate" value="{{ current.extra_account_rate|default_if_none:'' }}"></div>
                 <div class="tp-field" style="grid-column:span 2;"><label for="note">Reason</label><input type="text" id="note" name="note" maxlength="255" placeholder="Why the target changed"></div>
             </div>
             <div style="margin-top:14px;"><button class="tp-btn" type="submit">Propose target</button></div>
         </form>
+    </div>
+    <div class="tp-card">
+        <div class="tp-head">Accounts threshold, extra-case and variable rates</div>
+        <div class="tp-body">
+            <table class="tp-table">
+                <tr><th>Currency</th><th>Accounts at the bank rate</th><th>Per case above that</th><th>Variable pay per case</th><th>Waiting for approval</th></tr>
+                {% for cur, t, vrate in tiers %}
+                <tr><td>{{ cur }}</td>
+                    <td>{% if t %}{{ t.threshold }}{% else %}<span class="tp-muted">4 (not set)</span>{% endif %}</td>
+                    <td>{% if t %}{{ cur }} {{ t.overflow_rate }}{% else %}<span class="tp-muted">not set</span>{% endif %}</td>
+                    <td>{% if vrate is not None %}{{ cur }} {{ vrate }}{% if not t or t.variable_rate is None %} <span class="tp-muted">(default)</span>{% endif %}{% else %}<span class="tp-muted">needs the month's exchange rates</span>{% endif %}</td>
+                    <td>{% if t and t.has_pending %}{{ t.pending_threshold }} accounts, {{ cur }} {{ t.pending_overflow_rate }} per extra case, variable {% if t.pending_variable_rate is not None %}{{ cur }} {{ t.pending_variable_rate }}{% else %}default{% endif %}
+                        <div class="tp-muted">{{ t.pending_reason }} · {{ t.pending_by }}</div>
+                        {% if can_approve %}<form method="post" style="display:inline-flex;gap:6px;margin-top:4px;">{% csrf_token %}<input type="hidden" name="tab" value="targets"><input type="hidden" name="currency" value="{{ cur }}">
+                            <input type="text" name="note" placeholder="Reason (to reject)" maxlength="255">
+                            <button class="tp-btn" name="action" value="approve_tier">Approve</button><button class="tp-btn danger" name="action" value="reject_tier">Reject</button></form>{% endif %}
+                    {% else %}<span class="tp-muted">-</span>{% endif %}</td></tr>
+                {% endfor %}
+            </table>
+            <form method="post" style="margin-top:12px;">{% csrf_token %}<input type="hidden" name="tab" value="targets"><input type="hidden" name="action" value="propose_tier">
+                <div class="tp-grid">
+                    <div class="tp-field"><label>Currency</label><select name="currency">{% for cur, t, vrate in tiers %}<option value="{{ cur }}">{{ cur }}</option>{% endfor %}</select></div>
+                    <div class="tp-field"><label>Accounts at the bank rate</label><input type="number" min="0" name="threshold" value="4" required></div>
+                    <div class="tp-field"><label>Per case above that</label><input type="number" min="0" step="0.01" name="overflow_rate" required></div>
+                    <div class="tp-field"><label>Variable pay per case (blank = default)</label><input type="number" min="0" step="0.01" name="variable_rate"></div>
+                    <div class="tp-field" style="grid-column:span 2;"><label>Reason</label><input type="text" name="reason" maxlength="255" required></div>
+                </div>
+                <div style="margin-top:10px;"><button class="tp-btn" type="submit">Propose rates</button>
+                    <span class="tp-muted">The only place these are set. They apply once someone else approves them. Default variable rate: INR 3,000; NPR the same value at the month's exchange rates.</span></div>
+            </form>
+        </div>
     </div>
     <script>
     (function () {

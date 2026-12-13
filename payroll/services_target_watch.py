@@ -104,17 +104,30 @@ def on_variable(employee, year, month):
     return standing(employee, year, month)['misses'] >= VARIABLE_AFTER
 
 
+def _set_variable_rate(currency):
+    """The variable rate set on Business Rules > Sales targets, or None."""
+    from .models import CommissionTierSettings
+    row = CommissionTierSettings.objects.filter(currency=currency).first()
+    return row.variable_rate if row is not None else None
+
+
 def variable_rate(currency, year, month):
     """Per-case amount in the person's currency, or None when it can't be
-    worked out (a non-INR currency with no exchange rate for the month)."""
+    worked out (a non-INR currency with no exchange rate for the month).
+    Set per currency on Business Rules > Sales targets (13 Dec 2026); blank =
+    INR 3,000, and for NPR the INR rate converted at the month's rates."""
     from .models import ExchangeRate
-    if currency == 'INR':
-        return VARIABLE_RATE_INR
     if not currency or currency == 'AED':
         return None
+    own = _set_variable_rate(currency)
+    if own is not None:
+        return own
+    inr = _set_variable_rate('INR') or VARIABLE_RATE_INR
+    if currency == 'INR':
+        return inr
     rates = dict(ExchangeRate.objects.filter(currency__in=('INR', currency), year=year, month=month)
                  .values_list('currency', 'rate'))
     if not rates.get('INR') or not rates.get(currency):
         return None
-    # 1 AED = r units, so 3,000 INR = 3,000 / r_INR AED = that x r_cur.
-    return (VARIABLE_RATE_INR * Decimal(str(rates[currency])) / Decimal(str(rates['INR']))).quantize(Decimal('0.01'))
+    # 1 AED = r units, so X INR = X / r_INR AED = that x r_cur.
+    return (inr * Decimal(str(rates[currency])) / Decimal(str(rates['INR']))).quantize(Decimal('0.01'))

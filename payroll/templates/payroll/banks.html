@@ -559,13 +559,13 @@
                 <tr>
                     <td class="bank-name">{{ tier.currency }}</td>
                     <td class="text-right">
-                        <input type="number" id="tierThreshold-{{ tier.currency }}" min="0" step="1" style="width:90px;text-align:right;padding:6px 8px;border:1px solid #e7e5e4;border-radius:6px;font-size:0.85rem;" value="{{ tier.threshold }}">
+                        <input type="number" id="tierThreshold-{{ tier.currency }}" readonly min="0" step="1" style="background:#f5f5f4;width:90px;text-align:right;padding:6px 8px;border:1px solid #e7e5e4;border-radius:6px;font-size:0.85rem;" value="{{ tier.threshold }}">
                     </td>
                     <td class="text-right">
-                        <input type="number" id="tierOverflow-{{ tier.currency }}" min="0" step="0.01" style="width:110px;text-align:right;padding:6px 8px;border:1px solid #e7e5e4;border-radius:6px;font-size:0.85rem;" placeholder="e.g. 3000" value="{% if tier.overflow_rate != None %}{{ tier.overflow_rate }}{% endif %}">
+                        <input type="number" id="tierOverflow-{{ tier.currency }}" readonly min="0" step="0.01" style="background:#f5f5f4;width:110px;text-align:right;padding:6px 8px;border:1px solid #e7e5e4;border-radius:6px;font-size:0.85rem;" placeholder="e.g. 3000" value="{% if tier.overflow_rate != None %}{{ tier.overflow_rate }}{% endif %}">
                     </td>
                     <td class="text-right">
-                        <button class="btn-edit" onclick="saveTierSetting('{{ tier.currency }}')">Save</button>
+                        <a class="btn-edit" href="{% url 'business_rules' %}?tab=targets" title="Set on Business Rules &gt; Sales targets">Change</a>
                     </td>
                 </tr>
                 {% endfor %}

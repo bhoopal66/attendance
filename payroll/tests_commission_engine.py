@@ -106,6 +106,28 @@ class PricingTests(Base):
         self.assertEqual(d['commission'], Decimal('57500.00'))
         self.assertEqual([l['case'] for l in d['lines'][:4]], ['R3', 'R4', 'R1', 'R2'])
 
+    def test_tier_and_variable_rates_set_in_one_place_with_a_checker(self):
+        from payroll import services_target_watch as watch
+        self.assertEqual(watch.variable_rate('INR', Y, M), Decimal('3000'))
+        sc.propose_tier(self.accounts, 'INR', 5, Decimal('2500'), Decimal('2800'), 'New payout letter')
+        t = CommissionTierSettings.objects.get(currency='INR')
+        self.assertEqual((t.threshold, t.overflow_rate), (4, Decimal('3000')))   # unchanged until approved
+        with self.assertRaises(sc.CommissionError):
+            sc.decide_tier(self.accounts, 'INR', True)
+        sc.decide_tier(self.approver, 'INR', True)
+        t.refresh_from_db()
+        self.assertEqual((t.threshold, t.overflow_rate, t.variable_rate, t.has_pending),
+                         (5, Decimal('2500'), Decimal('2800'), False))
+        self.assertEqual(watch.variable_rate('INR', Y, M), Decimal('2800'))
+        # NPR with no rate of its own follows the INR one at the month's rates.
+        ExchangeRate.objects.create(currency='NPR', year=Y, month=M, rate=Decimal('36'))
+        self.assertEqual(watch.variable_rate('NPR', Y, M), Decimal('4480.00'))
+        # The old Banks page editor refuses.
+        self.client.force_login(self.boss)
+        r = self.client.post('/payroll/api/commission-tier/save/', json.dumps(
+            {'currency': 'INR', 'threshold': 1, 'overflow_rate': 1}), content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+
     def test_bank_charges_follow_the_approved_account_rate(self):
         # Business Rules > Payout rates is the only place for a bank rate
         # (13 Dec 2026); the legacy charges payroll reads are copied from it.

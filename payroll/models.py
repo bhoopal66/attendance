@@ -783,7 +783,23 @@ class CommissionTierSettings(models.Model):
         max_digits=12, decimal_places=2,
         help_text="Flat commission per account once the threshold is exceeded"
     )
+    # Per case on variable pay (4 missed targets in a row, bhoopal 13 Dec
+    # 2026). Blank: INR 3,000; NPR the same value converted at the month's
+    # rates. These three figures are set on Business Rules > Sales targets
+    # only, and a change waits for someone other than its maker
+    # (services_commission.propose_tier / decide_tier).
+    variable_rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    pending_threshold = models.PositiveIntegerField(null=True, blank=True)
+    pending_overflow_rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    pending_variable_rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    pending_reason = models.CharField(max_length=255, blank=True)
+    pending_by = models.CharField(max_length=150, blank=True)
+    pending_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def has_pending(self):
+        return bool(self.pending_by)
 
     class Meta:
         verbose_name = "Commission Tier Setting"

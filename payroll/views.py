@@ -2381,6 +2381,11 @@ def bank_detail_api(request, bank_id):
 @require_http_methods(["POST"])
 def save_commission_tier(request):
     """Save/update the tiered-commission threshold + flat overflow rate for a foreign currency (INR, NPR, ...)."""
+    # Set on Business Rules > Sales targets only, with a second person's
+    # approval (bhoopal, 13 Dec 2026: one place per input).
+    return JsonResponse({'success': False, 'error': (
+        'The account threshold and the rate per extra case are set on Business Rules > '
+        'Sales targets, where a change waits for a second person.')}, status=400)
     try:
         data = json.loads(request.body)
     except json.JSONDecodeError:

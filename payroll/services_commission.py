@@ -1291,3 +1291,62 @@ def ro_bank_summary(rows):
     return {'acc_banks': acc_banks, 'loan_banks': loan_banks,
             'banks': acc_banks + loan_banks, 'groups': out,
             'rows': flat, 'col_totals': col_totals, 'total': sum(col_totals)}
+
+# ── Extra-case and variable rates (one place, 13 Dec 2026) ──────────────────
+
+TIER_CURRENCIES = ('INR', 'NPR')
+
+
+def propose_tier(user, currency, threshold, overflow_rate, variable_rate, reason):
+    """Accounts proposes a currency's account threshold, the rate per case
+    above it and the per-case variable rate. Waits for decide_tier."""
+    from .models import CommissionTierSettings
+    if maker_refusal(user):
+        raise CommissionError(maker_refusal(user))
+    if currency not in TIER_CURRENCIES:
+        raise CommissionError('Pick INR or NPR.')
+    if threshold is None or threshold < 0 or overflow_rate is None or overflow_rate < 0 \
+            or (variable_rate is not None and variable_rate < 0):
+        raise CommissionError('Give the number of accounts and the rate per extra case, 0 or more.')
+    if not (reason or '').strip():
+        raise CommissionError('Give a reason.')
+    row, _ = CommissionTierSettings.objects.get_or_create(
+        currency=currency, defaults={'threshold': 4, 'overflow_rate': Decimal('3000')})
+    row.pending_threshold, row.pending_overflow_rate = threshold, overflow_rate
+    row.pending_variable_rate = variable_rate
+    row.pending_reason, row.pending_by, row.pending_at = reason.strip()[:255], user.get_username(), timezone.now()
+    row.save()
+    log_audit(user.get_username(), AuditLog.ACTION_UPDATE, row,
+              changes={'proposed': [None, f'{threshold} accounts, {overflow_rate} per extra case, '
+                                          f'variable {variable_rate if variable_rate is not None else "default"}']},
+              note=f'Commission rates proposed for {currency}: {reason}'[:255])
+    return row
+
+
+def decide_tier(user, currency, approve, note=''):
+    from .models import CommissionTierSettings
+    row = CommissionTierSettings.objects.filter(currency=currency).first()
+    if row is None or not row.has_pending:
+        raise CommissionError('Nothing is waiting for approval.')
+    if not can_approve_rules(user):
+        raise CommissionError('Business rules are approved by an admin with the Approvals section or a super admin.')
+    if row.pending_by == user.get_username():
+        raise CommissionError('You proposed this change, so someone else must approve it.')
+    if not approve and not (note or '').strip():
+        raise CommissionError('Give a reason for rejecting it.')
+    before = {'threshold': row.threshold, 'overflow_rate': str(row.overflow_rate),
+              'variable_rate': str(row.variable_rate) if row.variable_rate is not None else None}
+    if approve:
+        row.threshold, row.overflow_rate = row.pending_threshold, row.pending_overflow_rate
+        row.variable_rate = row.pending_variable_rate
+    asked_by = row.pending_by
+    row.pending_threshold = row.pending_overflow_rate = row.pending_variable_rate = None
+    row.pending_reason, row.pending_by, row.pending_at = '', '', None
+    row.save()
+    after = {'threshold': row.threshold, 'overflow_rate': str(row.overflow_rate),
+             'variable_rate': str(row.variable_rate) if row.variable_rate is not None else None}
+    log_audit(user.get_username(), AuditLog.ACTION_UPDATE, row,
+              changes={k: [before[k], after[k]] for k in before if before[k] != after[k]},
+              note=(f"Commission rates for {currency} {'approved' if approve else 'rejected'} "
+                    f"(asked by {asked_by}) {note}")[:255])
+    return row
