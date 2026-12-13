@@ -214,9 +214,6 @@
         <button type="button" class="tab-btn" data-tab="company" onclick="pcmSwitchTab('company')">
             Company Default
         </button>
-        <button type="button" class="tab-btn" data-tab="selected" onclick="pcmSwitchTab('selected')">
-            Selected Employees <span class="tab-count">{{ people|length }}</span>
-        </button>
     </div>
 
     <!-- ── Groups tab ─────────────────────────────────────────────── -->
@@ -317,89 +314,7 @@
         </div>
     </div>
 
-    <!-- ── Selected Employees tab ─────────────────────────────────────── -->
-    <div class="tab-panel" id="pcm-panel-selected">
-        <div class="pcm-card">
-            <div class="pcm-card-header">
-                <span class="pcm-card-title">Change the pay cycle for chosen employees</span>
-                <span class="pill pill-grey">Each person gets their own dated entry, shown on their profile</span>
-            </div>
-            <div class="pcm-card-body">
-                <div class="pcm-form">
-                    <div class="pcm-field">
-                        <label>Cycle</label>
-                        <select id="bulkCycleDay" onchange="onBulkCycleChange()">
-                            <option value="1">Full month (1st → last day)</option>
-                            <option value="21">21st → 20th</option>
-                            <option value="custom">Custom</option>
-                        </select>
-                    </div>
-                    <div class="pcm-field" id="bulkCustomWrap" style="display:none;">
-                        <label>Start day</label>
-                        <input type="number" id="bulkCustomDay" min="2" max="28" placeholder="2–28">
-                    </div>
-                    <div class="pcm-field">
-                        <label>Effective date</label>
-                        <input type="date" id="bulkDate">
-                    </div>
-                    <div class="pcm-field note-field">
-                        <label>Reason (required)</label>
-                        <input type="text" id="bulkNote" maxlength="200" placeholder="Why these people are moving">
-                    </div>
-                    <div class="pcm-field" style="min-width:0;">
-                        <button type="button" class="btn-primary" id="bulkApplyBtn" onclick="applyBulkCycle()">Apply to 0 selected</button>
-                    </div>
-                </div>
-                <div class="pcm-form" style="margin-top:8px;">
-                    <div class="pcm-field note-field">
-                        <label>Search</label>
-                        <input type="search" id="bulkSearch" placeholder="Name or ID" oninput="filterBulk()">
-                    </div>
-                    <div class="pcm-field">
-                        <label>Kind</label>
-                        <select id="bulkKind" onchange="filterBulk()">
-                            <option value="">All</option>
-                            <option value="inhouse">In-house</option>
-                            <option value="remote">Remote</option>
-                        </select>
-                    </div>
-                    <div class="pcm-field">
-                        <label>Current cycle</label>
-                        <select id="bulkCurrent" onchange="filterBulk()">
-                            <option value="">Any</option>
-                            <option value="1">1st → last day</option>
-                            <option value="21">21st → 20th</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="pcm-table-wrap">
-                    <table class="pcm-table">
-                        <thead>
-                            <tr>
-                                <th><input type="checkbox" id="bulkAll" onchange="toggleBulkAll(this.checked)" aria-label="Select all shown"></th>
-                                <th>Name</th><th>ID</th><th>Kind</th><th>Group</th><th>Cycle today</th>
-                            </tr>
-                        </thead>
-                        <tbody id="bulkBody">
-                            {% for p in people %}
-                            <tr data-type="{{ p.type }}" data-id="{{ p.id }}" data-day="{{ p.day }}"
-                                data-search="{{ p.name|lower }} {{ p.ident|default:''|lower }}">
-                                <td><input type="checkbox" class="bulk-pick" onchange="updateBulkCount()" aria-label="Select {{ p.name }}"></td>
-                                <td>{{ p.name }}</td>
-                                <td>{{ p.ident|default:'—' }}</td>
-                                <td>{{ p.kind_label }}</td>
-                                <td>{{ p.group }}</td>
-                                <td>{% if p.day == 1 %}1st → last day{% elif p.day == 21 %}21st → 20th{% else %}Day {{ p.day }}{% endif %}</td>
-                            </tr>
-                            {% empty %}
-                            <tr><td colspan="6" class="pcm-empty">No active employees.</td></tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    </div>
+    <!-- Selected Employees tab retired 13 Dec 2026: a person's pay cycle is set by approving their Pay terms. -->
 
 </div>
 

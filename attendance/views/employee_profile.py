@@ -828,17 +828,16 @@ def _save_bank(request, emp):
         for f, new in changes.items():
             setattr(emp, f, new)
 
-    if _get(request, 'salary_cycle_start_day'):
-        from ..services_salary_cycle import set_employee_cycle_override
-        eff_date = _get(request, 'salary_cycle_effective_date') or date.today().isoformat()
-        set_employee_cycle_override(
-            emp,
-            _get(request, 'salary_cycle_start_day'),
-            eff_date,
-            actor=request.user.username if request.user.is_authenticated else 'system',
-            note=_get(request, 'salary_cycle_note'),
-        )
+    # The pay cycle is set by approving Pay terms (bhoopal, 13 Dec 2026: one
+    # place per input); an unchanged value from an old page is ignored.
+    posted_cycle = _get(request, 'salary_cycle_start_day')
+    if posted_cycle and str(posted_cycle) != str(emp.salary_cycle_start_day):
+        raise ValueError(CYCLE_ON_PAY_TERMS)
     return result
+
+
+CYCLE_ON_PAY_TERMS = ('The pay cycle is set by approved Pay terms (UAE staff 21st to 20th, '
+                      'outside the UAE 1st to the last day). Change it on the Pay terms card.')
 
 
 def _save_cost(request, emp):

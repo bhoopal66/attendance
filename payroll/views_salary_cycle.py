@@ -216,6 +216,10 @@ def salary_cycle_bulk_set(request):
     on the effective date are skipped, not given a duplicate entry. A note
     is required: it is the only record of why a whole batch moved.
     """
+    # Retired (bhoopal, 13 Dec 2026: one place per input): a person's pay
+    # cycle is set by approving their Pay terms; group defaults stay here.
+    from attendance.views.employee_profile import CYCLE_ON_PAY_TERMS
+    return JsonResponse({'success': False, 'error': CYCLE_ON_PAY_TERMS}, status=400)
     from attendance.services_salary_cycle import (
         current_cycle_start_day, set_employee_cycle_override,
     )

@@ -1070,23 +1070,10 @@ def employee_salary_cycle_history_add(request, emp_type, employee_id):
 @user_passes_test(section_required('employees'), login_url='/report/')
 @require_http_methods(["POST"])
 def employee_salary_cycle_history_delete(request, emp_type, employee_id, history_id):
-    """Undo the most recent pay-cycle override for this employee only."""
-    from ..services_salary_cycle import delete_latest_employee_override, employee_cycle_timeline
-
-    emp = _get_employee_by_type(employee_id, emp_type)
-    if not emp:
-        return JsonResponse({'success': False, 'error': 'Employee not found'}, status=404)
-
-    try:
-        delete_latest_employee_override(emp, history_id, actor=request.user.username)
-    except ValidationError as e:
-        return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
-
-    return JsonResponse({
-        'success': True,
-        'current_cycle_start_day': emp.salary_cycle_start_day,
-        'history': [_serialize_cycle_row(r) for r in employee_cycle_timeline(emp)],
-    })
+    """Retired (bhoopal, 13 Dec 2026): an employee's pay cycle is set by
+    approving Pay terms, so a personal entry is no longer deleted by hand."""
+    from .employee_profile import CYCLE_ON_PAY_TERMS
+    return JsonResponse({'success': False, 'error': CYCLE_ON_PAY_TERMS}, status=400)
 
 
 DEACTIVATE_REASONS = {
