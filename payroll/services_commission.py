@@ -145,7 +145,42 @@ def _decide(row, user, approve, note=''):
 
 
 def decide_rate(rate, user, approve, note=''):
-    return _decide(rate, user, approve, note)
+    row = _decide(rate, user, approve, note)
+    if approve and rate.product == PayoutRate.PRODUCT_ACCOUNT:
+        today = timezone.localdate()
+        sync_bank_charges(today.year, today.month, user.get_username())
+    return row
+
+
+def sync_bank_charges(year, month, actor='system'):
+    """Bank rates per account opening are entered on Business Rules >
+    Payout rates only (bhoopal, 13 Dec 2026: one place per input). The
+    Banks page's per-account charges, which payroll still reads for a month
+    with no approved commission statement, are copied from the account
+    opening rate in force for (year, month). Called when a rate is approved
+    and nightly by run_checks, so a rate dated ahead takes over when its
+    month comes. Returns the banks changed."""
+    changed = []
+    for (bank_id, product), rate in current_rates(year, month).items():
+        if product != PayoutRate.PRODUCT_ACCOUNT:
+            continue
+        bank = rate.bank
+        want = {'per_account_charge': rate.amount_aed if rate.amount_aed is not None else Decimal('0'),
+                'inr_per_account_charge': rate.amount_inr,
+                'npr_per_account_charge': rate.amount_npr}
+        diff = {f: [str(getattr(bank, f)) if getattr(bank, f) is not None else None,
+                    str(v) if v is not None else None]
+                for f, v in want.items() if getattr(bank, f) != v}
+        if not diff:
+            continue
+        for f, v in want.items():
+            setattr(bank, f, v)
+        bank.save(update_fields=list(want))
+        log_audit(actor, AuditLog.ACTION_UPDATE, bank, changes=diff,
+                  note=f'Bank rates copied from the approved payout rate from '
+                       f'{rate.effective_month:02d}/{rate.effective_year}'[:255])
+        changed.append(bank)
+    return changed
 
 
 def decide_target_plan(plan, user, approve, note=''):

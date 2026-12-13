@@ -2230,6 +2230,11 @@ def manage_banks(request):
     return render(request, 'payroll/banks.html', {'banks': banks, 'tier_rows': tier_rows})
 
 
+BANK_RATES_ON_BUSINESS_RULES = (
+    'Banks and their rates per account are set on Business Rules > Payout rates, '
+    'where each rate waits for a second person. The rates here follow the approved one.')
+
+
 @login_required
 @user_passes_test(section_required('banks'), login_url='/report/')
 @require_http_methods(["GET", "POST"])
@@ -2245,6 +2250,10 @@ def banks_api(request):
     except json.JSONDecodeError:
         return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
 
+    # Banks and their rates are added on Business Rules > Payout rates only
+    # (bhoopal, 13 Dec 2026: one place per input), where a rate waits for a
+    # second person.
+    return JsonResponse({'success': False, 'error': BANK_RATES_ON_BUSINESS_RULES}, status=400)
     name = data.get('name', '').strip()
     per_account_charge = data.get('per_account_charge')
     inr_per_account_charge = data.get('inr_per_account_charge')
@@ -2308,6 +2317,18 @@ def bank_detail_api(request, bank_id):
         npr_per_account_charge = data.get('npr_per_account_charge')
         if not name or per_account_charge is None:
             return JsonResponse({'success': False, 'error': 'Name and charge are required'}, status=400)
+        def _same(field, value):
+            stored = getattr(bank, field)
+            if value in (None, '', 0, '0') and field != 'per_account_charge':
+                return stored is None
+            try:
+                return stored is not None and Decimal(str(value)) == stored
+            except (ArithmeticError, ValueError, TypeError):
+                return False
+        if not all(_same(f, v) for f, v in (('per_account_charge', per_account_charge),
+                                             ('inr_per_account_charge', inr_per_account_charge),
+                                             ('npr_per_account_charge', npr_per_account_charge))):
+            return JsonResponse({'success': False, 'error': BANK_RATES_ON_BUSINESS_RULES}, status=400)
         # Check uniqueness excluding self
         if Bank.objects.filter(name__iexact=name).exclude(id=bank_id).exists():
             return JsonResponse({'success': False, 'error': 'Another bank with this name already exists'}, status=400)

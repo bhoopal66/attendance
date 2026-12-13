@@ -106,6 +106,20 @@ class PricingTests(Base):
         self.assertEqual(d['commission'], Decimal('57500.00'))
         self.assertEqual([l['case'] for l in d['lines'][:4]], ['R3', 'R4', 'R1', 'R2'])
 
+    def test_bank_charges_follow_the_approved_account_rate(self):
+        # Business Rules > Payout rates is the only place for a bank rate
+        # (13 Dec 2026); the legacy charges payroll reads are copied from it.
+        self.assertEqual(sc.sync_bank_charges(2026, 12), [])          # rates start in Jan 2027
+        changed = sc.sync_bank_charges(2027, 1)
+        self.assertEqual(sorted(b.name for b in changed), ['Alpha', 'Bravo'])
+        self.alpha.refresh_from_db()
+        self.assertEqual((self.alpha.per_account_charge, self.alpha.inr_per_account_charge),
+                         (Decimal('500.00'), Decimal('10000.00')))
+        self.assertEqual(self.alpha.charge_for_currency('INR'), Decimal('10000.00'))
+        from attendance.models import AuditLog
+        self.assertTrue(AuditLog.objects.filter(note__startswith='Bank rates copied').exists())
+        self.assertEqual(sc.sync_bank_charges(2027, 1), [])           # nothing left to copy
+
     def test_loan_paid_when_funded_waits_for_funding(self):
         # Paid on funding is set per person on Pay terms (13 Dec 2026), not on the rate.
         self.rate(self.charlie, 'loan', percent='2', ym=(2027, 2))

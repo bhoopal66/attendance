@@ -119,11 +119,21 @@ class RateTests(TestCase):
         self._rate(12, '24')
         self.assertEqual(AuditLog.objects.filter(note='Exchange rate INR 12/2026').count(), 2)
 
-    def test_bank_rate_edit_is_audited(self):
+    def test_bank_rate_edit_refused_name_change_allowed(self):
+        # Spec change, 13 Dec 2026 (bhoopal): rates per account are set on
+        # Business Rules > Payout rates only (payroll.tests_commission_engine
+        # covers the copy to the bank). Only the name changes here.
         bank = Bank.objects.create(name='NBF', per_account_charge=Decimal('100'))
         r = self.client.post(f'/payroll/api/banks/{bank.id}/', json.dumps(
             {'action': 'update', 'name': 'NBF', 'per_account_charge': '150'}),
             content_type='application/json')
+        self.assertEqual(r.status_code, 400, r.content)
+        r = self.client.post(f'/payroll/api/banks/{bank.id}/', json.dumps(
+            {'action': 'update', 'name': 'NBF Bank', 'per_account_charge': '100'}),
+            content_type='application/json')
         self.assertEqual(r.status_code, 200, r.content)
-        log = AuditLog.objects.get(note='Bank rates edited')
-        self.assertEqual(log.changes['per_account_charge'], ['100.00', '150'])
+        bank.refresh_from_db()
+        self.assertEqual((bank.name, bank.per_account_charge), ('NBF Bank', Decimal('100')))
+        r = self.client.post('/payroll/api/banks/', json.dumps({'name': 'New', 'per_account_charge': '1'}),
+                             content_type='application/json')
+        self.assertEqual(r.status_code, 400)
