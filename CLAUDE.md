@@ -562,7 +562,7 @@ These fields on `Employee` / `RemoteEmployee` control how payroll is calculated:
 | `salary` | Decimal or null | Monthly gross salary |
 | `currency` | `'AED'` (default), `'INR'` | Governs commission calculation path and payslip formatting |
 | `payroll_type` | `'attendance'`, `'performance'` | Admin section only: `'performance'` skips all late/absent deductions |
-| `is_fixed_salary` | bool | Sales section only: attendance-based salary instead of pure commission |
+| `is_fixed_salary` | bool | Sales section only: attendance-based salary instead of pure commission. Since 13 Dec 2026 set by approving **Pay terms** (Fixed → on, Variable → off) for Sales staff (in-house `department='Sales'`, remote not Admin); Admin staff keep it as it is (`services_pay_terms.sync_salary_kind`) |
 | `tcr_id` | string | Cross-links in-house and remote records for the same person; remote employees whose `tcr_id` matches an active in-house employee are excluded from the Sales section to prevent double-counting |
 | `location` | string | On `RemoteEmployee`, value `'inhouse'` moves the employee to the in-house column of the Salary Setup page (`/payroll/employees/`) |
 | `visa_provider` | `'Jumbo'`, `'OnTime'`, `'Taamul'`, `None` | Manpower visa provider; null = own-visa employee |

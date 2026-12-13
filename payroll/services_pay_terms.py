@@ -203,11 +203,45 @@ def _apply(terms, actor, note):
                 person, actor, reason=f'Pay terms: {terms.summary()}'[:255],
                 effective_from=datetime.date(terms.effective_year, terms.effective_month, 1))
     sync_pay_cycle(terms, person, actor)
+    fixed_change = sync_salary_kind(terms, person)
     log_audit(actor, AuditLog.ACTION_UPDATE, person,
               changes={'salary': [str(before) if before is not None else None, str(new_salary)],
-                       'pay_terms': [None, terms.summary()]},
+                       'pay_terms': [None, terms.summary()], **fixed_change},
               note=(f'Pay terms approved from {terms.effective_month:02d}/{terms.effective_year} '
                     f'(asked by {terms.requested_by}): {terms.summary()}')[:255])
+
+
+def _is_sales(person):
+    """Sales staff are the ones whose payroll section the fixed/variable
+    choice decides: in-house department Sales, remote anyone not in Admin
+    (services_payroll_engine.classify_employee_section)."""
+    if _is_inhouse(person):
+        return person.department == 'Sales'
+    return person.department != 'Admin'
+
+
+def sync_salary_kind(terms, person):
+    """Fixed or variable salary drives pay (bhoopal, 13 Dec 2026):
+
+      Fixed: the monthly salary, minus deductions and penalties, plus
+        incentives and arrears.
+      Variable: a small fixed package plus commission, commission only (no
+        salary), or a small salary as for interns.
+
+    That is the payroll's existing `is_fixed_salary` flag for Sales staff:
+    on, they are in Sales Fixed (attendance-based salary, commission not
+    paid); off, Sales Performance (salary, if any, scaled by attendance, plus
+    commission). Admin staff are always paid as fixed salary, so for them the
+    choice is recorded only. Returns the audit change, or {}."""
+    if not _is_sales(person):
+        return {}
+    want = terms.pay_type == terms.PAY_FIXED
+    if bool(person.is_fixed_salary) == want:
+        return {}
+    before = bool(person.is_fixed_salary)
+    person.is_fixed_salary = want
+    person.save(update_fields=['is_fixed_salary'])
+    return {'is_fixed_salary': [before, want]}
 
 
 CYCLE_FOR_REGION = {'uae': 21, 'outside_uae': 1}
