@@ -27,7 +27,7 @@
                 </div>
             </div>
 
-            {% if current_salary.offer_letter_salary is not None or current_salary.contract_salary is not None %}
+            {% if current_salary.offer_letter_salary is not None or contract_basic is not None %}
             <div class="salary-ref-view" title="Recorded from the paperwork. Not part of gross and not used by monthly payroll.">
                 {% if current_salary.offer_letter_salary is not None %}
                 <div class="salary-ref-item">
@@ -35,20 +35,20 @@
                     <span class="salary-ref-value">{{ current_salary.currency }} {{ current_salary.offer_letter_salary|floatformat:2 }}</span>
                 </div>
                 {% endif %}
-                {% if current_salary.contract_salary is not None %}
+                {% if contract_basic is not None %}
                 <div class="salary-ref-item">
                     <span class="salary-ref-label">Basic as per employment contract</span>
-                    <span class="salary-ref-value">{{ current_salary.currency }} {{ current_salary.contract_salary|floatformat:2 }}</span>
+                    <span class="salary-ref-value">{{ current_salary.currency }} {{ contract_basic|floatformat:2 }}</span>
                 </div>
                 {% endif %}
                 <div class="salary-ref-hint">
                     Not part of gross or monthly payroll.
-                    {% if current_salary.contract_salary is not None %}The contract basic is what
+                    {% if contract_basic is not None %}The contract basic (set on the Pay terms card) is what
                     end-of-service gratuity and leave encashment are calculated on.{% endif %}
                 </div>
             </div>
             {% endif %}
-            {% if current_salary.contract_salary is None %}
+            {% if contract_basic is None %}
             <div class="salary-ref-view salary-ref-missing">
                 <div class="salary-ref-item">
                     <span class="salary-ref-label">Basic as per employment contract</span>
@@ -56,7 +56,7 @@
                 </div>
                 <div class="salary-ref-hint">
                     Required before a final settlement can be approved — gratuity and leave
-                    encashment are calculated on it. Add it under <b>Revise Salary</b>.
+                    encashment are calculated on it. Add it on the <b>Pay terms</b> card.
                 </div>
             </div>
             {% endif %}
@@ -296,21 +296,19 @@
                                placeholder="Not recorded">
                     </div>
                     <div class="form-row">
-                        <label>Basic Salary as per Employment Contract <span style="font-weight:400; color:var(--danger-color, #b91c1c);">(required for final settlement)</span></label>
-                        <input type="number" name="contract_salary" min="0" step="0.01"
-                               value="{{ current_salary.contract_salary|default_if_none:'' }}"
-                               placeholder="Not recorded">
+                        <label>Basic Salary as per Employment Contract</label>
+                        <div style="padding:6px 0;">{% if contract_basic is not None %}{{ current_salary.currency|default:employee.currency }} {{ contract_basic|floatformat:2 }}{% else %}Not recorded{% endif %}</div>
                         <div class="salary-ref-hint" style="margin-top:4px">
-                            Gratuity and leave encashment are calculated on this figure. Without it a
-                            final settlement cannot be approved.
+                            Set on the Pay terms card, where a change waits for approval. Gratuity and
+                            leave encashment are calculated on it; without it a final settlement cannot be approved.
                         </div>
                     </div>
                 </div>
             </div>
 
-            {% if not can_edit_directly %}
+            {% if True %}
             <div class="form-row" style="padding:10px 12px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:0.82rem;">
-                This revision is sent for approval (HR, then Director). The salary does not change until it is approved.
+                This revision is sent for approval (HR, then Director), for everyone, super admins included. Nothing changes until it is approved.
             </div>
             {% endif %}
 

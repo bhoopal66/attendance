@@ -28,12 +28,22 @@
                 <label>Works<select name="work_mode" onchange="payTermsToggle(this.form)">
                     <option value="office" {% if pay_terms_current.work_mode != 'remote' %}selected{% endif %}>In the office</option>
                     <option value="remote" {% if pay_terms_current.work_mode == 'remote' %}selected{% endif %}>Remote</option></select></label>
-                <label>Regular salary ({{ employee.currency|default:"AED" }})<input name="regular_salary" type="number" step="0.01" min="0" required value="{% if pay_terms_current %}{{ pay_terms_current.regular_salary }}{% else %}{{ employee.salary|default_if_none:'' }}{% endif %}"></label>
+                <label>Currency<select name="currency">
+                    {% with cur=pay_terms_current.currency|default:employee.currency|default:'AED' %}
+                    <option value="AED" {% if cur == 'AED' %}selected{% endif %}>AED</option>
+                    <option value="INR" {% if cur == 'INR' %}selected{% endif %}>INR</option>
+                    <option value="NPR" {% if cur == 'NPR' %}selected{% endif %}>NPR</option>{% endwith %}</select></label>
+                <label title="Performance based: no late or absence deductions">Payroll type<select name="payroll_type">
+                    {% with pt=pay_terms_current.payroll_type|default:employee.payroll_type|default:'attendance' %}
+                    <option value="attendance" {% if pt != 'performance' %}selected{% endif %}>Attendance based</option>
+                    <option value="performance" {% if pt == 'performance' %}selected{% endif %}>Performance based</option>{% endwith %}</select></label>
+                <label>Regular salary<input name="regular_salary" type="number" step="0.01" min="0" required value="{% if pay_terms_current %}{{ pay_terms_current.regular_salary }}{% else %}{{ employee.salary|default_if_none:'' }}{% endif %}"></label>
                 <label class="pt-remote">UAE remote pay<select name="remote_rule" onchange="payTermsToggle(this.form)">
                     <option value="half" {% if pay_terms_current.remote_rule != 'agreed' %}selected{% endif %}>50% of regular salary</option>
                     <option value="agreed" {% if pay_terms_current.remote_rule == 'agreed' %}selected{% endif %}>Agreed amount</option></select></label>
                 <label class="pt-agreed">Agreed amount<input name="agreed_amount" type="number" step="0.01" min="0" value="{{ pay_terms_current.agreed_amount|default_if_none:'' }}"></label>
                 <label class="pt-mohre" title="Paid at least this every month; anything paid above what they earned is taken off later months">MOHRE salary (AED)<input name="mohre_salary" type="number" step="0.01" min="0" value="{{ pay_terms_current.mohre_salary|default_if_none:'' }}"></label>
+                <label class="pt-mohre" title="Basic salary as per the MOHRE employment contract; gratuity and leave encashment are worked out on it">Contract basic salary (AED)<input name="contract_basic" type="number" step="0.01" min="0" value="{% if pay_terms_current.contract_basic is not None %}{{ pay_terms_current.contract_basic }}{% else %}{{ contract_basic|default_if_none:'' }}{% endif %}"></label>
                 <div class="pt-mohre-warn" style="display:none;font-size:0.78rem;color:#B45309;align-self:end;">The MOHRE salary equals or exceeds the salary, so deductions that take pay below it can't be recovered: each month is topped back up to it.</div>
                 <label>Starts in payroll month<select name="effective">
                     {% for y, m in pay_terms_months %}<option value="{{ y }}-{{ m }}">{{ m|stringformat:"02d" }}/{{ y }}</option>{% endfor %}</select></label>
@@ -44,6 +54,9 @@
                 <label>Commission from (month)<input name="commission_from" type="month" value="{% if pay_terms_current.commission_from_year %}{{ pay_terms_current.commission_from_year }}-{{ pay_terms_current.commission_from_month|stringformat:'02d' }}{% endif %}"></label>
                 <label>Last commission month (blank = no end)<input name="commission_until" type="month" value="{% if pay_terms_current.commission_until_year %}{{ pay_terms_current.commission_until_year }}-{{ pay_terms_current.commission_until_month|stringformat:'02d' }}{% endif %}"></label>
                 <label>% of the sales commission rate<input name="commission_percent" type="number" step="0.01" min="0" max="200" value="{{ pay_terms_current.commission_percent|default:'100' }}"></label>
+                <label title="Which date a case counts on when commission is worked out">Commission paid on<select name="commission_basis">
+                    <option value="approved" {% if pay_terms_current.commission_basis != 'funded' %}selected{% endif %}>Approval date</option>
+                    <option value="funded" {% if pay_terms_current.commission_basis == 'funded' %}selected{% endif %}>Funded date</option></select></label>
             </div>
             <div style="font-size:0.78rem;color:#78716c;">Leave the start blank to begin with these terms. To stop commission later, save new terms with a last month; to restart, save new terms with a new start.</div>
             <label style="display:block;margin-top:10px;">Reason<input name="reason" required maxlength="255" style="width:100%;"></label>
@@ -70,7 +83,7 @@ function payTermsToggle(f) {
     const uaeRemote = f.region.value === 'uae' && f.work_mode.value === 'remote';
     f.querySelector('.pt-remote').style.display = uaeRemote ? '' : 'none';
     f.querySelector('.pt-agreed').style.display = uaeRemote && f.remote_rule.value === 'agreed' ? '' : 'none';
-    f.querySelector('.pt-mohre').style.display = f.region.value === 'uae' ? '' : 'none';
+    f.querySelectorAll('.pt-mohre').forEach(el => el.style.display = f.region.value === 'uae' ? '' : 'none');
     const mohre = parseFloat(f.mohre_salary.value), reg = parseFloat(f.regular_salary.value);
     f.querySelector('.pt-mohre-warn').style.display =
         f.region.value === 'uae' && mohre > 0 && reg > 0 && mohre >= reg ? '' : 'none';
@@ -84,9 +97,9 @@ async function savePayTerms(e) {
     const f = e.target, msg = document.getElementById('payTermsMsg');
     const [y, m] = f.effective.value.split('-');
     const body = {emp_type: '{{ pay_terms_emp_type }}', employee_id: {{ employee.pk }},
-        region: f.region.value, pay_type: f.pay_type.value, work_mode: f.work_mode.value,
+        region: f.region.value, pay_type: f.pay_type.value, currency: f.currency.value, payroll_type: f.payroll_type.value, work_mode: f.work_mode.value,
         remote_rule: f.remote_rule.value, regular_salary: f.regular_salary.value,
-        agreed_amount: f.agreed_amount.value, commission_eligible: f.commission_eligible.checked, mohre_salary: f.mohre_salary.value, commission_from: f.commission_from.value, commission_until: f.commission_until.value, commission_percent: f.commission_percent.value, effective_year: +y, effective_month: +m, reason: f.reason.value};
+        agreed_amount: f.agreed_amount.value, commission_eligible: f.commission_eligible.checked, mohre_salary: f.mohre_salary.value, contract_basic: f.contract_basic.value, commission_from: f.commission_from.value, commission_until: f.commission_until.value, commission_percent: f.commission_percent.value, commission_basis: f.commission_basis.value, effective_year: +y, effective_month: +m, reason: f.reason.value};
     const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';
     const r = await fetch('{% url "pay_terms_save" %}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf}, body: JSON.stringify(body)});
     const d = await r.json().catch(() => ({}));

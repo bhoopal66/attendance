@@ -69,12 +69,14 @@ class CycleProfileOnlyTests(TestCase):
         self.assertEqual(res.status_code, 400)
         self.assertFalse(SalaryCycleHistory.objects.exists())
 
-    def test_profile_still_sets_cycle(self):
-        res = self.client.post(
-            f'/employees/remote/{self.remote.extension_id}/profile/?section=bank',
-            {'salary_cycle_start_day': '1', 'salary_cycle_effective_date': '2026-12-01',
-             'salary_cycle_note': 'moved to calendar month'},
-        )
-        self.assertEqual(res.status_code, 200, res.content[:300])
-        self.assertTrue(SalaryCycleHistory.objects.filter(
-            remote_employee=self.remote, cycle_start_day=1).exists())
+    def test_profile_no_longer_sets_cycle(self):
+        # Spec change, 13 Dec 2026 (bhoopal): the pay cycle is set by
+        # approving Pay terms (payroll.tests_pay_terms PayTermsSetCycleTests).
+        url = f'/employees/remote/{self.remote.extension_id}/profile/?section=bank'
+        res = self.client.post(url, {'salary_cycle_start_day': '1', 'salary_cycle_effective_date': '2026-12-01',
+                                     'salary_cycle_note': 'moved to calendar month'})
+        self.assertFalse(res.json().get('ok'), res.content[:300])
+        self.assertFalse(SalaryCycleHistory.objects.filter(remote_employee=self.remote).exists())
+        res = self.client.post(url, {'salary_cycle_start_day': str(self.remote.salary_cycle_start_day),
+                                     'bank_name': ''})
+        self.assertTrue(res.json().get('ok'), res.content[:300])

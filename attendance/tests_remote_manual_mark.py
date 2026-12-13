@@ -199,19 +199,28 @@ class EditorTests(TestCase):
     def _post(self, day=MON, **extra):
         body = {'employee_id': self.emp.id, 'date': day.isoformat(),
                 'talk_minutes': 33, 'answered_calls': 4, **extra}
-        return self.client.post('/api/remote/attendance/update/', json.dumps(body),
+        resp = self.client.post('/api/remote/attendance/update/', json.dumps(body),
                                 content_type='application/json')
+        # Standing rule (bhoopal, 13 Dec 2026): every hand mark waits for a
+        # second person, an approver's own included; stand in for them here.
+        from attendance.helpers_for_tests import second_person_approves
+        second_person_approves()
+        return resp
+
+    def _stored(self, day=MON):
+        return RemoteCallRecord.objects.get(employee=self.emp, date=day)
 
     def test_marks_keep_figures_and_are_audited(self):
         resp = self._post(manual_status='half_day')
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json()['data']['status'], 'half_day')
-        record = RemoteCallRecord.objects.get(employee=self.emp, date=MON)
+        record = self._stored()
+        self.assertEqual(record.attendance_status, 'half_day')
         self.assertEqual(record.total_talk_duration, timedelta(minutes=33))
         self.assertEqual(record.answered_calls, 4)
         entry = AuditLog.objects.get(model_name='remotecallrecord')
-        self.assertEqual(entry.actor, 'hr')
-        self.assertEqual(entry.changes, {'manual_status': [None, 'half_day']})
+        self.assertEqual(entry.actor, 'second_checker')
+        self.assertIn('requested by hr', entry.note)
+        self.assertEqual(entry.changes['mark'][1], 'half_day')
 
     def test_saving_a_mark_keeps_seconds_and_subminute_talk(self):
         record = RemoteCallRecord.objects.get(employee=self.emp, date=MON)
@@ -230,13 +239,15 @@ class EditorTests(TestCase):
 
     def test_a_request_without_the_key_leaves_the_mark_alone(self):
         self._post(manual_status='absent')
-        self.assertEqual(self._post().json()['data']['manual_status'], 'absent')
+        self._post()
+        self.assertEqual(self._stored().manual_status, 'absent')
         self.assertEqual(AuditLog.objects.filter(model_name='remotecallrecord').count(), 1)
 
     def test_clearing_returns_to_the_call_figures(self):
         self._post(manual_status='absent')
-        resp = self._post(manual_status=None)
-        self.assertEqual(resp.json()['data']['status'], 'present')
+        self.assertEqual(self._stored().attendance_status, 'absent')
+        self._post(manual_status=None)
+        self.assertEqual(self._stored().attendance_status, 'present')
 
     def test_mark_on_a_day_with_no_call_record(self):
         self.assertEqual(self._post(day=date(2026, 9, 15), manual_status='half_day').status_code, 200)

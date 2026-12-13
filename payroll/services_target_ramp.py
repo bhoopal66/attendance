@@ -286,7 +286,28 @@ def plan_for(year, month):
     """The TargetPlan in force for (year, month), or DEFAULTS."""
     from django.db.models import Q
     from payroll.models import TargetPlan
-    plan = TargetPlan.objects.filter(
+    plan = TargetPlan.objects.filter(status=TargetPlan.STATUS_APPROVED).filter(
         Q(effective_year__lt=year) | Q(effective_year=year, effective_month__lte=month)
     ).order_by('-effective_year', '-effective_month').first()
     return plan or DEFAULTS
+
+
+def result_for(employee, year, month, plan=None):
+    """TargetResult for one remote employee's (year, month), from that month's
+    bank counts. Payroll and the target watch both read this, so they agree."""
+    from payroll.models import BankSubmission
+    counts = {}
+    for bank_name, subs, appr in BankSubmission.objects.filter(
+            remote_employee=employee, year=year, month=month,
+    ).values_list('bank__name', 'submission_count', 'approved_count'):
+        counts[bank_name] = (subs, appr)
+    if plan is None:
+        plan = plan_for(year, month)
+    svc, ratio = service_month_for(employee, year, month)
+    if svc == 0:
+        return TargetResult(service_month=0, achieved=False, required_approvals=0,
+                            rule='Joined after this pay period')
+    res = evaluate(svc or 3, counts, ratio, plan)
+    if svc is None:
+        res.notes.append('No joining date: month 3+ rule used')
+    return res

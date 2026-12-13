@@ -141,13 +141,16 @@ class EditorPresentMark(TestCase):
     def _post(self, **extra):
         body = {'employee_id': self.emp.id, 'date': MON.isoformat(),
                 'talk_minutes': 0, 'answered_calls': 0, **extra}
-        return self.client.post('/api/remote/attendance/update/', json.dumps(body),
+        resp = self.client.post('/api/remote/attendance/update/', json.dumps(body),
                                 content_type='application/json')
+        # Standing rule (13 Dec 2026): a second person approves every mark.
+        from attendance.helpers_for_tests import second_person_approves
+        second_person_approves()
+        return resp
 
     def test_present_mark_is_stored_and_shown(self):
         resp = self._post(manual_status='present')
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json()['data']['status'], 'present')
         r = RemoteCallRecord.objects.get(employee=self.emp, date=MON)
         self.assertEqual((r.manual_status, r.answered_calls, r.total_talk_duration), (PRESENT, 0, None))
         html = self.client.get('/report/?month=9&year=2026').content.decode()

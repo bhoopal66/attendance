@@ -784,7 +784,23 @@ class CommissionTierSettings(models.Model):
         max_digits=12, decimal_places=2,
         help_text="Flat commission per account once the threshold is exceeded"
     )
+    # Per case on variable pay (4 missed targets in a row, bhoopal 13 Dec
+    # 2026). Blank: INR 3,000; NPR the same value converted at the month's
+    # rates. These three figures are set on Business Rules > Sales targets
+    # only, and a change waits for someone other than its maker
+    # (services_commission.propose_tier / decide_tier).
+    variable_rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    pending_threshold = models.PositiveIntegerField(null=True, blank=True)
+    pending_overflow_rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    pending_variable_rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    pending_reason = models.CharField(max_length=255, blank=True)
+    pending_by = models.CharField(max_length=150, blank=True)
+    pending_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def has_pending(self):
+        return bool(self.pending_by)
 
     class Meta:
         verbose_name = "Commission Tier Setting"
@@ -2928,7 +2944,27 @@ class PmsOneOnOne(models.Model):
         return f'{self.tl.display_name} x {self.staff.display_name} {self.held_at}'
 
 
-class TargetPlan(models.Model):
+class StepHistory(models.Model):
+    """Who did each step to a business-rule record, and when (bhoopal,
+    13 Dec 2026: "date and time stamp for every entry or edit"). An
+    append-only list of {step, by, at (ISO, UTC), note}; written through
+    services_commission.stamp()."""
+    history = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        abstract = True
+
+    @property
+    def steps(self):
+        from django.utils.dateparse import parse_datetime
+        out = []
+        for h in self.history or []:
+            out.append({'step': h.get('step', ''), 'by': h.get('by', ''),
+                        'at': parse_datetime(h.get('at') or ''), 'note': h.get('note', '')})
+        return out
+
+
+class TargetPlan(StepHistory):
     """The new-joiner target numbers, effective from one payroll month on.
 
     bhoopal (6 Dec 2026): targets must be resettable monthly or whenever
@@ -2959,17 +2995,33 @@ class TargetPlan(models.Model):
     note = models.CharField(max_length=255, blank=True)
     created_by = models.CharField(max_length=150, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Business Rules approval (13 Dec 2026): every new or changed plan is a
+    # new row that waits for an approver who is not its maker; the approved
+    # plan for that month stays in force until then, and is marked
+    # superseded when the new one is approved. Only approved plans are used.
+    # Plans that existed before are approved.
+    STATUS_PENDING = 'pending'
+    STATUS_APPROVED = 'approved'
+    STATUS_REJECTED = 'rejected'
+    STATUS_SUPERSEDED = 'superseded'
+    status = models.CharField(max_length=10, default=STATUS_APPROVED, choices=[
+        (STATUS_PENDING, 'Waiting for approval'), (STATUS_APPROVED, 'Approved'),
+        (STATUS_REJECTED, 'Rejected'), (STATUS_SUPERSEDED, 'Replaced')])
+    decided_by = models.CharField(max_length=150, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=255, blank=True)
 
     class Meta:
         ordering = ['-effective_year', '-effective_month']
         constraints = [models.UniqueConstraint(
-            fields=['effective_year', 'effective_month'], name='unique_target_plan_month')]
+            fields=['effective_year', 'effective_month'], condition=models.Q(status='approved'),
+            name='unique_target_plan_month')]
 
     def __str__(self):
         return f'Target plan from {self.effective_month:02d}/{self.effective_year}'
 
 
-class Contest(models.Model):
+class Contest(StepHistory):
     """An extra incentive, award or contest for a date range (bhoopal, 6 Dec 2026).
 
     Awards are entered per employee. Posting writes each award as an
@@ -2991,6 +3043,44 @@ class Contest(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     posted_by = models.CharField(max_length=150, blank=True)
     posted_at = models.DateTimeField(null=True, blank=True)
+    # Calculation rule (bhoopal, 13 Dec 2026): how the award is worked out
+    # from the cases in the contest period, at which banks and for which
+    # product. "manual" = awards typed per person, as before.
+    BASIS_MANUAL = 'manual'
+    BASIS_PER_CASE = 'per_case'
+    BASIS_LOAN_PERCENT = 'loan_percent'
+    BASIS_COMMISSION_PERCENT = 'commission_percent'
+    BASIS_FIXED = 'fixed'
+    BASIS_CHOICES = [
+        (BASIS_MANUAL, 'Typed per person'),
+        (BASIS_FIXED, 'Fixed amount to everyone who qualifies'),
+        (BASIS_PER_CASE, 'Amount per case'),
+        (BASIS_LOAN_PERCENT, '% of loan amount disbursed'),
+        (BASIS_COMMISSION_PERCENT, '% of the payout-rate commission on the cases'),
+    ]
+    rule_basis = models.CharField(max_length=20, choices=BASIS_CHOICES, default=BASIS_MANUAL)
+    rule_value = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True,
+                                     help_text='Amount (fixed / per case, in AED) or percentage')
+    rule_amount_inr = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    rule_amount_npr = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    min_cases = models.PositiveIntegerField(default=0,
+                                            help_text='Cases needed in the period to qualify')
+    rule_bank_ids = models.JSONField(default=list, blank=True,
+                                     help_text='Banks counted; empty = every bank')
+    rule_product = models.CharField(max_length=10, blank=True,
+                                    help_text='account / loan; blank = both')
+    # Who can win: 'inhouse:<pk>' / 'remote:<pk>' tokens; empty = everyone.
+    rule_people = models.JSONField(default=list, blank=True,
+                                   help_text='Eligible staff; empty = everyone')
+    # Approval before posting: an admin with the Approvals section or a
+    # super admin who didn't create it. Contests posted before this existed
+    # have none.
+    # Last person who changed the awards or the rule; neither they nor the
+    # creator may approve it.
+    prepared_by = models.CharField(max_length=150, blank=True)
+    prepared_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.CharField(max_length=150, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-end_date', '-id']
@@ -3016,6 +3106,9 @@ class ContestAward(models.Model):
                                         null=True, blank=True, related_name='contest_awards')
     payroll_year = models.IntegerField(null=True, blank=True)
     payroll_month = models.IntegerField(null=True, blank=True)
+    # Blank on awards made before 13 Dec 2026.
+    created_by = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['id']
@@ -3075,6 +3168,11 @@ class PayTerms(models.Model):
     regular_salary = models.DecimalField(max_digits=12, decimal_places=2)
     agreed_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     currency = models.CharField(max_length=3, default='AED')
+    # Attendance or performance based (no late/absence deductions); set here
+    # only (bhoopal, 13 Dec 2026: one place for every pay input). Blank on
+    # rows saved before it existed = leave the person's setting as it is.
+    PAYROLL_TYPE_CHOICES = [('attendance', 'Attendance based'), ('performance', 'Performance based')]
+    payroll_type = models.CharField(max_length=20, choices=PAYROLL_TYPE_CHOICES, blank=True)
     # Paid commission on top of the salary whenever they make a sale
     # (bhoopal, 13 Dec 2026). Off for sales operations coordinators and
     # analysts today; switch on per person when they become eligible.
@@ -3087,10 +3185,22 @@ class PayTerms(models.Model):
     commission_until_year = models.IntegerField(null=True, blank=True)
     commission_until_month = models.IntegerField(null=True, blank=True)
     commission_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('100'))
+    # Which date a case counts on for this person (bhoopal, 13 Dec 2026):
+    # its approval date or its funded date. Set here only; blank = approval.
+    BASIS_APPROVED = 'approved'
+    BASIS_FUNDED = 'funded'
+    BASIS_CHOICES = [(BASIS_APPROVED, 'Paid on approval'), (BASIS_FUNDED, 'Paid when funded')]
+    commission_basis = models.CharField(max_length=10, choices=BASIS_CHOICES, blank=True)
     # The salary registered with MOHRE (UAE staff only). When a month's pay
     # comes out below it, this is paid and the difference is recovered from
     # later months (payroll.services_mohre_floor).
     mohre_salary = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    # Basic salary as per the MOHRE employment contract: what end-of-service
+    # gratuity and leave encashment are worked out on (UAE only). Entered
+    # here only (bhoopal, 13 Dec 2026: one place per input); older contract
+    # figures on the profile's salary revisions still count until a pay-terms
+    # figure exists (services_pay_terms.contract_basic).
+    contract_basic = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     reason = models.CharField(max_length=255)
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_PENDING,
                               db_index=True)
@@ -3166,6 +3276,8 @@ class PayTerms(models.Model):
             bits.append(f'from {first % 12 + 1:02d}/{first // 12}')
         if last is not None:
             bits.append(f'until {last % 12 + 1:02d}/{last // 12}')
+        if self.commission_basis:
+            bits.append('(' + self.get_commission_basis_display().lower() + ')')
         return ' '.join(bits)
 
     def summary(self):
@@ -3179,6 +3291,8 @@ class PayTerms(models.Model):
         bits.append(self.commission_summary())
         if self.region == self.REGION_UAE and self.mohre_salary:
             bits.append(f'MOHRE salary {self.mohre_salary:,.2f}')
+        if self.contract_basic is not None:
+            bits.append(f'contract basic {self.contract_basic:,.2f}')
         return ', '.join(bits)
 
 
@@ -3238,6 +3352,230 @@ class PayCorrection(models.Model):
 
     def __str__(self):
         return f'{self.person} {self.source_month:02d}/{self.source_year}: {self.amount}'
+
+
+# ── Commission engine (bhoopal, 13 Dec 2026) ─────────────────────────────────
+# Commission is worked out apart from payroll: each approved or funded case
+# from the Submission Tracker is priced at its bank's payout rate, the target
+# and contest rules are applied, and the result is one statement per person
+# per month. Accounts prepares it, HR checks it, Management approves it; only
+# an approved statement reaches payroll, in the Commission columns that are
+# already there. See services_commission.py.
+
+class RuleApprovalMixin(StepHistory):
+    """Maker and approver fields shared by Business Rules rows. A row from
+    anyone who can't approve stays pending until an admin with the
+    Approvals section or a super admin (not the maker) approves it."""
+    STATUS_PENDING = 'pending'
+    STATUS_APPROVED = 'approved'
+    STATUS_REJECTED = 'rejected'
+    RULE_STATUS_CHOICES = [(STATUS_PENDING, 'Waiting for approval'),
+                           (STATUS_APPROVED, 'Approved'),
+                           (STATUS_REJECTED, 'Rejected')]
+    status = models.CharField(max_length=10, choices=RULE_STATUS_CHOICES, default=STATUS_PENDING)
+    reason = models.CharField(max_length=255, blank=True, help_text='Why the rule is set or changed')
+    created_by = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.CharField(max_length=150, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        abstract = True
+
+
+class PayoutRate(RuleApprovalMixin):
+    """What one case at one bank pays the agent, from a payroll month on.
+
+    Account opening pays a fixed amount per case, in the agent's currency.
+    A loan pays a percentage of the disbursed amount (AED), converted to
+    the agent's currency at that month's exchange rate. `pay_on` is no
+    longer read: whether a case counts on approval or funding is set per
+    person on Pay terms (commission_basis, 13 Dec 2026).
+    Never edited: a new rate is a new row from a later (or the same) month.
+    """
+    PRODUCT_ACCOUNT = 'account'
+    PRODUCT_LOAN = 'loan'
+    PRODUCT_CHOICES = [(PRODUCT_ACCOUNT, 'Account opening'), (PRODUCT_LOAN, 'Loan')]
+    PAY_ON_APPROVED = 'approved'
+    PAY_ON_FUNDED = 'funded'
+    PAY_ON_CHOICES = [(PAY_ON_APPROVED, 'When approved'), (PAY_ON_FUNDED, 'When funded')]
+
+    bank = models.ForeignKey(Bank, on_delete=models.PROTECT, related_name='payout_rates')
+    product = models.CharField(max_length=10, choices=PRODUCT_CHOICES)
+    pay_on = models.CharField(max_length=10, choices=PAY_ON_CHOICES, default=PAY_ON_APPROVED)
+    effective_year = models.IntegerField()
+    effective_month = models.IntegerField(help_text='1-12')
+    amount_aed = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    amount_inr = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    amount_npr = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    percent = models.DecimalField(max_digits=6, decimal_places=3, null=True, blank=True,
+                                  help_text='Loans: % of the disbursed amount')
+
+    class Meta:
+        ordering = ['bank__name', 'product', '-effective_year', '-effective_month', '-id']
+        indexes = [models.Index(fields=['bank', 'product', 'status'])]
+
+    def clean(self):
+        if not (1 <= int(self.effective_month or 0) <= 12):
+            raise ValidationError({'effective_month': 'Month must be 1 to 12.'})
+        if self.product == self.PRODUCT_LOAN:
+            if self.percent is None or self.percent <= 0 or self.percent > 100:
+                raise ValidationError({'percent': 'A loan rate needs a percentage above 0 and up to 100.'})
+        else:
+            amounts = [a for a in (self.amount_aed, self.amount_inr, self.amount_npr) if a is not None]
+            if not amounts:
+                raise ValidationError('An account-opening rate needs an amount in at least one currency.')
+            if any(a < 0 for a in amounts):
+                raise ValidationError('Amounts cannot be negative.')
+
+    def amount_for(self, currency):
+        return {'AED': self.amount_aed, 'INR': self.amount_inr, 'NPR': self.amount_npr}.get(currency)
+
+    def summary(self):
+        if self.product == self.PRODUCT_LOAN:
+            return f'{self.percent}% of the loan'
+        parts = [f'{c} {a}' for c, a in (('AED', self.amount_aed), ('INR', self.amount_inr),
+                                         ('NPR', self.amount_npr)) if a is not None]
+        return ' / '.join(parts) + ' per account'
+
+    def __str__(self):
+        return (f'{self.bank.name} {self.get_product_display()} from '
+                f'{self.effective_month:02d}/{self.effective_year}: {self.summary()}')
+
+
+class CaseUpload(StepHistory):
+    """One batch of cases: a file uploaded by hand or one Submission Tracker
+    import. Its new cases count, and its changes to cases already counted
+    are applied, only once an approver other than the importer accepts it
+    (bhoopal, 13 Dec 2026: every import is checked)."""
+    STATUS_PENDING = 'pending'
+    STATUS_ACCEPTED = 'accepted'
+    STATUS_REJECTED = 'rejected'
+    STATUS_CHOICES = [(STATUS_PENDING, 'Waiting for approval'), (STATUS_ACCEPTED, 'Accepted'),
+                      (STATUS_REJECTED, 'Rejected')]
+    file_name = models.CharField(max_length=255)
+    sha256 = models.CharField(max_length=64, blank=True)
+    rows = models.PositiveIntegerField(default=0)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    problems = models.JSONField(default=list, blank=True)
+    source = models.CharField(max_length=10, default='upload')
+    # Changes to cases that already count, applied on acceptance:
+    # [{'case_ref': ..., 'fields': {...}, 'before': {...}}]
+    pending_changes = models.JSONField(default=list, blank=True)
+    uploaded_by = models.CharField(max_length=150)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.CharField(max_length=150, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ['-uploaded_at']
+
+    def __str__(self):
+        return f'{self.file_name} ({self.rows} cases, {self.get_status_display()})'
+
+
+class CommissionCase(models.Model):
+    """One approved or funded case from the Submission Tracker (or a file)."""
+    SOURCE_TRACKER = 'tracker'
+    SOURCE_UPLOAD = 'upload'
+    SOURCE_CHOICES = [(SOURCE_TRACKER, 'Submission Tracker'), (SOURCE_UPLOAD, 'File upload')]
+
+    case_ref = models.CharField(max_length=80, unique=True,
+                                help_text="The tracker's own case id")
+    source = models.CharField(max_length=10, choices=SOURCE_CHOICES)
+    upload = models.ForeignKey(CaseUpload, on_delete=models.CASCADE, null=True, blank=True,
+                               related_name='cases')
+    employee = models.ForeignKey('attendance.Employee', on_delete=models.PROTECT,
+                                 null=True, blank=True, related_name='commission_cases')
+    remote_employee = models.ForeignKey('attendance.RemoteEmployee', on_delete=models.PROTECT,
+                                        null=True, blank=True, related_name='commission_cases')
+    bank = models.ForeignKey(Bank, on_delete=models.PROTECT, related_name='commission_cases')
+    product = models.CharField(max_length=10, choices=PayoutRate.PRODUCT_CHOICES)
+    customer = models.CharField(max_length=150, blank=True)
+    approved_on = models.DateField(null=True, blank=True)
+    funded_on = models.DateField(null=True, blank=True)
+    loan_amount = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True,
+                                      help_text='Disbursed amount, AED (loans)')
+    raw = models.JSONField(default=dict, blank=True)
+    imported_by = models.CharField(max_length=150, blank=True)
+    imported_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['approved_on', 'funded_on', 'id']
+        indexes = [models.Index(fields=['employee', 'approved_on']),
+                   models.Index(fields=['remote_employee', 'approved_on'])]
+
+    def clean(self):
+        if bool(self.employee_id) == bool(self.remote_employee_id):
+            raise ValidationError('Set exactly one of employee / remote_employee.')
+
+    @property
+    def person(self):
+        return self.employee or self.remote_employee
+
+    @property
+    def counts(self):
+        """A case counts once its import batch has been accepted."""
+        return self.upload is not None and self.upload.status == CaseUpload.STATUS_ACCEPTED
+
+    def __str__(self):
+        return f'{self.case_ref} {self.bank.name} {self.get_product_display()}'
+
+
+class CommissionStatement(StepHistory):
+    """One person's commission for one payroll month: Accounts prepares it,
+    HR checks it, Management approves it. Payroll uses `commission` only
+    once the statement is approved; until then today's calculation stands."""
+    STATUS_DRAFT = 'draft'
+    STATUS_CHECKED = 'checked'
+    STATUS_APPROVED = 'approved'
+    STATUS_CHOICES = [(STATUS_DRAFT, 'Prepared, awaiting HR check'),
+                      (STATUS_CHECKED, 'Checked, awaiting approval'),
+                      (STATUS_APPROVED, 'Approved')]
+
+    employee = models.ForeignKey('attendance.Employee', on_delete=models.PROTECT,
+                                 null=True, blank=True, related_name='commission_statements')
+    remote_employee = models.ForeignKey('attendance.RemoteEmployee', on_delete=models.PROTECT,
+                                        null=True, blank=True, related_name='commission_statements')
+    year = models.IntegerField()
+    month = models.IntegerField()
+    currency = models.CharField(max_length=3, default='AED')
+    period_start = models.DateField()
+    period_end = models.DateField()
+    commission = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    cases_counted = models.PositiveIntegerField(default=0)
+    cases_paid = models.PositiveIntegerField(default=0)
+    target = models.JSONField(null=True, blank=True)
+    lines = models.JSONField(default=list, blank=True)
+    warnings = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_DRAFT)
+    prepared_by = models.CharField(max_length=150, blank=True)
+    prepared_at = models.DateTimeField(null=True, blank=True)
+    checked_by = models.CharField(max_length=150, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.CharField(max_length=150, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-year', '-month', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['employee', 'year', 'month'],
+                                    condition=models.Q(employee__isnull=False),
+                                    name='unique_inhouse_commission_statement'),
+            models.UniqueConstraint(fields=['remote_employee', 'year', 'month'],
+                                    condition=models.Q(remote_employee__isnull=False),
+                                    name='unique_remote_commission_statement'),
+        ]
+
+    @property
+    def person(self):
+        return self.employee or self.remote_employee
+
+    def __str__(self):
+        return f'{self.person} {self.month:02d}/{self.year}: {self.currency} {self.commission}'
 
 
 class BankStatementLine(models.Model):

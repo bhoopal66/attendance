@@ -106,28 +106,28 @@ def _save_target(request, year, month):
     except (Employee.DoesNotExist, RemoteEmployee.DoesNotExist, ValueError):
         return JsonResponse({'ok': False, 'error': 'Employee not found.'}, status=404)
 
-    username = request.user.username if request.user.is_authenticated else 'system'
+    from payroll.services_performance import plan_target
+    if kind == 'remote' and plan_target(person, year, month) is not None:
+        return JsonResponse({'ok': False, 'error': (
+            "This person's target comes from the Target plan, set on Business Rules > "
+            "Sales targets, where a change waits for a second person.")}, status=400)
 
-    target, created = EmployeeTarget.objects.update_or_create(
-        year=year, month=month, **fk_kwargs,
-        defaults={
-            'target_accounts': target_accounts,
-            'updated_by':      username,
-        },
-    )
-    if created:
-        target.created_by = username
-        target.save(update_fields=['created_by'])
+    # Standing rule (bhoopal, 13 Dec 2026): a typed target waits for a second
+    # person (Held changes); the applier writes it and audits it.
+    current = EmployeeTarget.objects.filter(year=year, month=month, **fk_kwargs).first()
+    if current is not None and current.target_accounts == target_accounts:
+        target = current
+    else:
+        from attendance import services_held_changes as held
+        from payroll.services_held_settings import hold_report_target
+        hold_report_target(kind, person, year, month, target_accounts,
+                           current.target_accounts if current else None, request.user)
+        return JsonResponse({'ok': True, 'held': True, 'message': held.HELD_MESSAGE,
+                             'target': current.target_accounts if current else ''})
 
     achieved = target.achieved_accounts()
     pct = target.achievement_pct()
     status = status_for_pct(pct)
-
-    logger.info(
-        'EmployeeTarget %s %s/%s set to %s by %s (%s)',
-        target.person_label, year, month, target_accounts, username,
-        'created' if created else 'updated',
-    )
 
     return JsonResponse({
         'ok':           True,

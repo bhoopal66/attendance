@@ -3823,3 +3823,54 @@ class CheckFinding(models.Model):
     def get_check_display_name(self):
         from .services_checks import CHECK_LABELS
         return CHECK_LABELS.get(self.check_code, self.check_code)
+
+
+class HeldChange(models.Model):
+    """A change to a setting that waits for a second person (bhoopal, 13 Dec 2026).
+
+    Standing rule: every input and every edit to an input needs a second
+    person's approval, a check and a dated audit entry. Inputs that already
+    have their own request model (marks, bank counts, pay terms, entries...)
+    keep it; the rest (exchange rates, pay cycle defaults, report targets,
+    bank names, deactivate/reactivate, ...) go through this one table.
+
+    `kind` picks the registered applier (services_held_changes), `target` names
+    what is changed, so a newer request for the same target supersedes an older
+    pending one. `payload` is what will be written, `previous` what stood when
+    it was asked. Nothing is written until someone who may approve, and is not
+    the asker, approves it. `history` is the append-only who/when trail.
+    """
+    STATUS_PENDING = 'pending'
+    STATUS_APPROVED = 'approved'
+    STATUS_REJECTED = 'rejected'
+    STATUS_SUPERSEDED = 'superseded'
+    STATUS_FAILED = 'failed'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'Waiting for a second person'),
+        (STATUS_APPROVED, 'Approved and applied'),
+        (STATUS_REJECTED, 'Rejected'),
+        (STATUS_SUPERSEDED, 'Replaced by a newer request'),
+        (STATUS_FAILED, 'Approved, but could not be applied'),
+    ]
+
+    kind = models.CharField(max_length=40)
+    target = models.CharField(max_length=120)
+    summary = models.CharField(max_length=300)
+    payload = models.JSONField(default=dict)
+    previous = models.JSONField(default=dict, blank=True)
+    reason = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    requested_by = models.CharField(max_length=150)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.CharField(max_length=150, blank=True, default='')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.TextField(blank=True, default='')
+    apply_error = models.TextField(blank=True, default='')
+    history = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ['-requested_at']
+        indexes = [models.Index(fields=['status', 'kind'], name='held_change_status_kind')]
+
+    def __str__(self):
+        return f'{self.summary} ({self.get_status_display()})'

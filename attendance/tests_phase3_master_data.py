@@ -57,14 +57,18 @@ class BankDetailsTests(TestCase):
         log = AuditLog.objects.filter(note__startswith='Bank details changed (approved').get()
         self.assertEqual(log.changes['bank_account_number'], ['••••3333', '••••7777'])
 
-    def test_super_admin_change_applies_and_is_audited(self):
+    def test_super_admin_change_waits_for_a_second_person_and_is_audited(self):
+        # Standing rule (bhoopal, 13 Dec 2026): a super admin's own edit waits too.
+        from attendance.helpers_for_tests import second_person_approves
         r = self._save(self.boss, 'AE999988887777')
         self.assertTrue(r['ok'], r)
-        self.assertFalse(r.get('pending_approval'))
+        self.assertTrue(r.get('pending_approval'))
+        self.emp.refresh_from_db()
+        self.assertEqual(self.emp.bank_account_number, 'AE000111122223333')
+        second_person_approves()
         self.emp.refresh_from_db()
         self.assertEqual(self.emp.bank_account_number, 'AE999988887777')
-        self.assertFalse(ApprovalRequest.objects.exists())
-        self.assertTrue(AuditLog.objects.filter(note='Bank details changed by a super admin').exists())
+        self.assertTrue(AuditLog.objects.filter(note__startswith='Bank details changed (approved').exists())
 
     def test_unchanged_bank_opens_nothing(self):
         self._save(self.clerk, 'AE000111122223333')
@@ -81,19 +85,21 @@ class PaySettingsAuditTests(TestCase):
         self.client.force_login(self.clerk)
         return self.client.post(url, json.dumps(body), content_type='application/json')
 
-    def test_payroll_settings_edit_is_audited(self):
+    def test_payroll_settings_api_now_refuses_pay_type(self):
+        # Spec change, 13 Dec 2026 (bhoopal): payroll type, fixed/variable and
+        # currency are set on the Pay terms card only; its approval is audited
+        # (payroll.tests_pay_terms). A changed value here is refused.
         r = self._post(f'/payroll/api/employee/inhouse/{self.emp.id}/update/',
                        {'payroll_type': 'performance'})
-        self.assertEqual(r.status_code, 200, r.content)
-        log = AuditLog.objects.get(note='Payroll settings edited')
-        self.assertEqual(log.changes['payroll_type'], ['attendance', 'performance'])
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertFalse(AuditLog.objects.filter(note='Payroll settings edited').exists())
 
     def test_employee_management_edit_is_audited(self):
         r = self._post('/employees/update/', {'id': self.emp.id, 'type': 'inhouse',
-                                              'is_fixed_salary': True})
+                                              'joining_date': '2025-02-01'})
         self.assertTrue(r.json().get('success'), r.content)
         log = AuditLog.objects.get(note__startswith='Employee edited')
-        self.assertEqual(log.changes['is_fixed_salary'], ['False', 'True'])
+        self.assertEqual(log.changes['joining_date'], [None, '2025-02-01'])
 
 
 class RateTests(TestCase):
@@ -106,22 +112,44 @@ class RateTests(TestCase):
             {'currency': 'INR', 'year': 2026, 'month': month, 'rate': rate}),
             content_type='application/json')
 
+    def _approve_all(self):
+        # Standing rule (bhoopal, 13 Dec 2026): a rate waits for a second person.
+        from attendance import services_held_changes as held
+        boss = User.objects.get_or_create(username='rate_checker', defaults={
+            'is_superuser': True, 'is_staff': True})[0]
+        for c in held.pending():
+            held.decide(c, boss, True)
+
     def test_rate_of_approved_month_is_fixed(self):
         self.assertEqual(self._rate(11, '23.5').status_code, 200)
+        self._approve_all()
         PayrollRun.objects.create(year=2026, month=11, status=PayrollRun.STATUS_APPROVED)
         self.assertEqual(self._rate(11, '24').status_code, 409)
         self.assertEqual(ExchangeRate.objects.get().rate, Decimal('23.5'))
 
     def test_rate_changes_are_audited(self):
         self._rate(12, '23.5')
+        self._approve_all()
         self._rate(12, '24')
-        self.assertEqual(AuditLog.objects.filter(note='Exchange rate INR 12/2026').count(), 2)
+        self._approve_all()
+        self.assertEqual(AuditLog.objects.filter(note__startswith='Exchange rate INR 12/2026').count(), 2)
 
-    def test_bank_rate_edit_is_audited(self):
+    def test_bank_rate_edit_refused_name_change_allowed(self):
+        # Spec change, 13 Dec 2026 (bhoopal): rates per account are set on
+        # Business Rules > Payout rates only (payroll.tests_commission_engine
+        # covers the copy to the bank). Only the name changes here.
         bank = Bank.objects.create(name='NBF', per_account_charge=Decimal('100'))
         r = self.client.post(f'/payroll/api/banks/{bank.id}/', json.dumps(
             {'action': 'update', 'name': 'NBF', 'per_account_charge': '150'}),
             content_type='application/json')
+        self.assertEqual(r.status_code, 400, r.content)
+        r = self.client.post(f'/payroll/api/banks/{bank.id}/', json.dumps(
+            {'action': 'update', 'name': 'NBF Bank', 'per_account_charge': '100'}),
+            content_type='application/json')
         self.assertEqual(r.status_code, 200, r.content)
-        log = AuditLog.objects.get(note='Bank rates edited')
-        self.assertEqual(log.changes['per_account_charge'], ['100.00', '150'])
+        self._approve_all()   # standing rule: the rename waits for a second person
+        bank.refresh_from_db()
+        self.assertEqual((bank.name, bank.per_account_charge), ('NBF Bank', Decimal('100')))
+        r = self.client.post('/payroll/api/banks/', json.dumps({'name': 'New', 'per_account_charge': '1'}),
+                             content_type='application/json')
+        self.assertEqual(r.status_code, 400)

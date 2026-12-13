@@ -756,6 +756,11 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
     # their pay terms (bhoopal, 13 Dec 2026); earlier months keep paying it.
     if fixed_salary_commission_applies(year, month):
         commission = round(commission * _commission_share(emp, year, month), 2)
+    # An approved commission statement (Business Rules) replaces the
+    # count-based figure; it already carries the pay-terms share.
+    _engine = _engine_commission(emp, 'inhouse', year, month)
+    if _engine is not None:
+        commission = _engine
 
     # Annual leave adjustment:
     # - Paid leave at X%: compensate X% of daily_rate × working_leave_days
@@ -936,6 +941,17 @@ def fixed_salary_commission_applies(year, month):
     return (year, month) >= FIXED_SALARY_COMMISSION_FROM
 
 
+def _engine_commission(emp, emp_type, year, month):
+    """The commission on this person's approved statement (commission engine,
+    Business Rules page), or None when there is none: then the count-based
+    calculation stands. The statement already applies the pay-terms share
+    and the target rule, so callers use it as the amount paid."""
+    from .services_commission import approved_commission
+    if emp_type == 'inhouse':
+        return approved_commission(year, month, employee=emp)
+    return approved_commission(year, month, remote_employee=emp)
+
+
 def _commission_share(emp, year, month):
     """Share of the normal commission this person is paid this month, from
     their pay terms (switch, start/stop month, percentage)."""
@@ -966,6 +982,7 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             bank_counts.get(b.id, 0) * float(b.per_account_charge)
             for b in banks
         )
+    _engine = _engine_commission(emp, emp_type, year, month)
 
     incentives = float(
         adjustments.filter(adjustment_type='incentive').aggregate(total=Sum('amount'))['total'] or 0
@@ -1094,6 +1111,8 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
         # coordinators and analysts are not, until switched on.
         commission_paid = (round(commission * _commission_share(emp, year, month), 2)
                            if fixed_salary_commission_applies(year, month) else 0.0)
+        if _engine is not None:
+            commission_paid = _engine
         net_payroll = round(base_salary + al_compensation - al_extra_deduction + incentives
                             + commission_paid - reductions, 2)
 
@@ -1168,6 +1187,8 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             # display, so the dashboard, payslip and paid snapshot cannot
             # disagree about what the employee received.
             commission_paid = v2['overflow_commission']
+            if _engine is not None:
+                commission_paid = _engine
             net_payroll = round(base_salary + commission_paid + incentives - reductions, 2)
             return {
                 'employee': emp,
@@ -1189,6 +1210,7 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
                 'total_submissions': v2['total_submissions'],
                 'overflow_accounts': v2['overflow_accounts'],
                 'target_detail': v2.get('target_detail'),
+                'variable_basis': v2.get('variable_basis'),
                 'absent_days': v2['leave_days'],
                 'deduction': deduction,
                 'annual_leave_compensation': 0.0,
@@ -1356,6 +1378,8 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             'net_payroll': net_payroll,
         }
 
+    if _engine is not None:
+        commission = _engine
     net_payroll = commission + incentives - reductions
     return {
         'employee': emp,
@@ -1548,30 +1572,38 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
         # month of service and counts bank APPROVALS. See
         # services_target_ramp.py for the rule itself.
         _threshold, _overflow_rate = _get_tier_settings(emp.currency)
-        _counts = {}
-        for _bank_name, _subs, _appr in BankSubmission.objects.filter(
-                remote_employee=emp, year=year, month=month,
-        ).values_list('bank__name', 'submission_count', 'approved_count'):
-            _counts[_bank_name] = (_subs, _appr)
         _plan = services_target_ramp.plan_for(year, month)
         if _plan.extra_account_rate is not None:
             _overflow_rate = _plan.extra_account_rate
-        _svc, _ratio = services_target_ramp.service_month_for(emp, year, month)
-        if _svc == 0:
-            _res = services_target_ramp.TargetResult(
-                service_month=0, achieved=False, required_approvals=0,
-                rule='Joined after this pay period')
-        else:
-            _res = services_target_ramp.evaluate(_svc or 3, _counts, _ratio, _plan)
-            if _svc is None:
-                _res.notes.append('No joining date: month 3+ rule used')
-        target_detail = _res.as_dict()
-        total_submissions = _res.submissions
-        if _res.achieved:
-            target_achieved = True
-            total_pay = salary
-            overflow_accounts = _res.extra_accounts
-            overflow_commission = float(overflow_accounts * _overflow_rate)
+        _res = services_target_ramp.result_for(emp, year, month, _plan)
+        # 4 missed months in a row (bhoopal, 13 Dec 2026): no salary, no
+        # attendance pay, a flat rate per approved case. services_target_watch.
+        from . import services_target_watch as _watch
+        if _res.service_month != 0 and _watch.on_variable(emp, year, month):
+            _rate = _watch.variable_rate(emp.currency, year, month)
+            variable_basis = {
+                'cases': _res.approvals,
+                'rate': float(_rate) if _rate is not None else None,
+                'note': ('4 missed months in a row: variable pay, %s %s per approved case'
+                         % (emp.currency, '{:,.2f}'.format(_rate)) if _rate is not None else
+                         '4 missed months in a row: variable pay, but no exchange rate to '
+                         'convert INR 3,000 into %s for this month' % emp.currency),
+            }
+            target_detail = _res.as_dict()
+            target_detail['variable_basis'] = variable_basis
+            total_submissions = _res.submissions
+            total_pay = 0.0
+            overflow_accounts = _res.approvals
+            overflow_commission = float(_res.approvals * _rate) if _rate is not None else 0.0
+            _res = None
+        if _res is not None:
+            target_detail = _res.as_dict()
+            total_submissions = _res.submissions
+            if _res.achieved:
+                target_achieved = True
+                total_pay = salary
+                overflow_accounts = _res.extra_accounts
+                overflow_commission = float(overflow_accounts * _overflow_rate)
     elif emp.currency != 'AED' and year is not None and month is not None:
         threshold, _overflow_rate = _get_tier_settings(emp.currency)
         total_submissions = BankSubmission.objects.filter(
@@ -1602,6 +1634,7 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
         'overflow_accounts': overflow_accounts,
         'overflow_commission': round(overflow_commission, 2),
         'target_detail': target_detail,
+        'variable_basis': (target_detail or {}).get('variable_basis'),
         'net_payroll_test': round(total_pay, 2),
     }
 
@@ -2197,6 +2230,11 @@ def manage_banks(request):
     return render(request, 'payroll/banks.html', {'banks': banks, 'tier_rows': tier_rows})
 
 
+BANK_RATES_ON_BUSINESS_RULES = (
+    'Banks and their rates per account are set on Business Rules > Payout rates, '
+    'where each rate waits for a second person. The rates here follow the approved one.')
+
+
 @login_required
 @user_passes_test(section_required('banks'), login_url='/report/')
 @require_http_methods(["GET", "POST"])
@@ -2212,6 +2250,10 @@ def banks_api(request):
     except json.JSONDecodeError:
         return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
 
+    # Banks and their rates are added on Business Rules > Payout rates only
+    # (bhoopal, 13 Dec 2026: one place per input), where a rate waits for a
+    # second person.
+    return JsonResponse({'success': False, 'error': BANK_RATES_ON_BUSINESS_RULES}, status=400)
     name = data.get('name', '').strip()
     per_account_charge = data.get('per_account_charge')
     inr_per_account_charge = data.get('inr_per_account_charge')
@@ -2275,6 +2317,18 @@ def bank_detail_api(request, bank_id):
         npr_per_account_charge = data.get('npr_per_account_charge')
         if not name or per_account_charge is None:
             return JsonResponse({'success': False, 'error': 'Name and charge are required'}, status=400)
+        def _same(field, value):
+            stored = getattr(bank, field)
+            if value in (None, '', 0, '0') and field != 'per_account_charge':
+                return stored is None
+            try:
+                return stored is not None and Decimal(str(value)) == stored
+            except (ArithmeticError, ValueError, TypeError):
+                return False
+        if not all(_same(f, v) for f, v in (('per_account_charge', per_account_charge),
+                                             ('inr_per_account_charge', inr_per_account_charge),
+                                             ('npr_per_account_charge', npr_per_account_charge))):
+            return JsonResponse({'success': False, 'error': BANK_RATES_ON_BUSINESS_RULES}, status=400)
         # Check uniqueness excluding self
         if Bank.objects.filter(name__iexact=name).exclude(id=bank_id).exists():
             return JsonResponse({'success': False, 'error': 'Another bank with this name already exists'}, status=400)
@@ -2283,41 +2337,25 @@ def bank_detail_api(request, bank_id):
                 return JsonResponse({'success': False, 'error': 'AED charge cannot be negative'}, status=400)
         except (ArithmeticError, ValueError, TypeError):
             return JsonResponse({'success': False, 'error': 'Invalid AED charge'}, status=400)
+        # Standing rule (bhoopal, 13 Dec 2026): a name change waits for a
+        # second person (Held changes); an unchanged name is an echo.
+        if name == bank.name:
+            return JsonResponse({'success': True, 'unchanged': True})
+        from attendance import services_held_changes as held
+        from payroll.services_held_settings import hold_bank_change
         try:
-            _rates_before = {'name': bank.name, 'per_account_charge': bank.per_account_charge,
-                             'inr_per_account_charge': bank.inr_per_account_charge,
-                             'npr_per_account_charge': bank.npr_per_account_charge}
-            bank.name = name
-            bank.per_account_charge = Decimal(str(per_account_charge))
-            bank.inr_per_account_charge = (
-                Decimal(str(inr_per_account_charge))
-                if inr_per_account_charge not in (None, '', 0, '0')
-                else None
-            )
-            bank.npr_per_account_charge = (
-                Decimal(str(npr_per_account_charge))
-                if npr_per_account_charge not in (None, '', 0, '0')
-                else None
-            )
-            bank.save()
-        except (ValueError, TypeError) as e:
-            return JsonResponse({'success': False, 'error': f'Invalid data: {e}'}, status=400)
-        from attendance.audit import audit_fields_changed
-        audit_fields_changed(request.user.username, bank, _rates_before, 'Bank rates edited')
-        logger.info("Bank updated: %s by %s", bank.name, request.user.username)
-        return JsonResponse({'success': True, 'bank': {
-            'id': bank.id, 'name': bank.name,
-            'per_account_charge': float(bank.per_account_charge),
-            'inr_per_account_charge': float(bank.inr_per_account_charge) if bank.inr_per_account_charge else None,
-            'npr_per_account_charge': float(bank.npr_per_account_charge) if bank.npr_per_account_charge else None,
-            'is_active': bank.is_active,
-        }})
+            hold_bank_change(bank, {'name': name}, request.user)
+        except ValidationError as e:
+            return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
+        return JsonResponse({'success': True, 'held': True, 'message': held.HELD_MESSAGE})
 
     elif action == 'toggle':
-        bank.is_active = not bank.is_active
-        bank.save()
-        logger.info("Bank %s: %s by %s", 'activated' if bank.is_active else 'deactivated', bank.name, request.user.username)
-        return JsonResponse({'success': True, 'is_active': bank.is_active})
+        # Held for a second person like any other edit (13 Dec 2026).
+        from attendance import services_held_changes as held
+        from payroll.services_held_settings import hold_bank_change
+        hold_bank_change(bank, {'is_active': not bank.is_active}, request.user)
+        return JsonResponse({'success': True, 'held': True, 'is_active': bank.is_active,
+                             'message': held.HELD_MESSAGE})
 
     return JsonResponse({'success': False, 'error': 'Unknown action'}, status=400)
 
@@ -2327,6 +2365,11 @@ def bank_detail_api(request, bank_id):
 @require_http_methods(["POST"])
 def save_commission_tier(request):
     """Save/update the tiered-commission threshold + flat overflow rate for a foreign currency (INR, NPR, ...)."""
+    # Set on Business Rules > Sales targets only, with a second person's
+    # approval (bhoopal, 13 Dec 2026: one place per input).
+    return JsonResponse({'success': False, 'error': (
+        'The account threshold and the rate per extra case are set on Business Rules > '
+        'Sales targets, where a change waits for a second person.')}, status=400)
     try:
         data = json.loads(request.body)
     except json.JSONDecodeError:
@@ -2520,7 +2563,7 @@ def save_submissions(request):
         return JsonResponse({'success': False, 'error': 'Invalid year/month'}, status=400)
 
     from . import services_submission_approval as subs_approval
-    held = locked = 0
+    held = locked = from_cases = 0
     for bank_id_str, count_val in submissions.items():
         try:
             bank_id = int(bank_id_str)
@@ -2537,6 +2580,8 @@ def save_submissions(request):
             held += 1
         elif outcome == subs_approval.LOCKED:
             locked += 1
+        elif outcome == subs_approval.FROM_CASES:
+            from_cases += 1
 
     # Re-calculate total commission after saving using the same tiered logic as the dashboard
     total_commission = _get_commission(year, month, currency=emp_currency, **{
@@ -2551,6 +2596,8 @@ def save_submissions(request):
                        'Saved counts stay as they were until then.')
     if locked:
         message.append(f'{locked} count(s) not changed: ' + subs_approval.LOCKED_MESSAGE)
+    if from_cases:
+        message.append(subs_approval.FROM_CASES_MESSAGE)
     return JsonResponse({
         'success': True, 'total_commission': round(total_commission, 2), 'held': held,
         'locked': locked, 'message': ' '.join(message),
@@ -2929,9 +2976,10 @@ def payroll_employee_update(request, emp_type, employee_id):
 
     # Salary is entered on the profile's Salary tab only (decision, 6 Dec 2026).
     from attendance.views.employee_management import (
-        _refuse_cycle_change, _refuse_employment_change, _refuse_salary_change)
+        _refuse_cycle_change, _refuse_employment_change, _refuse_salary_change,
+        _refuse_single_place_fields)
     refused = (_refuse_salary_change(emp, data) or _refuse_cycle_change((emp,), data)
-               or _refuse_employment_change((emp,), data))
+               or _refuse_employment_change((emp,), data) or _refuse_single_place_fields((emp,), data))
     if refused:
         return JsonResponse({'success': False, 'error': refused}, status=400)
 
@@ -3895,22 +3943,29 @@ def save_exchange_rate(request):
     except (ValueError, Exception):
         return JsonResponse({'success': False, 'error': 'Rate must be a positive number'}, status=400)
 
-    # Phase 3 (12 Dec 2026): a signed-off month's rate is fixed; changes audited.
+    # Phase 3 (12 Dec 2026): a signed-off month's rate is fixed.
+    # Standing rule (13 Dec 2026): a new or changed rate waits for a second
+    # person (Held changes); the applier re-checks the month and audits.
     from payroll.services_contests import month_closed
+    from attendance import services_held_changes as held
+    from payroll.services_held_settings import KIND_EXCHANGE_RATE, exchange_rate_target
     _prev = ExchangeRate.objects.filter(currency=currency, year=int(year), month=int(month)).first()
-    if _prev is not None and _prev.rate != rate_val and month_closed(int(year), int(month)):
+    if _prev is not None and _prev.rate == rate_val:
+        return JsonResponse({'success': True, 'currency': currency, 'rate': float(_prev.rate),
+                             'created': False, 'unchanged': True})
+    if _prev is not None and month_closed(int(year), int(month)):
         return JsonResponse({'success': False, 'error': (
             'This month is approved or frozen, so its exchange rate can no longer change.')}, status=409)
-    obj, created = ExchangeRate.objects.update_or_create(
-        currency=currency, year=int(year), month=int(month),
-        defaults={'rate': rate_val},
-    )
-    if created or _prev.rate != rate_val:
-        from attendance.audit import log_audit
-        log_audit(request.user.username, 'create' if created else 'update', obj,
-                  changes={'rate': [str(_prev.rate) if _prev else None, str(rate_val)]},
-                  note=f'Exchange rate {currency} {int(month):02d}/{year}')
-    return JsonResponse({'success': True, 'currency': currency, 'rate': float(obj.rate), 'created': created})
+    change = held.request(
+        KIND_EXCHANGE_RATE, exchange_rate_target(currency, year, month),
+        {'currency': currency, 'year': int(year), 'month': int(month), 'rate': str(rate_val)},
+        request.user,
+        f"1 AED = {rate_val} {currency} for {int(month):02d}/{year}"
+        + (f" (was {_prev.rate})" if _prev else ''),
+        previous={'rate': str(_prev.rate)} if _prev else {},
+        reason=(data.get('reason') or '').strip())
+    return JsonResponse({'success': True, 'held': True, 'held_id': change.pk,
+                         'currency': currency, 'message': held.HELD_MESSAGE})
 
 
 # ============================================

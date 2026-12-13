@@ -1,0 +1,5 @@
+{% comment %}Who did each step and when (Dubai time). obj needs .steps (StepHistory).{% endcomment %}
+{% with steps=obj.steps %}{% if steps %}{% with last=steps|last %}
+<details class="br-trail"><summary><b>{{ last.step }}</b> · {{ last.by }} · {{ last.at|date:"d M Y, H:i" }}{% if steps|length > 1 %} <span class="tp-muted">({{ steps|length }} steps)</span>{% endif %}</summary>
+<ol>{% for h in steps %}<li><b>{{ h.step }}</b> · {{ h.by }} · {{ h.at|date:"d M Y, H:i" }}{% if h.note %}<div class="tp-muted">{{ h.note }}</div>{% endif %}</li>{% endfor %}</ol>
+</details>{% endwith %}{% endif %}{% endwith %}

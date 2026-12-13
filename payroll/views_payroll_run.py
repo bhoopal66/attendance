@@ -312,6 +312,19 @@ def _build_exception_report(year, month):
             'items':    ['%s: %s %s' % ((r.employee or r.remote_employee).name, r.bank.name,
                                         r.new_submission_count) for r in _pending_counts],
         })
+    from .models import CommissionStatement as _CS
+    _open_stmts = list(_CS.objects.filter(year=year, month=month)
+                       .exclude(status=_CS.STATUS_APPROVED)
+                       .select_related('employee', 'remote_employee'))
+    if _open_stmts:
+        blockers.append({
+            'check':    'Commission statements not approved',
+            'severity': 'blocker',
+            'detail':   ('Commission statements for this month are calculated but not yet checked by HR '
+                         'and approved. Finish them on the Business Rules page, or the month would be '
+                         'sealed with the old count-based commission.'),
+            'items':    ['%s: %s' % (st.person.name, st.get_status_display()) for st in _open_stmts],
+        })
     from attendance.models import AttendanceMarkRequest as _AMR
     _start = (_dt.date(year - 1, 12, 21) if month == 1 else _dt.date(year, month - 1, 21))
     _end = (_dt.date(year + 1, 1, 1) if month == 12 else _dt.date(year, month + 1, 1)) - _dt.timedelta(days=1)
@@ -333,6 +346,17 @@ def _build_exception_report(year, month):
             'severity': 'warning',
             'detail':   'Payments go to the old account until these are approved.',
             'items':    [str(r) for r in _pending_bank],
+        })
+    from . import services_target_watch as _watch
+    _flagged = [r for r in _watch.watch_list(year, month) if r['status']]
+    if _flagged:
+        warnings.append({
+            'check':    'Sales targets missed months in a row',
+            'severity': 'warning',
+            'detail':   ('3 missed months in a row: warning due this month (pay follows attendance). '
+                         '4 or more: paid on the variable basis (INR 3,000 per approved case, no salary) '
+                         'and termination review. HR decides any action.'),
+            'items':    ['%s: %s (%d missed)' % (r['employee'].name, r['label'], r['misses']) for r in _flagged],
         })
     _no_ref = [r for r in _PSR.objects.filter(year=year, month=month, payment_method__in=('wps', 'bank_transfer'),
                                                 payment_reference='').select_related('employee', 'remote_employee')]

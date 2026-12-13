@@ -59,7 +59,14 @@ class DeactivateTests(TestCase):
         self.client.force_login(hr)
 
     def _post(self, url, **body):
-        return self.client.post(url, json.dumps(body), content_type='application/json')
+        r = self.client.post(url, json.dumps(body), content_type='application/json')
+        # Standing rule (bhoopal, 13 Dec 2026): it waits for a second person.
+        from attendance import services_held_changes as held
+        checker = User.objects.get_or_create(username='status_checker', defaults={
+            'is_superuser': True, 'is_staff': True})[0]
+        for c in held.pending():
+            held.decide(c, checker, True)
+        return r
 
     def test_deactivate_keeps_the_record_and_audits_the_reason(self):
         r = self._post('/employees/deactivate/', id=self.emp.id, type='inhouse',
@@ -71,7 +78,8 @@ class DeactivateTests(TestCase):
         self.assertEqual(self.emp.employment_status, 'relieved')
         log = AuditLog.objects.get(action=AuditLog.ACTION_TRANSITION, object_id=str(self.emp.id))
         self.assertIn('Resigned', log.note)
-        self.assertEqual(log.actor, 'hr')
+        self.assertEqual(log.actor, 'status_checker')
+        self.assertEqual(log.changes['asked_by'], [None, 'hr'])
 
     def test_remote_employee_can_be_deactivated(self):
         r = self._post('/employees/deactivate/', id=self.remote.id, type='remote',

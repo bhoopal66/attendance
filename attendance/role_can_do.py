@@ -14,6 +14,7 @@ ROLE_CAN_DO = [
         'Reopens a month, deletes records, unmarks a confirmed payment (services_payroll_rerun, views)',
         'Gives or removes super admin, roles, IT admin and the Payroll / Approvals sections (user_management)',
         'Signs the Admin step of a final settlement (services_settlement_approval)',
+        'Approves commission statements after HR\'s check; payroll then uses that figure (services_commission.approve)',
         'Can also do every step below, except two steps of the same month',
     ]),
     ('accounts', 'Accounts', 'Prepares and pays', [
@@ -23,6 +24,7 @@ ROLE_CAN_DO = [
         'Records payments (Mark as Paid, Add Payment) once the month is approved',
         'Downloads the WPS salary file; posts the paid month to finance',
         'Prepares final settlements',
+        'Business Rules: proposes payout rates, targets and contest rules; imports cases; calculates commission statements; posts approved awards (services_commission)',
     ]),
     ('hr_admin', 'HR Admin', 'Checks', [
         'Checks the payroll run Accounts submitted',
@@ -30,6 +32,7 @@ ROLE_CAN_DO = [
         'Confirms or queries each recorded payment, then closes the month as paid',
         'First step of profile salary, job and bank-detail changes (HR Requests)',
         'HR check of a final settlement; runs PMS cycles and approves PMS targets',
+        'Checks commission statements Accounts calculated (services_commission.check)',
     ]),
     ('exec_director', 'Executive Director', 'Approves people changes', [
         'Second step of profile salary, job and bank-detail changes (HR Requests)',
@@ -39,6 +42,7 @@ ROLE_CAN_DO = [
     ('approvals_section', 'Admin with the Approvals section', 'Approves day-to-day changes', [
         'Approves hand marks, typed punch times and call figures, annual leave, bank counts and pay terms',
         'Approves changes after the 7th-of-month payroll cutoff',
+        'Approves payout rates, targets, contest awards and case imports someone else made (Business Rules)',
     ]),
     ('manager', 'Manager', 'Views', [
         'Sees the compliance fields the Manager role allows; nothing in payroll by role alone',

@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ("attendance", "0093_check_findings"),
-        ("payroll", "0059_pay_terms_commission_schedule"),
+        ("payroll", "0065_commission_tier_variable_rate"),
     ]
 
     operations = [

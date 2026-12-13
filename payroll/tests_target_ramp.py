@@ -145,9 +145,13 @@ class SaveApprovalsTests(TestCase):
         self.e = _emp('20', datetime.date(2026, 1, 1))
 
     def _save(self, entry):
-        return self.client.post('/payroll/api/submissions/save/', json.dumps({
+        r = self.client.post('/payroll/api/submissions/save/', json.dumps({
             'employee_id': self.e.id, 'employee_type': 'remote', 'year': 2027, 'month': 3,
             'submissions': [dict(bank_id=self.bank.id, **entry)]}), content_type='application/json')
+        # Standing rule (13 Dec 2026): a typed count waits for a second person.
+        from attendance.helpers_for_tests import second_person_approves
+        second_person_approves()
+        return r
 
     def _rec(self):
         return BankSubmission.objects.filter(remote_employee=self.e).first()
@@ -188,13 +192,24 @@ class TargetPlanTests(TestCase):
                     m2_submissions=5, extra_account_rate='', note='')
         data.update(self._default_rules() if rules is None else rules)
         data.update(over)
-        return self.client.post('/payroll/targets/', data)
+        data.update(tab='targets', action='add_target')
+        # Targets are entered on Business Rules > Sales targets only (13 Dec 2026).
+        r = self.client.post('/payroll/business-rules/', data)
+        # Maker-checker (bhoopal, 13 Dec 2026): a saved target applies only
+        # once a second approver accepts it on the Business Rules page.
+        from payroll.models import TargetPlan
+        from payroll.services_commission import decide_target_plan
+        checker = User.objects.filter(username='checker2').first() or \
+            User.objects.create_superuser('checker2', 'c2@x.com', 'pw')
+        for plan in TargetPlan.objects.filter(status='pending'):
+            decide_target_plan(plan, checker, True)
+        return r
 
     def test_page_prefills_default_rules_with_banks_ticked(self):
-        r = self.client.get('/payroll/targets/')
+        r = self.client.get('/payroll/business-rules/?tab=targets')
         self.assertContains(r, f'name="rule_2_banks" value="{self.rak.id}" checked')
         self.assertContains(r, f'name="rule_1_banks" value="{self.wio.id}" checked')
-        self.assertContains(r, 'Add bank rule')
+        self.assertContains(r, 'Add bank group')
 
     def test_rules_can_be_changed_added_and_deleted(self):
         # RAK rule deleted, RUYA rule added with 2 approvals.
@@ -253,7 +268,9 @@ class TargetPlanTests(TestCase):
         self.assertIs(ramp.plan_for(2027, 2), ramp.DEFAULTS)
 
     def test_page_renders_and_rejects_bad_input(self):
-        self.assertContains(self.client.get('/payroll/targets/'), 'Set a new target')
+        self.assertRedirects(self.client.get('/payroll/targets/'), '/payroll/business-rules/?tab=targets',
+                             fetch_redirect_response=False)
+        self.assertContains(self.client.get('/payroll/business-rules/?tab=targets'), 'Propose a target')
         r = self._post('nope')
         self.assertContains(r, 'Check the fields')
 
@@ -269,15 +286,27 @@ class ContestTests(TestCase):
                                            salary_cycle_start_day=1, joining_date=datetime.date(2026, 1, 1))
 
     def _create(self):
-        r = self.client.post('/payroll/contests/', {'name': 'Jan sprint', 'kind': 'contest',
+        r = self.client.post('/payroll/business-rules/', {'tab': 'contests', 'action': 'add_contest',
+                             'name': 'Jan sprint', 'kind': 'contest',
                              'start_date': '2027-01-01', 'end_date': '2027-01-31'})
         self.assertEqual(r.status_code, 302)
         return self.Contest.objects.get()
 
+    def _approve(self, contest):
+        # Maker-checker (bhoopal, 13 Dec 2026): awards are approved by a
+        # second person before Accounts posts them.
+        from payroll.services_commission import approve_contest
+        checker = User.objects.filter(username='checker3').first() or \
+            User.objects.create_superuser('checker3', 'c3@x.com', 'pw')
+        contest.refresh_from_db()
+        if not contest.approved_by and contest.status == 'draft' and contest.awards.exists():
+            approve_contest(contest, checker)
+
     def test_end_before_start_refused(self):
-        r = self.client.post('/payroll/contests/', {'name': 'x', 'kind': 'award',
+        r = self.client.post('/payroll/business-rules/', {'tab': 'contests', 'action': 'add_contest',
+                             'name': 'x', 'kind': 'award',
                              'start_date': '2027-02-01', 'end_date': '2027-01-01'})
-        self.assertContains(r, 'End date is before')
+        self.assertContains(r, 'a to date on or after it')
 
     def test_post_adds_other_addition_in_next_unpaid_month(self):
         c = self._create()
@@ -286,6 +315,7 @@ class ContestTests(TestCase):
         self.client.post(url, {'action': 'add', 'person': f'inhouse:{self.inh.pk}', 'amount': '250'})
         # In-house employee already paid for February: their award goes to March.
         self.Paid.objects.create(employee=self.inh, year=2027, month=2, final_salary=Decimal('1'), snapshot={}, paid_at=datetime.datetime(2027, 3, 1, tzinfo=datetime.timezone.utc))
+        self._approve(c)
         self.client.post(url, {'action': 'post'})
         c.refresh_from_db()
         self.assertEqual(c.status, 'posted')
@@ -300,9 +330,11 @@ class ContestTests(TestCase):
         c = self._create()
         url = f'/payroll/contests/{c.pk}/'
         self.client.post(url, {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '100'})
+        self._approve(c)
         self.client.post(url, {'action': 'post'})
         r = self.client.post(url, {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '100'})
         self.assertContains(r, 'already posted')
+        self._approve(c)
         self.client.post(url, {'action': 'post'})
         self.assertEqual(self.DeductionEntry.objects.count(), 1)
 
@@ -312,6 +344,7 @@ class ContestTests(TestCase):
         c = self._create()
         url = f'/payroll/contests/{c.pk}/'
         self.client.post(url, {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '100'})
+        self._approve(c)
         self.client.post(url, {'action': 'post'})
         e = self.DeductionEntry.objects.get(remote_employee=self.rem)
         self.assertEqual((e.start_year, e.start_month), (2027, 3))
@@ -322,6 +355,7 @@ class ContestTests(TestCase):
         self.inh.save()
         url2 = f'/payroll/contests/{c2.pk}/'
         self.client.post(url2, {'action': 'add', 'person': f'inhouse:{self.inh.pk}', 'amount': '50'})
+        self._approve(c2)
         r = self.client.post(url2, {'action': 'post'})
         self.assertContains(r, 'final settlement')
         c2.refresh_from_db()
@@ -331,3 +365,135 @@ class ContestTests(TestCase):
         c = self._create()
         r = self.client.post(f'/payroll/contests/{c.pk}/', {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '0'})
         self.assertContains(r, 'more than zero')
+
+
+class TargetWatchTests(TestCase):
+    """bhoopal, 13 Dec 2026: 3 misses in a row -> warning in the 4th month,
+    a 4th miss -> termination review in the 5th; a met month resets."""
+
+    def setUp(self):
+        self.banks = {n: Bank.objects.create(name=n, per_account_charge=Decimal('0')) for n in
+                      ('NBF', 'WIO', 'MASHREQ', 'RAK')}
+
+    def _meet(self, emp, y, m):
+        for bank, n in (('NBF', 1), ('WIO', 3), ('RAK', 1)):
+            BankSubmission.objects.create(remote_employee=emp, bank=self.banks[bank], year=y, month=m,
+                                          submission_count=n, approved_count=n)
+
+    def test_warning_then_termination(self):
+        from payroll import services_target_watch as watch
+        e = _emp('40', datetime.date(2026, 9, 1))
+        # Jan-Apr 2027 all missed (no approvals); Dec 2026 is before the target rule.
+        self.assertEqual(watch.standing(e, 2027, 1)['misses'], 0)
+        self.assertEqual(watch.standing(e, 2027, 3)['status'], '')
+        st = watch.standing(e, 2027, 4)
+        self.assertEqual((st['misses'], st['status']), (3, watch.STATUS_WARNING))
+        self.assertEqual(st['months'], [(2027, 1), (2027, 2), (2027, 3)])
+        self.assertEqual(watch.standing(e, 2027, 5)['status'], watch.STATUS_TERMINATION)
+        rows = watch.watch_list(2027, 5)
+        self.assertEqual([r['employee'] for r in rows], [e])
+
+    def test_met_month_resets(self):
+        from payroll import services_target_watch as watch
+        e = _emp('41', datetime.date(2026, 9, 1))
+        self._meet(e, 2027, 2)
+        self.assertEqual(watch.standing(e, 2027, 5)['misses'], 2)   # Mar, Apr
+        self.assertEqual(watch.standing(e, 2027, 5)['status'], '')
+        self._meet(e, 2027, 4)
+        self.assertEqual(watch.standing(e, 2027, 5)['misses'], 0)
+
+    def test_aed_staff_never_flagged(self):
+        from payroll import services_target_watch as watch
+        e = _emp('42', datetime.date(2026, 9, 1))
+        e.currency = 'AED'
+        e.save()
+        self.assertEqual(watch.standing(e, 2027, 6)['misses'], 0)
+        self.assertEqual(watch.watch_list(2027, 6), [])
+
+    def test_shown_on_business_rules_and_payroll_run(self):
+        from payroll.views_payroll_run import _build_exception_report
+        e = _emp('43', datetime.date(2026, 9, 1))
+        report = _build_exception_report(2027, 5)
+        flagged = [w for w in report['warnings'] if w['check'] == 'Sales targets missed months in a row']
+        self.assertEqual(len(flagged), 1)
+        self.assertIn('Variable pay + termination review', flagged[0]['items'][0])
+        admin = User.objects.create_superuser('watchadmin', 'w@example.com', 'x')
+        self.client.force_login(admin)
+        r = self.client.get('/payroll/business-rules/?tab=targets&year=2027&month=4')
+        self.assertContains(r, 'Target watch')
+        self.assertContains(r, e.name)
+        self.assertContains(r, 'Warning due')
+
+
+class VariablePayTests(TestCase):
+    """bhoopal, 13 Dec 2026: from the 5th month (4 misses in a row) no salary,
+    no attendance pay, INR 3,000 per approved case; a met month resets."""
+
+    def setUp(self):
+        self.banks = {n: Bank.objects.create(name=n, per_account_charge=Decimal('0')) for n in
+                      ('NBF', 'WIO', 'MASHREQ', 'RAK')}
+
+    def _sub(self, emp, y, m, bank, subs, appr):
+        BankSubmission.objects.create(remote_employee=emp, bank=self.banks[bank], year=y, month=m,
+                                      submission_count=subs, approved_count=appr)
+
+    def _row(self, emp, y, m):
+        from attendance.services_salary_cycle import get_employee_pay_period
+        from payroll.views import _get_sales_performance_test_row
+        ps, pe, days, hol = get_employee_pay_period(emp, y, m)
+        return _get_sales_performance_test_row(emp, ps, pe, days, hol, year=y, month=m)
+
+    def test_fifth_month_pays_3000_per_approved_case_and_no_salary(self):
+        e = _emp('50', datetime.date(2026, 9, 1))
+        self._sub(e, 2027, 5, 'WIO', 4, 2)   # misses the target, 2 approved
+        row = self._row(e, 2027, 5)
+        self.assertEqual(row['net_payroll_test'], 0.0)
+        self.assertEqual(row['overflow_commission'], 6000.0)
+        self.assertEqual(row['variable_basis']['cases'], 2)
+        # Warning month (April) is still attendance pay, not variable.
+        self.assertIsNone(self._row(e, 2027, 4)['variable_basis'])
+
+    def test_met_target_in_variable_month_returns_salary_next_month(self):
+        e = _emp('51', datetime.date(2026, 9, 1))
+        for bank, n in (('NBF', 1), ('WIO', 3), ('RAK', 1)):
+            self._sub(e, 2027, 5, bank, n, n)
+        row5 = self._row(e, 2027, 5)
+        self.assertEqual(row5['overflow_commission'], 15000.0)   # 5 approved x 3,000, no salary
+        self.assertEqual(row5['net_payroll_test'], 0.0)
+        self.assertIsNone(self._row(e, 2027, 6)['variable_basis'])
+
+    def test_npr_uses_exchange_rates(self):
+        from payroll.models import ExchangeRate
+        from payroll import services_target_watch as watch
+        ExchangeRate.objects.create(currency='INR', year=2027, month=5, rate=Decimal('25'))
+        ExchangeRate.objects.create(currency='NPR', year=2027, month=5, rate=Decimal('40'))
+        self.assertEqual(watch.variable_rate('NPR', 2027, 5), Decimal('4800.00'))
+        self.assertIsNone(watch.variable_rate('NPR', 2027, 6))
+
+    def test_commission_engine_prices_every_case_flat(self):
+        from payroll import services_commission as sc
+        e = _emp('52', datetime.date(2026, 9, 1))
+        self.assertEqual(sc.commission_kind(e, 2027, 5), 'variable')
+        self.assertEqual(sc.commission_kind(e, 2027, 4), 'target')
+
+
+class TeamPerformanceReadsTargetPlanTests(TestCase):
+    """Targets have one home (bhoopal, 13 Dec 2026): for remote target staff
+    the Team Performance report shows the Target plan's requirement, and a
+    per-person target can't be typed for them there."""
+
+    def test_report_uses_plan_and_refuses_typed_target(self):
+        from payroll.models import Bank, BankSubmission, EmployeeTarget
+        from payroll.services_performance import month_performance
+        e = _emp('91', datetime.date(2026, 1, 1))
+        nbf = Bank.objects.create(name='NBF', per_account_charge=Decimal('1'))
+        BankSubmission.objects.create(remote_employee=e, bank=nbf, year=2027, month=3,
+                                      submission_count=4, approved_count=2)
+        row = [r for r in month_performance(2027, 3)['rows'] if r['person_id'] == e.pk][0]
+        self.assertTrue(row['from_plan'])
+        self.assertEqual(row['target'], ramp.result_for(e, 2027, 3).required_approvals)
+        self.client.force_login(User.objects.create_superuser('boss9', 'b9@x.com', 'pw'))
+        r = self.client.post('/payroll/performance/2027/3/', {
+            'action': 'save_target', 'kind': 'remote', 'person_id': e.pk, 'target_accounts': 9})
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(EmployeeTarget.objects.exists())

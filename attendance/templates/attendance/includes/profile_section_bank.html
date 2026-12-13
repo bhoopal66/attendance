@@ -59,7 +59,7 @@
                             <td>Employee override</td>
                             <td class="salary-reason-cell">{{ row.note|default:"—" }}</td>
                             <td>{{ row.created_by|default:"—" }}</td>
-                            <td>{% if forloop.first %}<button type="button" class="btn-cancel-edit" style="padding:3px 10px;font-size:0.72rem;" onclick="deleteBankCycleOverride({{ row.id }})">Delete</button>{% endif %}</td>
+                            <td></td>
                         </tr>
                         {% endfor %}
                         {% for row in salary_cycle_group_history %}
@@ -95,24 +95,7 @@
 
             <div class="form-row">
                 <label>Pay Cycle</label>
-                <select name="salary_cycle_start_day" id="bankCycleSelect" onchange="onBankCycleChange()">
-                    <option value="1" {% if employee.salary_cycle_start_day == 1 %}selected{% endif %}>Full month (1st &rarr; last day)</option>
-                    <option value="21" {% if employee.salary_cycle_start_day == 21 or not employee.salary_cycle_start_day %}selected{% endif %}>21st &rarr; 20th (default)</option>
-                    <option value="custom" {% if employee.salary_cycle_start_day and employee.salary_cycle_start_day != 1 and employee.salary_cycle_start_day != 21 %}selected{% endif %}>Custom</option>
-                </select>
-                <div id="bankCycleCustomWrap" style="display:none; margin-top:6px;">
-                    <input type="number" id="bankCycleCustomDay" min="2" max="28"
-                           value="{% if employee.salary_cycle_start_day and employee.salary_cycle_start_day != 1 and employee.salary_cycle_start_day != 21 %}{{ employee.salary_cycle_start_day }}{% endif %}"
-                           placeholder="Start day (2–28)">
-                </div>
-            </div>
-            <div class="form-row">
-                <label>Effective Date</label>
-                <input type="date" name="salary_cycle_effective_date" id="bankCycleDate">
-            </div>
-            <div class="form-row">
-                <label>Note <span style="font-weight:400; color:var(--text-secondary);">(optional)</span></label>
-                <input type="text" name="salary_cycle_note" maxlength="255" placeholder="Reason for this change">
+                <div style="font-size:0.85rem;color:var(--text-secondary);">Set by approved Pay terms (UAE staff 21st to 20th, outside the UAE 1st to the last day). Change it on the Pay terms card; group defaults are on the Pay Cycle page.</div>
             </div>
 
             <div class="form-row">
@@ -140,31 +123,6 @@
 </div>
 
 <script>
-function onBankCycleChange() {
-    const sel = document.getElementById('bankCycleSelect');
-    const wrap = document.getElementById('bankCycleCustomWrap');
-    wrap.style.display = (sel.value === 'custom') ? 'block' : 'none';
-}
-(function initBankCycleDefaults() {
-    const dateEl = document.getElementById('bankCycleDate');
-    if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().slice(0, 10);
-    onBankCycleChange();
-})();
-document.getElementById('form-bank').addEventListener('submit', function() {
-    const sel = document.getElementById('bankCycleSelect');
-    if (sel.value === 'custom') {
-        const day = document.getElementById('bankCycleCustomDay').value;
-        let opt = sel.querySelector('option[data-custom]');
-        if (!opt) {
-            opt = document.createElement('option');
-            opt.setAttribute('data-custom', '1');
-            sel.appendChild(opt);
-        }
-        opt.value = day;
-        sel.value = day;
-    }
-});
-
 async function deleteBankCycleOverride(historyId) {
     if (!confirm('Remove this pay cycle entry? This can only be undone by adding a new one.')) return;
     try {

@@ -255,7 +255,19 @@ def _findings(user):
                   lambda f: f.summary, lambda f: f.first_seen_at)
 
 
-KINDS = [_findings, _runs, _marks, _annual_leave, _bank_counts, _pay_terms, _hr_changes, _settlements,
+def _held_changes(user):
+    from .models import HeldChange as H
+    from .services_held_changes import LABELS
+    from .views.utils import can_approve
+    if not can_approve(user):
+        return None
+    qs = H.objects.filter(status=H.STATUS_PENDING).exclude(requested_by=user.username).order_by('requested_at')
+    return _group('held_changes', 'Settings changes', 'Approver',
+                  reverse('held_changes'), qs,
+                  lambda c: f"{LABELS.get(c.kind, c.kind)}: {c.summary}", lambda c: c.requested_at)
+
+
+KINDS = [_findings, _held_changes, _runs, _marks, _annual_leave, _bank_counts, _pay_terms, _hr_changes, _settlements,
          _hand_entries, _loans, _payments, _leave_requests, _on_duty]
 
 

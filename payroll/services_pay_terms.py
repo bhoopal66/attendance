@@ -126,6 +126,39 @@ def commission_share(person, year, month):
     return 1.0 if default_commission_eligible(person) else 0.0
 
 
+def contract_basic(person, on_date):
+    """Basic salary as per the employment contract on `on_date`, the figure
+    gratuity and leave encashment are worked out on. Set on the Pay terms
+    card only (bhoopal, 13 Dec 2026). Until someone's pay terms carry it, the
+    figure recorded on their profile salary revision before then still
+    counts. None = not recorded, which keeps a settlement unevaluated."""
+    from .models import PayTerms
+    idx = on_date.year * 12 + on_date.month - 1
+    best = None
+    for r in PayTerms.objects.filter(status=PayTerms.STATUS_APPROVED, contract_basic__isnull=False,
+                                     **_scope(person)):
+        if r.effective_index <= idx and (best is None or (r.effective_index, r.decided_at or r.requested_at)
+                                         > (best.effective_index, best.decided_at or best.requested_at)):
+            best = r
+    if best is not None:
+        return best.contract_basic
+    try:
+        from .services import get_effective_salary_structure
+        s = get_effective_salary_structure(person, on_date)
+    except Exception:
+        return None
+    v = getattr(s, 'contract_salary', None) if s is not None else None
+    return Decimal(v) if v is not None else None
+
+
+def commission_basis(person, year, month):
+    """'approved' or 'funded': which date this person's cases count on in
+    this payroll month, from the pay terms in force. '' = approval (the
+    Pay terms card is the only place this is set, 13 Dec 2026)."""
+    terms = current_terms(person, year, month)
+    return terms.commission_basis if terms is not None else ''
+
+
 def commission_eligible(person, year, month):
     """Whether this person is paid any commission in this payroll month."""
     return commission_share(person, year, month) > 0
@@ -158,8 +191,8 @@ def _dec(v, field):
 
 @transaction.atomic
 def request_change(person, data, user):
-    """Record new pay terms. Returns (terms, applied). An approver's own
-    change applies at once; anyone else's waits."""
+    """Record new pay terms. Returns (terms, applied). Every change waits
+    for a second person who may approve (13 Dec 2026), so applied is False."""
     from django.core.exceptions import ValidationError
     from attendance.views.utils import can_approve
     from .models import PayTerms
@@ -191,15 +224,23 @@ def request_change(person, data, user):
         regular_salary=regular, agreed_amount=_dec(data.get('agreed_amount'), 'Agreed amount'),
         commission_eligible=_bool(data.get('commission_eligible'), default_commission_eligible(person)),
         mohre_salary=_dec(data.get('mohre_salary'), 'MOHRE salary'),
+        contract_basic=_dec(data.get('contract_basic'), 'Contract basic salary'),
         commission_percent=_dec(data.get('commission_percent'), 'Commission percentage') or Decimal('100'),
-        currency=person.currency or 'AED', reason=reason[:255],
+        commission_basis=(data.get('commission_basis') or '').strip(),
+        currency=(data.get('currency') or person.currency or 'AED').strip().upper(),
+        payroll_type=(data.get('payroll_type') or person.payroll_type or 'attendance').strip(),
+        reason=reason[:255],
         requested_by=user.username, **_scope(person))
+    if terms.currency not in ('AED', 'INR', 'NPR'):
+        raise ValueError('Choose AED, INR or NPR as the currency.')
+    if terms.payroll_type not in dict(PayTerms.PAYROLL_TYPE_CHOICES):
+        raise ValueError('Choose attendance based or performance based.')
     if terms.region not in dict(PayTerms.REGION_CHOICES) or terms.pay_type not in dict(PayTerms.PAY_CHOICES):
         raise ValueError('Choose UAE or outside UAE, and fixed or variable salary.')
     if not terms.uae_remote:
         terms.remote_rule, terms.agreed_amount = '', None
     if terms.region != PayTerms.REGION_UAE:
-        terms.mohre_salary = None
+        terms.mohre_salary = terms.contract_basic = None
     terms.commission_from_year, terms.commission_from_month = _month_field(
         data.get('commission_from'), 'Commission start month')
     terms.commission_until_year, terms.commission_until_month = _month_field(
@@ -220,10 +261,8 @@ def request_change(person, data, user):
     log_audit(user.username, AuditLog.ACTION_CREATE, terms,
               changes={'pay_terms': [_describe(current_terms(person, year, month)), terms.summary()]},
               note=f'Pay terms change from {month:02d}/{year} for {person.name}: {reason}'[:255])
-    own = wf.own_record(user, person)
-    if can_approve(user) and not own:
-        _apply(terms, user.username, note='Changed directly by an approver')
-        return terms, True
+    # Every change waits for a second person, an approver's own included
+    # (bhoopal, 13 Dec 2026: internal controls on every input and edit).
     return terms, False
 
 
@@ -265,6 +304,7 @@ def _apply(terms, actor, note):
                 effective_from=datetime.date(terms.effective_year, terms.effective_month, 1))
     sync_pay_cycle(terms, person, actor)
     fixed_change = sync_salary_kind(terms, person)
+    fixed_change.update(sync_currency_and_type(terms, person))
     log_audit(actor, AuditLog.ACTION_UPDATE, person,
               changes={'salary': [str(before) if before is not None else None, str(new_salary)],
                        'pay_terms': [None, terms.summary()], **fixed_change},
@@ -303,6 +343,31 @@ def sync_salary_kind(terms, person):
     person.is_fixed_salary = want
     person.save(update_fields=['is_fixed_salary'])
     return {'is_fixed_salary': [before, want]}
+
+
+def sync_currency_and_type(terms, person):
+    """Currency and attendance/performance payroll type are set on the Pay
+    terms card only (bhoopal, 13 Dec 2026); approving the terms writes them
+    to the profile. A blank payroll_type (rows saved before the field) leaves
+    the person's setting alone. Returns the audit change, or {}."""
+    changes, fields = {}, []
+    if terms.currency and terms.currency != (person.currency or 'AED'):
+        changes['currency'] = [person.currency, terms.currency]
+        person.currency = terms.currency
+        fields.append('currency')
+    if terms.payroll_type and terms.payroll_type != (person.payroll_type or 'attendance'):
+        changes['payroll_type'] = [person.payroll_type, terms.payroll_type]
+        person.payroll_type = terms.payroll_type
+        fields.append('payroll_type')
+    if fields:
+        person.save(update_fields=fields)
+    if 'currency' in changes:
+        # Outstanding deductions are stored as bare numbers in the person's
+        # currency, so convert them as every other currency change does.
+        from .services import convert_employee_deduction_currency
+        convert_employee_deduction_currency('inhouse' if terms.employee_id else 'remote',
+                                            person.pk, *changes['currency'])
+    return changes
 
 
 CYCLE_FOR_REGION = {'uae': 21, 'outside_uae': 1}

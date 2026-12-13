@@ -1,0 +1,34 @@
+{% extends 'attendance/base.html' %}
+{% load humanize %}
+{% block title %}Commission statement · Taamul People{% endblock %}
+{% block page_title %}Business Rules{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <p><a href="/payroll/business-rules/?tab=statements&year={{ stmt.year }}&month={{ stmt.month }}">← Commission statements</a></p>
+    <h1 class="tp-title">{{ stmt.person.name }}: {{ month_name }} {{ stmt.year }}</h1>
+    <p class="tp-sub">Pay period {{ stmt.period_start|date:"d M Y" }} to {{ stmt.period_end|date:"d M Y" }} · {{ stmt.get_status_display }} ·
+        prepared by {{ stmt.prepared_by }} on {{ stmt.prepared_at|date:"d M Y, H:i" }}{% if stmt.checked_by %}, checked by {{ stmt.checked_by }} on {{ stmt.checked_at|date:"d M Y, H:i" }}{% endif %}{% if stmt.approved_by %}, approved by {{ stmt.approved_by }} on {{ stmt.approved_at|date:"d M Y, H:i" }}{% endif %} (Dubai time)</p>
+    {% if stmt.steps %}<div class="tp-card"><div class="tp-head">Who did what, and when (Dubai time)</div><div class="tp-body" style="padding:0;"><table class="tp-table">
+        <tr><th>When</th><th>Step</th><th>By</th><th>Note</th></tr>
+        {% for h in stmt.steps %}<tr><td>{{ h.at|date:"d M Y, H:i" }}</td><td>{{ h.step }}</td><td>{{ h.by }}</td><td class="tp-muted">{{ h.note }}</td></tr>{% endfor %}
+    </table></div></div>{% endif %}
+    {% for w in stmt.warnings %}<div class="tp-msg info">{{ w }}</div>{% endfor %}
+    <div class="tp-card">
+        <div class="tp-head">Commission: {{ stmt.currency }} {{ stmt.commission|floatformat:2|intcomma }}</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Case</th><th>Bank</th><th>Product</th><th>Date</th><th>Rate</th><th>Why</th><th class="num">Paid</th></tr>
+                {% for l in stmt.lines %}
+                <tr><td>{{ l.case }}</td><td>{{ l.bank }}</td><td>{{ l.product }}</td><td>{{ l.date }}</td>
+                    <td>{{ l.note }}</td><td>{{ l.why }}</td><td class="num">{{ l.amount }}</td></tr>
+                {% empty %}<tr><td colspan="7" class="tp-muted">No cases.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+    {% if stmt.target %}
+    <div class="tp-card"><div class="tp-head">Target check</div><div class="tp-body"><pre style="white-space:pre-wrap;font-size:0.78rem;">{{ target_json }}</pre></div></div>
+    {% endif %}
+</div>
+{% endblock %}

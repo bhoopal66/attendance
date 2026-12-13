@@ -126,6 +126,46 @@ def _refuse_employment_change(emps, data):
     return None
 
 
+PAY_TERMS_ONLY = (
+    "Fixed or variable salary, payroll type and currency are set on the "
+    "employee's profile, Pay terms card, where every change waits for a second "
+    "person and is kept in its history. They are read-only here."
+)
+PAY_TERMS_FIELDS = ('is_fixed_salary', 'payroll_type', 'currency')
+LEAVING_ON_DEACTIVATE_ONLY = (
+    "The leaving date is set with Deactivate (and cleared with Reactivate), "
+    "which records the reason. It is read-only here."
+)
+
+
+def _refuse_single_place_fields(emps, data):
+    """One place per input (bhoopal, 13 Dec 2026): pay-terms fields and the
+    leaving date are refused when changed; an unchanged echo from an open
+    page is dropped so the rest of the save goes through."""
+    def _norm(field, v):
+        if field == 'is_fixed_salary':
+            return bool(v) if not isinstance(v, str) else v.lower() in ('1', 'true', 'yes', 'on')
+        if field == 'payroll_type':
+            return (v or 'attendance')
+        if field == 'currency':
+            return (v or 'AED')
+        if field == 'leaving_date':
+            return str(v)[:10] if v else None
+        return v
+    for field in PAY_TERMS_FIELDS + ('leaving_date',):
+        if field not in data:
+            continue
+        for e in emps:
+            if e is None or not hasattr(e, field):
+                continue
+            if _norm(field, data[field]) != _norm(field, getattr(e, field)):
+                return LEAVING_ON_DEACTIVATE_ONLY if field == 'leaving_date' else PAY_TERMS_ONLY
+        data.pop(field, None)
+        if field == 'currency':
+            data.pop('currency_loaded', None)
+    return None
+
+
 def _stale_pay_fields(emp, data):
     """Reject a salary/currency write made from an out-of-date page.
 
@@ -451,7 +491,8 @@ def update_employee(request):
         if stale:
             return JsonResponse({'success': False, 'error': stale}, status=409)
         refused = (_refuse_salary_change(inhouse, data) or _refuse_cycle_change((inhouse, remote), data)
-                   or _refuse_employment_change((inhouse, remote), data))
+                   or _refuse_employment_change((inhouse, remote), data)
+                   or _refuse_single_place_fields((inhouse, remote), data))
         if refused:
             return JsonResponse({'success': False, 'error': refused}, status=400)
 
@@ -512,7 +553,8 @@ def update_employee(request):
     if stale:
         return JsonResponse({'success': False, 'error': stale}, status=409)
     refused = (_refuse_salary_change(emp, data) or _refuse_cycle_change((emp,), data)
-               or _refuse_employment_change((emp,), data))
+               or _refuse_employment_change((emp,), data)
+               or _refuse_single_place_fields((emp,), data))
     if refused:
         return JsonResponse({'success': False, 'error': refused}, status=400)
 
@@ -1028,23 +1070,10 @@ def employee_salary_cycle_history_add(request, emp_type, employee_id):
 @user_passes_test(section_required('employees'), login_url='/report/')
 @require_http_methods(["POST"])
 def employee_salary_cycle_history_delete(request, emp_type, employee_id, history_id):
-    """Undo the most recent pay-cycle override for this employee only."""
-    from ..services_salary_cycle import delete_latest_employee_override, employee_cycle_timeline
-
-    emp = _get_employee_by_type(employee_id, emp_type)
-    if not emp:
-        return JsonResponse({'success': False, 'error': 'Employee not found'}, status=404)
-
-    try:
-        delete_latest_employee_override(emp, history_id, actor=request.user.username)
-    except ValidationError as e:
-        return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
-
-    return JsonResponse({
-        'success': True,
-        'current_cycle_start_day': emp.salary_cycle_start_day,
-        'history': [_serialize_cycle_row(r) for r in employee_cycle_timeline(emp)],
-    })
+    """Retired (bhoopal, 13 Dec 2026): an employee's pay cycle is set by
+    approving Pay terms, so a personal entry is no longer deleted by hand."""
+    from .employee_profile import CYCLE_ON_PAY_TERMS
+    return JsonResponse({'success': False, 'error': CYCLE_ON_PAY_TERMS}, status=400)
 
 
 DEACTIVATE_REASONS = {
@@ -1106,23 +1135,16 @@ def deactivate_employee(request):
     if emp.joining_date and last_day < emp.joining_date:
         return JsonResponse({'success': False, 'error': 'Last working day is before the joining date'}, status=400)
 
-    before = {'is_active': emp.is_active, 'leaving_date': emp.leaving_date,
-              'employment_status': emp.employment_status}
-    emp.is_active = False
-    emp.leaving_date = last_day
-    emp.employment_status = 'relieved'
-    emp.save(update_fields=['is_active', 'leaving_date', 'employment_status'])
-
-    log_audit(
-        request.user.username, AuditLog.ACTION_TRANSITION, emp,
-        changes={k: [str(v) if v is not None else None, str(getattr(emp, k))] for k, v in before.items()},
-        note=f'Deactivated: {DEACTIVATE_REASONS[reason]}' + (f' - {note}' if note else ''),
-    )
-    logger.info("Employee deactivated: '%s' (id=%s, type=%s) reason=%s by %s",
+    # Standing rule (bhoopal, 13 Dec 2026): deactivation waits for a second
+    # person (Held changes); the applier makes the change and audits it.
+    from .. import services_held_changes as held
+    from ..services_held_people import hold_deactivate
+    hold_deactivate(emp, employee_type, last_day, reason, note, request.user)
+    logger.info("Employee deactivation requested: '%s' (id=%s, type=%s) reason=%s by %s",
                 emp.name, emp.id, employee_type, reason, request.user.username)
     return JsonResponse({
-        'success': True,
-        'message': f'{emp.name} deactivated. Records kept.',
+        'success': True, 'held': True,
+        'message': f'Deactivation of {emp.name} saved as a request. ' + held.HELD_MESSAGE.split('. ', 1)[1],
         'open_items': _open_exit_items(emp, employee_type),
     })
 
@@ -1144,15 +1166,9 @@ def reactivate_employee(request):
     if emp.is_active:
         return JsonResponse({'success': False, 'error': f'{emp.name} is already active'}, status=400)
 
-    before = {'is_active': emp.is_active, 'leaving_date': emp.leaving_date,
-              'employment_status': emp.employment_status}
-    emp.is_active = True
-    emp.leaving_date = None
-    emp.employment_status = 'active'
-    emp.save(update_fields=['is_active', 'leaving_date', 'employment_status'])
-    log_audit(
-        request.user.username, AuditLog.ACTION_TRANSITION, emp,
-        changes={k: [str(v) if v is not None else None, str(getattr(emp, k))] for k, v in before.items()},
-        note='Reactivated',
-    )
-    return JsonResponse({'success': True, 'message': f'{emp.name} is active again.'})
+    from .. import services_held_changes as held
+    from ..services_held_people import hold_reactivate
+    hold_reactivate(emp, employee_type, request.user)
+    return JsonResponse({'success': True, 'held': True,
+                         'message': f'Reactivation of {emp.name} saved as a request. '
+                                    + held.HELD_MESSAGE.split('. ', 1)[1]})

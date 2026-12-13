@@ -436,6 +436,7 @@ def _pay_terms_context(employee):
     nxt = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
     return {
         'pay_terms_current': pt.current_terms(employee),
+        'contract_basic': pt.contract_basic(employee, today),
         'pay_terms_pending': pt.pending_terms(employee),
         'pay_terms_history': list(PayTerms.objects.filter(**scope)
                                   .exclude(status=PayTerms.STATUS_SUPERSEDED)[:12]),
@@ -539,6 +540,9 @@ def _label_mgr(emp, mgr_id):
 _HELD_EMPLOYMENT_FIELDS = ('designation', 'department', 'team', 'location',
                            'employment_status')
 
+# Held for a second person on the Held changes page (13 Dec 2026).
+_HELD_PROFILE_FIELDS = ('joining_date', 'notice_date', 'relieving_date', 'visa_provider')
+
 _EMPLOYMENT_TRACKED = [
     # (field_attr, change_type)
     ('designation',       'designation'),
@@ -564,6 +568,7 @@ def _save_employment(request, emp):
         'reporting_manager': _label_mgr(emp, emp.reporting_manager_id),
     }
     before_mgr_id = emp.reporting_manager_id
+    before_dates = {f: getattr(emp, f) for f in _HELD_PROFILE_FIELDS}
 
     # ── Apply new values ───────────────────────────────────────────────────────
     emp.employment_status = _get(request, 'employment_status') or 'active'
@@ -587,11 +592,12 @@ def _save_employment(request, emp):
     mgr_id = _get(request, 'reporting_manager')
     emp.reporting_manager_id = int(mgr_id) if mgr_id.isdigit() else None
 
-    # Salary and job changes by anyone but a super admin wait for approval
-    # (bhoopal, 12 Dec 2026). The held fields go back to what they were; the
-    # proposed values become requests after the direct fields are saved.
+    # Salary and job changes wait for approval (bhoopal, 12 Dec 2026), a
+    # super admin's own included since 13 Dec 2026 (standing rule: every
+    # edit needs a second person). The held fields go back to what they
+    # were; the proposed values become requests after the rest is saved.
     proposed = None
-    if not is_super_admin(request.user):
+    if True:
         from ..models import Employee as _Emp
         proposed = {f: getattr(emp, f) for f in _HELD_EMPLOYMENT_FIELDS}
         proposed['reporting_manager'] = (
@@ -600,6 +606,16 @@ def _save_employment(request, emp):
         for f in _HELD_EMPLOYMENT_FIELDS:
             setattr(emp, f, before[f])
         emp.reporting_manager_id = before_mgr_id
+
+    # Dates and the visa provider move pay (proration, WPS file), so they wait
+    # for a second person too (Held changes, 13 Dec 2026).
+    dated = {}
+    for f in _HELD_PROFILE_FIELDS:
+        old = before_dates[f]
+        new = getattr(emp, f) or None
+        if str(new or '') != str(old or ''):
+            dated[f] = str(new) if new else None
+            setattr(emp, f, old)
 
     # ── Snapshot after ─────────────────────────────────────────────────────────
     after = {
@@ -643,16 +659,22 @@ def _save_employment(request, emp):
             changed_by=changed_by,
         )
 
+    messages = []
     if proposed is not None:
         from .. import services_hr_requests as hr
         opened = hr.submit_employment(
             emp, proposed, changed_by,
             effective_from=_get(request, 'effective_from') or None, reason=reason)
         if opened:
-            return {'message': 'Sent for approval: '
-                    + '; '.join(r.summary for r in opened)
-                    + '. It takes effect once HR and the Director approve.',
-                    'pending_approval': True}
+            messages.append('Sent for approval: ' + '; '.join(r.summary for r in opened)
+                            + '. It takes effect once HR and the Director approve.')
+    if dated:
+        from ..services_held_people import hold_profile_fields
+        change = hold_profile_fields(emp, _kind(emp), dated, request.user, reason)
+        messages.append(f'Saved as a request: {change.summary}. It takes effect once a second '
+                        'person approves it (Inbox, or Held changes).')
+    if messages:
+        return {'message': ' '.join(messages), 'pending_approval': True}
 
 
 def _save_salary(request, emp):
@@ -694,7 +716,16 @@ def _save_salary(request, emp):
     phone           = _dec('phone')
     other_allowance = _dec('other_allowance')
     offer_letter    = _dec_or_none('offer_letter_salary')
-    contract        = _dec_or_none('contract_salary')
+    # The contract basic is set on the Pay terms card only (bhoopal, 13 Dec
+    # 2026). A new revision keeps the figure already on file; a changed one
+    # posted from an old page is refused, never applied.
+    _cur = (emp.salary_structures.filter(status='approved')
+            .order_by('-effective_from', '-created_at').first())
+    contract = _cur.contract_salary if _cur is not None else None
+    if _get(request, 'contract_salary'):
+        posted = _dec_or_none('contract_salary')
+        if posted is not None and (contract is None or posted != contract):
+            raise ValueError('The contract basic salary is set on the Pay terms card.')
     currency        = _get(request, 'currency') or emp.currency or 'AED'
     revision_reason = _get(request, 'revision_reason')
     raw_date        = _get(request, 'effective_from')
@@ -718,9 +749,9 @@ def _save_salary(request, emp):
     if currency != (emp.currency or 'AED'):
         raise ValueError('Currency is part of the pay terms. Change it on the Pay terms card.')
 
-    # Anyone but a super admin proposes; the change waits for approval
-    # (bhoopal, 12 Dec 2026). Nothing on the employee changes here.
-    if not is_super_admin(request.user):
+    # Everyone proposes; the change waits for approval (bhoopal, 12 Dec 2026;
+    # a super admin's own too since 13 Dec 2026). Nothing changes here.
+    if True:
         from .. import services_hr_requests as hr
         opened = hr.submit_salary(emp, {
             'basic': basic, 'housing': housing, 'transport': transport,
@@ -808,27 +839,23 @@ def _save_bank(request, emp):
     proposed = {f: _get(request, f) for f in TX.BANK_FIELDS if f in request.POST}
     changes = TX.bank_changes(emp, proposed)
     result = None
-    if changes and not is_super_admin(request.user):
+    # A super admin's own change waits too since 13 Dec 2026 (standing rule).
+    if changes:
         from .. import services_hr_requests as hr
         req = hr.submit_bank(emp, proposed, actor, reason=_get(request, 'bank_change_reason'))
         result = {'message': f'Sent for approval: {req.summary}. It takes effect once HR '
                              'and the Director approve.', 'pending_approval': True}
-    elif changes:
-        TX.audit_bank_change(actor, emp, changes, 'Bank details changed by a super admin')
-        for f, new in changes.items():
-            setattr(emp, f, new)
 
-    if _get(request, 'salary_cycle_start_day'):
-        from ..services_salary_cycle import set_employee_cycle_override
-        eff_date = _get(request, 'salary_cycle_effective_date') or date.today().isoformat()
-        set_employee_cycle_override(
-            emp,
-            _get(request, 'salary_cycle_start_day'),
-            eff_date,
-            actor=request.user.username if request.user.is_authenticated else 'system',
-            note=_get(request, 'salary_cycle_note'),
-        )
+    # The pay cycle is set by approving Pay terms (bhoopal, 13 Dec 2026: one
+    # place per input); an unchanged value from an old page is ignored.
+    posted_cycle = _get(request, 'salary_cycle_start_day')
+    if posted_cycle and str(posted_cycle) != str(emp.salary_cycle_start_day):
+        raise ValueError(CYCLE_ON_PAY_TERMS)
     return result
+
+
+CYCLE_ON_PAY_TERMS = ('The pay cycle is set by approved Pay terms (UAE staff 21st to 20th, '
+                      'outside the UAE 1st to the last day). Change it on the Pay terms card.')
 
 
 def _save_cost(request, emp):

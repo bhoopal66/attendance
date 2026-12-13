@@ -595,7 +595,10 @@ async function confirmDelete() {
     try {
         const resp = await fetch(`/annual-leave/${pendingDeleteId}/delete/`, { method: 'POST', body });
         const data = await resp.json();
-        if (data.success) {
+        if (data.success && data.held) {
+            closeDeleteModal();
+            alert(data.message);
+        } else if (data.success) {
             const row = document.getElementById(`row-${pendingDeleteId}`);
             if (row) row.remove();
             closeDeleteModal();

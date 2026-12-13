@@ -65,6 +65,11 @@ class EmploymentProfileOnlyTests(TestCase):
             'employment_status': 'active', 'designation': 'Senior Clerk', 'department': 'Admin',
             'visa_provider': 'Taamul', 'history_reason': 'promotion'})
         self.assertEqual(res.status_code, 200, res.content[:200])
+        # Standing rule (13 Dec 2026): a second person approves.
+        from attendance.helpers_for_tests import second_person_approves
+        self.emp.refresh_from_db()
+        self.assertNotEqual(self.emp.visa_provider, 'Taamul')
+        second_person_approves()
         self.emp.refresh_from_db()
         self.assertEqual((self.emp.designation, self.emp.visa_provider), ('Senior Clerk', 'Taamul'))
         types = set(EmploymentHistory.objects.filter(employee=self.emp).values_list('change_type', flat=True))
