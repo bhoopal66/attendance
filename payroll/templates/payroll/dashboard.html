@@ -1329,6 +1329,34 @@ tr.e6-partial-row { background: #fffcf5; }
 }
 .icon-btn:hover { background: #ede9fe; border-color: #c4b5fd; color: #5b21b6; }
 .icon-btn svg { width: 13px; height: 13px; display: block; }
+
+/* Deductions tab: bigger table (bhoopal, 13 Dec 2026). Size only; no column
+   or content changes. The cards use the page's side gutters (main-inner's
+   32px each side), so they line up with the sticky header strip above and
+   still keep a 20px gap from the sidebar: the negative margin stays inside
+   .main-inner, which starts where the sidebar ends. Desktop only; below
+   1024px the page's own padding is already small. */
+@media (min-width: 1025px) {
+    #tab-deductions > .section-card { margin-left: -32px; margin-right: -32px; }
+}
+#tab-deductions .table-wrap { max-height: 78vh; }
+#tab-deductions .table-wrap > table.tbl-compact,
+#tab-deductions .table-wrap > table.stmt-table { font-size: 0.86rem; }
+#tab-deductions .table-wrap > table.tbl-compact thead th,
+#tab-deductions .table-wrap > table.stmt-table thead th { font-size: 0.7rem; padding: 9px 8px; }
+#tab-deductions .table-wrap > table.tbl-compact tbody td,
+#tab-deductions .table-wrap > table.tbl-compact tfoot td,
+#tab-deductions .table-wrap > table.stmt-table tbody td,
+#tab-deductions .table-wrap > table.stmt-table tfoot td { padding: 9px 8px; }
+#tab-deductions .table-wrap > table.tbl-compact thead th:first-child,
+#tab-deductions .table-wrap > table.tbl-compact tbody td:first-child,
+#tab-deductions .table-wrap > table.tbl-compact tfoot td:first-child { padding-left: 14px; }
+#tab-deductions .table-wrap > table.tbl-compact thead th:last-child,
+#tab-deductions .table-wrap > table.tbl-compact tbody td:last-child,
+#tab-deductions .table-wrap > table.tbl-compact tfoot td:last-child { padding-right: 14px; }
+#tab-deductions .dled-cats,
+#tab-deductions .dled-span { font-size: 0.78rem; }
+#tab-deductions .dled-ledger .stmt-acct-name { font-size: 0.9rem; }
 </style>
 <style>
 /* Auto-generated dark-mode overrides — 178 rules */
