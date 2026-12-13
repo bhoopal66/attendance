@@ -467,6 +467,7 @@ def _handle_section_post(request, employee):
         'cost':         _save_cost,
         'document':     _save_document,
         'recoverable':  _save_recoverable,
+        'recoverable_check': _check_recoverable,
         'onboarding':   _save_onboarding,
         'first_week':   _save_first_week,
         'compliance':   _save_compliance,
@@ -973,6 +974,7 @@ def _save_recoverable(request, emp):
         recovery_start_month=_int('recovery_start_month', default=1),
         notes=_get(request, 'notes'),
         created_by=created_by,
+        status='pending',
     )
     rec.save()
     # _save_recoverable creates a standalone row — does NOT set fields on emp,
@@ -984,10 +986,43 @@ def _save_recoverable(request, emp):
         from ..models import AuditLog
         log_audit(
             actor=created_by, action=AuditLog.ACTION_CREATE, instance=rec,
-            note=f'Recoverable for {emp.name} ({_identifier(emp)}): {rec.currency} {rec.total_amount:,.2f}',
+            note=f'Recoverable for {emp.name} ({_identifier(emp)}): {rec.currency} {rec.total_amount:,.2f}, waiting for HR check',
         )
     except Exception:
         pass
+    return {'pending_approval': True,
+            'message': 'Saved. It counts once HR (not you) checks it.'}
+
+
+def _check_recoverable(request, emp):
+    """HR confirms or rejects a typed recoverable (bhoopal, 14 Dec 2026).
+    Same rule as hand deductions: HR's step, never the person who typed it,
+    never on one's own record. A rejection needs a reason. Audited."""
+    from django.utils import timezone
+    from payroll.services_deduction_confirm import confirm_refusal
+    rec = Recoverable.objects.get(pk=int(_get(request, 'recoverable_id')), **_scope(emp))
+    if rec.status != 'pending':
+        raise ValueError('This recoverable has already been checked.')
+    refusal = confirm_refusal(request.user, rec.created_by, rec)
+    if refusal:
+        raise ValueError(refusal)
+    decision = _get(request, 'decision')
+    reason = _get(request, 'reason')
+    if decision == 'reject' and not reason:
+        raise ValueError('Give a reason for rejecting.')
+    if decision not in ('confirm', 'reject'):
+        raise ValueError('Unknown decision.')
+    new_status = 'active' if decision == 'confirm' else 'rejected'
+    rec.status = new_status
+    rec.checked_by = _actor(request)
+    rec.checked_at = timezone.now()
+    rec.check_note = reason[:255]
+    rec.save()
+    log_audit(_actor(request), AuditLog.ACTION_UPDATE, rec,
+              changes={'status': ['pending', new_status]},
+              note=(f'Recoverable {"confirmed" if new_status == "active" else "rejected"} by HR '
+                    f'for {emp.name}. {reason}')[:255])
+    return {'message': 'Confirmed.' if new_status == 'active' else 'Rejected.'}
 
 
 def _save_onboarding(request, emp):

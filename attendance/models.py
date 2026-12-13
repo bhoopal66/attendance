@@ -1596,11 +1596,16 @@ class Recoverable(models.Model):
     ]
 
     STATUS_CHOICES = [
+        ('pending',  'Waiting for HR check'),  # typed on the profile; counts nowhere yet
         ('active',   'Active'),    # outstanding balance > 0, recovery in progress
         ('settled',  'Settled'),   # fully recovered
         ('waived',   'Waived'),    # written off / forgiven
         ('on_hold',  'On Hold'),   # temporarily paused
+        ('rejected', 'Rejected by HR'),
     ]
+    # A hand-typed recoverable counts (final settlement, outstanding totals)
+    # only after HR, not the person who typed it, checks it (bhoopal, 14 Dec 2026).
+    NOT_CHECKED = ('pending', 'rejected')
 
     employee = models.ForeignKey(
         'Employee',
@@ -1655,6 +1660,9 @@ class Recoverable(models.Model):
         blank=True,
         help_text='Additional context or comments',
     )
+    checked_by = models.CharField(max_length=150, blank=True, default='')
+    checked_at = models.DateTimeField(null=True, blank=True)
+    check_note = models.CharField(max_length=255, blank=True, default='')
     # Waiver fields — populated only when status = 'waived'
     waived_by = models.CharField(
         max_length=150, blank=True,
