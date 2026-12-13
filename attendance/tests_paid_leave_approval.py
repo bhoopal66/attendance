@@ -51,9 +51,13 @@ class PaidLeaveApprovalTests(TestCase):
         rec = AttendanceRecord.objects.get(employee=self.emp, date=DAY)
         self.assertTrue(rec.is_paid_leave)
 
-    def test_super_admin_paid_leave_mark_applies(self):
+    def test_super_admin_paid_leave_mark_waits_for_a_second_person(self):
+        # Standing rule (bhoopal, 13 Dec 2026): an approver's own mark is held too.
+        from attendance.helpers_for_tests import second_person_approves
         res = self._mark(self.boss, is_paid_leave=True)
-        self.assertIsNone(res['pending_mark'])
+        self.assertTrue(res['pending_mark'])
+        self.assertFalse(AttendanceRecord.objects.filter(employee=self.emp, date=DAY).exists())
+        second_person_approves()
         self.assertTrue(AttendanceRecord.objects.get(employee=self.emp, date=DAY).is_paid_leave)
 
     def test_hr_removing_paid_leave_also_waits(self):

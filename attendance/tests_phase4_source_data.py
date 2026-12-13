@@ -71,12 +71,17 @@ class TypedAttendanceHeldTests(TestCase):
         self.assertTrue(self.rec.is_work_from_home)
         self.assertEqual(self.rec.first_in, datetime.time(13, 5))
 
-    def test_super_admin_typed_punch_applies_and_is_audited(self):
+    def test_super_admin_typed_punch_waits_for_a_second_person_and_is_audited(self):
+        # Standing rule (bhoopal, 13 Dec 2026): an approver's own edit is held too.
+        from attendance.helpers_for_tests import second_person_approves
         r = self._post(self.boss, first_in='09:00', last_out='18:00')
-        self.assertIsNone(r['pending_mark'])
+        self.assertIsNotNone(r['pending_mark'])
+        self.rec.refresh_from_db()
+        self.assertEqual(self.rec.first_in, datetime.time(13, 5))
+        second_person_approves()
         self.rec.refresh_from_db()
         self.assertEqual(self.rec.first_in, datetime.time(9, 0))
-        self.assertTrue(AuditLog.objects.filter(note__contains='Attendance edited directly').exists())
+        self.assertTrue(AuditLog.objects.filter(note__contains='Hand mark approved').exists())
 
     def test_unchanged_save_by_hr_needs_nothing(self):
         r = self._post(self.hr, first_in='13:05', last_out='18:00')
@@ -90,13 +95,21 @@ class TypedAttendanceHeldTests(TestCase):
         return self.client.post('/api/remote/attendance/update/', json.dumps(data),
                                 content_type='application/json').json()
 
-    def test_remote_typed_call_figures_by_approver_apply_and_are_audited(self):
+    def test_remote_typed_call_figures_by_approver_wait_and_are_audited(self):
+        # Standing rule (bhoopal, 13 Dec 2026): an approver's own figures are held too.
+        from attendance.helpers_for_tests import second_person_approves
+        from attendance.models import RemoteCallRecord
         self._remote(self.boss, talk_minutes=95, answered_calls=7)
+        self.assertFalse(RemoteCallRecord.objects.filter(employee=self.rem, date=DAY).exists())
+        second_person_approves()
         self._remote(self.boss, talk_minutes=120, answered_calls=7)
-        logs = AuditLog.objects.filter(note__contains='Remote call figures typed by hand')
+        second_person_approves()
+        rec = RemoteCallRecord.objects.get(employee=self.rem, date=DAY)
+        self.assertEqual(rec.total_talk_duration, datetime.timedelta(minutes=120))
+        logs = AuditLog.objects.filter(note__contains='Hand mark approved')
         self.assertEqual(logs.count(), 2)
-        self.assertEqual(logs.order_by('-id').first().changes['talk_minutes'], [95, 120])
-        self.assertFalse(AttendanceMarkRequest.objects.exists())
+        self.assertEqual(logs.order_by('-id').first().changes['call_figures'],
+                         ['95 min/7 calls', '120 min/7 calls'])
 
     def test_remote_typed_call_figures_by_hr_are_held_until_approved(self):
         from attendance import services_mark_approval as marks

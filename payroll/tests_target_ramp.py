@@ -145,9 +145,13 @@ class SaveApprovalsTests(TestCase):
         self.e = _emp('20', datetime.date(2026, 1, 1))
 
     def _save(self, entry):
-        return self.client.post('/payroll/api/submissions/save/', json.dumps({
+        r = self.client.post('/payroll/api/submissions/save/', json.dumps({
             'employee_id': self.e.id, 'employee_type': 'remote', 'year': 2027, 'month': 3,
             'submissions': [dict(bank_id=self.bank.id, **entry)]}), content_type='application/json')
+        # Standing rule (13 Dec 2026): a typed count waits for a second person.
+        from attendance.helpers_for_tests import second_person_approves
+        second_person_approves()
+        return r
 
     def _rec(self):
         return BankSubmission.objects.filter(remote_employee=self.e).first()

@@ -109,6 +109,9 @@ class RemoteCallUploadBatchTests(TestCase):
         self.assertEqual(self.Rec.objects.filter(employee=self.r).count(), 3)
 
 
+from attendance.helpers_for_tests import second_person_approves  # noqa: E402
+
+
 class BankCountUploadTests(TestCase):
     def setUp(self):
         self.boss = User.objects.create_superuser('boss', 'b@x.com', 'pw')
@@ -135,12 +138,16 @@ class BankCountUploadTests(TestCase):
 
     def test_upload_into_closed_month_becomes_correction(self):
         subs.save_or_request(self.boss, self.bank, Y, M, self.fk, 3, None, 'popup')
+        second_person_approves()   # standing rule (13 Dec 2026)
         before = corr._pay(self.e, True, Y, M)
         PayrollRun.objects.create(year=Y, month=M, status=PayrollRun.STATUS_APPROVED)
         self.client.force_login(self.boss)
         stats = self.client.post('/payroll/api/upload-submissions/',
                                  {'file': self._file(7), 'year': Y, 'month': M}).json()['stats']
-        self.assertEqual((stats['locked'], stats['corrected'], stats['saved']), (0, 1, 1))
+        # Held for a second person (13 Dec 2026); corrected once approved.
+        self.assertEqual((stats['locked'], stats['saved'], stats['held_for_approval']), (0, 0, 1))
+        self.assertEqual(self._stored(), 3)
+        second_person_approves()
         self.assertEqual(self._stored(), 7)
         c = PayCorrection.objects.get()
         self.assertEqual(c.pay_before, before)
@@ -150,6 +157,7 @@ class BankCountUploadTests(TestCase):
 
     def test_typed_count_in_closed_month_is_still_refused(self):
         subs.save_or_request(self.boss, self.bank, Y, M, self.fk, 3, None, 'popup')
+        second_person_approves()   # standing rule (13 Dec 2026)
         PayrollRun.objects.create(year=Y, month=M, status=PayrollRun.STATUS_APPROVED)
         out = subs.save_or_request(self.boss, self.bank, Y, M, self.fk, 6, None, 'popup')
         self.assertEqual(out, subs.LOCKED)
@@ -162,6 +170,7 @@ class BankCountUploadTests(TestCase):
         UserProfile.objects.update_or_create(
             user=hr, defaults={'sections_restricted': True, 'allowed_sections': ['payroll']})
         subs.save_or_request(self.boss, self.bank, Y, M, self.fk, 3, None, 'popup')
+        second_person_approves()   # standing rule (13 Dec 2026)
         PayrollRun.objects.create(year=Y, month=M, status=PayrollRun.STATUS_APPROVED)
         self.assertEqual(subs.save_or_request(hr, self.bank, Y, M, self.fk, 8, None, 'upload'), subs.HELD)
         self.assertEqual(self._stored(), 3)

@@ -10,6 +10,7 @@ from attendance.models import (AttendanceMarkRequest, AttendanceRecord, AuditLog
                                Employee, RemoteCallRecord, RemoteEmployee, UserProfile)
 
 DAY = datetime.date(2026, 11, 10)  # a Tuesday
+from attendance.helpers_for_tests import second_person_approves
 
 
 class MarkApprovalTests(TestCase):
@@ -74,12 +75,17 @@ class MarkApprovalTests(TestCase):
         self.assertEqual(req.status, 'rejected')
         self.assertFalse(AttendanceRecord.objects.get(employee=self.emp, date=DAY).is_training_day)
 
-    def test_super_admin_mark_applies_and_supersedes_pending(self):
+    def test_super_admin_mark_supersedes_pending_and_waits_for_a_second_person(self):
+        # Standing rule (bhoopal, 13 Dec 2026): an approver's own mark is held too.
         self._inhouse(self.hr, is_half_day=True)
         r = self._inhouse(self.boss, is_training_day=True)
-        self.assertIsNone(r['pending_mark'])
+        self.assertIsNotNone(r['pending_mark'])
+        self.assertFalse(AttendanceRecord.objects.get(employee=self.emp, date=DAY).is_training_day)
+        self.assertEqual(AttendanceMarkRequest.objects.get(requested_by='hr').status, 'superseded')
+        mine = AttendanceMarkRequest.objects.get(status='pending')
+        self.assertContains(self._decide(mine, 'approve'), 'cannot approve your own request')
+        second_person_approves()
         self.assertTrue(AttendanceRecord.objects.get(employee=self.emp, date=DAY).is_training_day)
-        self.assertEqual(AttendanceMarkRequest.objects.get().status, 'superseded')
 
     def test_hr_edit_without_mark_change_needs_no_approval(self):
         r = self._inhouse(self.hr)
@@ -119,11 +125,13 @@ class MarkApprovalTests(TestCase):
         self.assertTrue(rec.counts_as_worked)
         self.assertEqual(rec.answered_calls, 0)  # the call figures stay as they were
 
-    def test_remote_present_by_super_admin_applies_at_once(self):
+    def test_remote_present_by_super_admin_waits_for_a_second_person(self):
         self._remote(self.boss, 'present', talk_minutes=0, answered_calls=0)
         rec = RemoteCallRecord.objects.get(employee=self.rem, date=DAY)
+        self.assertIsNone(rec.manual_status)
+        second_person_approves()
+        rec.refresh_from_db()
         self.assertEqual((rec.manual_status, rec.attendance_status), ('present', 'present'))
-        self.assertFalse(AttendanceMarkRequest.objects.exists())
 
     def test_remote_approval_refused_once_day_became_leave(self):
         from attendance.models import AnnualLeave
@@ -136,10 +144,11 @@ class MarkApprovalTests(TestCase):
         self.assertEqual(req.status, 'pending')
         self.assertIsNone(RemoteCallRecord.objects.get(employee=self.rem, date=DAY).manual_status)
 
-    def test_remote_super_admin_mark_direct(self):
+    def test_remote_super_admin_mark_waits_for_a_second_person(self):
         self._remote(self.boss, 'half_day')
+        self.assertIsNone(RemoteCallRecord.objects.get(employee=self.rem, date=DAY).manual_status)
+        second_person_approves()
         self.assertEqual(RemoteCallRecord.objects.get(employee=self.rem, date=DAY).manual_status, 'half_day')
-        self.assertFalse(AttendanceMarkRequest.objects.exists())
 
     def test_page_is_super_admin_only_and_banner_shows(self):
         self._inhouse(self.hr, is_half_day=True)

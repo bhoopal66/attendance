@@ -7,8 +7,9 @@ day can be given in any month, but only with approval) and remote Present / Half
 (RemoteCallRecord.manual_status). A mark made by anyone who is not a super
 admin (views.utils.is_super_admin) is stored as a pending
 AttendanceMarkRequest and changes nothing until a super admin approves it.
-A super admin's own mark applies at once and supersedes any pending
-request for the same day. Every request and decision is audited.
+Since 13 Dec 2026 (bhoopal's standing rule) an approver's own mark is held
+too, and nobody approves their own request. Every request and decision is
+audited.
 """
 import logging
 
@@ -24,7 +25,10 @@ logger = logging.getLogger('attendance')
 
 
 def needs_approval(user):
-    return not can_approve(user)
+    """Every hand mark and typed change waits for a second person, an
+    approver's own included (bhoopal's standing rule, 13 Dec 2026; before
+    that a super admin's own change applied at once)."""
+    return True
 
 
 # --- reading and writing the mark itself -----------------------------------
