@@ -121,3 +121,28 @@ def apply_profile_fields(change, actor):
                        for f, v in before.items()},
               note=f'Profile dates / visa provider changed (asked by {change.requested_by}, '
                    f'held change #{change.pk})')
+
+
+# ── Annual leave: delete (adding goes through AnnualLeaveRequest) ──
+
+KIND_ANNUAL_LEAVE_DELETE = 'annual_leave_delete'
+
+
+def hold_annual_leave_delete(al, actor, reason=''):
+    return request(
+        KIND_ANNUAL_LEAVE_DELETE, f'annual leave {al.pk}', {'leave_id': al.pk}, actor,
+        f'Delete annual leave of {al.get_employee_name()}, {al.start_date:%d %b %Y} to {al.end_date:%d %b %Y}',
+        previous={'start_date': str(al.start_date), 'end_date': str(al.end_date),
+                  'is_paid': al.is_paid, 'salary_percentage': str(al.salary_percentage)},
+        reason=reason)
+
+
+@register(KIND_ANNUAL_LEAVE_DELETE, 'Annual leave delete')
+def apply_annual_leave_delete(change, actor):
+    from .models import AnnualLeave
+    al = AnnualLeave.objects.filter(pk=change.payload['leave_id']).first()
+    if al is None:
+        raise ValidationError('This annual leave no longer exists.')
+    log_audit(actor, AuditLog.ACTION_DELETE, al, changes={'deleted': [change.previous, None]},
+              note=f'Annual leave deleted (asked by {change.requested_by}, held change #{change.pk})')
+    al.delete()
