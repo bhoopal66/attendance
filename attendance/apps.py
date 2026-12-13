@@ -12,3 +12,5 @@ class AttendanceConfig(AppConfig):
         # Checking agents re-check a person's month after a change (13 Dec 2026).
         from . import signals_checks
         signals_checks.register()
+        # Settings held for a second person (13 Dec 2026).
+        from . import services_held_people  # noqa: F401

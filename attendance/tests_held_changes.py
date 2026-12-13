@@ -175,3 +175,24 @@ class BankHeldTests(TestCase):
         bank.refresh_from_db()
         self.assertFalse(bank.is_active)
         self.assertTrue(AuditLog.objects.filter(note__startswith='Bank edited (asked by boss)').exists())
+
+
+class DeactivateHeldTests(TestCase):
+    def test_deactivate_waits_and_a_super_admin_cannot_approve_their_own(self):
+        import datetime
+        from attendance.models import Employee
+        from attendance import services_held_changes as held
+        from django.core.exceptions import ValidationError
+        boss = User.objects.create_superuser('boss', 'b@x.com', 'pw')
+        e = Employee.objects.create(person_id='9', name='Mina', joining_date=datetime.date(2025, 1, 1))
+        self.client.force_login(boss)
+        r = self.client.post('/employees/deactivate/', json.dumps(
+            {'id': e.pk, 'type': 'inhouse', 'last_working_day': '2026-12-31', 'reason': 'resigned'}),
+            content_type='application/json').json()
+        self.assertTrue(r['held'], r)
+        e.refresh_from_db()
+        self.assertTrue(e.is_active)
+        with self.assertRaises(ValidationError):
+            held.decide(held.pending().get(), boss, True)
+        e.refresh_from_db()
+        self.assertTrue(e.is_active)
