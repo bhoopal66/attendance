@@ -901,36 +901,49 @@ def _save_cost(request, emp):
             return Decimal('0')
 
     effective_from = _get(request, 'effective_from') or str(date.today())
-    created_by     = request.user.username if request.user.is_authenticated else 'system'
-
-    new_cost = EmployerCostSetup.objects.create(
-        **_scope(emp),
-        effective_from=effective_from,
-        manpower_monthly_fee=_dec('manpower_monthly_fee'),
-        visa_amortisation_monthly=_dec('visa_amortisation_monthly'),
-        visa_status_change_amortisation=_dec('visa_status_change_amortisation'),
-        medical_insurance_monthly=_dec('medical_insurance_monthly'),
-        eos_provision_monthly=_dec('eos_provision_monthly'),
-        leave_salary_provision_monthly=_dec('leave_salary_provision_monthly'),
-        air_ticket_provision_monthly=_dec('air_ticket_provision_monthly'),
-        recruitment_cost_allocation=_dec('recruitment_cost_allocation'),
-        other_cost_monthly=_dec('other_cost_monthly'),
-        notes=_get(request, 'notes'),
-        created_by=created_by,
-    )
-    # _save_cost does not call emp.save() on extra fields — EmployerCostSetup
-    # is a standalone record, not a field on Employee itself.
-
-    # Phase 13 — audit trail
     try:
-        from ..audit import log_audit
-        from ..models import AuditLog
-        log_audit(
-            actor=created_by, action=AuditLog.ACTION_CREATE, instance=new_cost,
-            note=f'Employer cost setup for {emp.name} ({_identifier(emp)}), total AED {new_cost.total_monthly_cost:,.2f}',
-        )
-    except Exception:
-        pass
+        date.fromisoformat(effective_from)
+    except ValueError:
+        raise ValueError('Effective from must be a date.')
+    fields = {k: str(_dec(k)) for k in COST_FIELDS}
+    fields.update(effective_from=effective_from, notes=_get(request, 'notes'))
+    total = sum(Decimal(fields[k]) for k in COST_FIELDS)
+    # Employer cost feeds profitability, so a new revision waits for a second
+    # person (bhoopal's standing rule, 13 Dec 2026) and is written on approval.
+    from ..services_held_controls import hold_employer_cost
+    hold_employer_cost(emp, _kind(emp), fields, request.user,
+                       f'Employer cost for {emp.name} ({_identifier(emp)}) from {effective_from}: '
+                       f'AED {total:,.2f} a month')
+    return {'pending_approval': True,
+            'message': 'Saved as a request. The new employer cost takes effect once a second '
+                       'person approves it (Inbox, or Held changes).'}
+
+
+COST_FIELDS = ('manpower_monthly_fee', 'visa_amortisation_monthly', 'visa_status_change_amortisation',
+               'medical_insurance_monthly', 'eos_provision_monthly', 'leave_salary_provision_monthly',
+               'air_ticket_provision_monthly', 'recruitment_cost_allocation', 'other_cost_monthly')
+
+
+def _write_employer_cost(change, actor):
+    """Applier for a held employer cost revision: one new row, never an edit."""
+    from decimal import Decimal
+    from django.core.exceptions import ValidationError
+    from ..audit import log_audit
+    from ..models import AuditLog, Employee, RemoteEmployee
+    p = change.payload
+    model = Employee if p['kind'] == 'inhouse' else RemoteEmployee
+    emp = model.objects.filter(pk=p['id']).first()
+    if emp is None:
+        raise ValidationError('Employee not found.')
+    f = p['fields']
+    new_cost = EmployerCostSetup.objects.create(
+        **_scope(emp), effective_from=f['effective_from'], notes=f.get('notes', ''),
+        created_by=change.requested_by,
+        **{k: Decimal(f[k]) for k in COST_FIELDS})
+    log_audit(actor=actor, action=AuditLog.ACTION_CREATE, instance=new_cost,
+              changes={'asked_by': [None, change.requested_by]},
+              note=f'Employer cost setup for {emp.name} ({_identifier(emp)}), total AED '
+                   f'{new_cost.total_monthly_cost:,.2f} (approved)')
 
 
 def _save_document(request, emp):

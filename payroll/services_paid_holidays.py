@@ -214,13 +214,33 @@ def totals_by_currency(awards):
 
 # ------------------------------------------------------------------ confirm
 
+def confirm_refusal(year, month, dates):
+    """Why these dates can't be confirmed now, or raise nothing. Run when the
+    declaration is asked for and again when a second person confirms it."""
+    existing = declaration_for(year, month)
+    if existing and existing.status == PaidHolidayDeclaration.STATUS_CONFIRMED:
+        raise ValueError(
+            f'Paid holidays for {month:02d}/{year} are already confirmed. '
+            'Withdraw that declaration first — confirming again would pay everyone twice.')
+    bad = out_of_period(year, month, dates)
+    if bad:
+        detail = '; '.join(f"{b['date']} ({b['reason']})" for b in bad)
+        raise ValueError(
+            f'These dates do not belong to {month:02d}/{year}: {detail}. '
+            'Nothing was saved.')
+
+
 @transaction.atomic
-def confirm(year, month, dates, actor='', note=''):
+def confirm(year, month, dates, actor='', note='', declared_by=''):
     """Record the declaration and write the additions.
 
     Refuses if the month is already confirmed - re-running would pay everyone
-    twice. Withdraw first if the dates were wrong.
+    twice. Withdraw first if the dates were wrong. `declared_by` is who asked;
+    `actor` is the second person who confirms (bhoopal, 13 Dec 2026: the same
+    person may not do both).
     """
+    if declared_by and declared_by == actor:
+        raise ValueError('The person who declared these paid holidays cannot also confirm them.')
     existing = declaration_for(year, month)
     if existing and existing.status == PaidHolidayDeclaration.STATUS_CONFIRMED:
         raise ValueError(
@@ -244,7 +264,9 @@ def confirm(year, month, dates, actor='', note=''):
     if payable and dtype is not None and not dtype.is_active:
         raise ValueError(f'{dtype.name} is inactive — reactivate it before paying holidays.')
 
-    decl = existing or PaidHolidayDeclaration(year=year, month=month, created_by=actor)
+    decl = existing or PaidHolidayDeclaration(year=year, month=month, created_by=declared_by or actor)
+    if declared_by:
+        decl.created_by = declared_by
     decl.dates = [d.isoformat() if hasattr(d, 'isoformat') else str(d) for d in (dates or [])]
     decl.note = note or ''
     decl.status = PaidHolidayDeclaration.STATUS_CONFIRMED
@@ -279,6 +301,7 @@ def confirm(year, month, dates, actor='', note=''):
         award.save()
 
     log_audit(actor, AuditLog.ACTION_CREATE, decl,
+              changes={'declared_by': [None, declared_by or actor]},
               note=(f'Paid holidays confirmed for {month:02d}/{year}: '
                     f'{len(payable)} day(s), {created} employee(s) credited')[:255])
     logger.info('Paid holidays confirmed %s/%s by %s — %s entries',

@@ -143,19 +143,18 @@ def confirm(request):
     except (json.JSONDecodeError, TypeError, ValueError):
         return JsonResponse({'success': False, 'error': 'Invalid request'}, status=400)
 
+    # Declaring is one person, confirming another (bhoopal, 13 Dec 2026): the
+    # declaration is held and a second person applies it from Held changes.
+    from .services_held_controls import hold_paid_holiday
     try:
-        decl, created = svc.confirm(year, month, data.get('dates') or [],
-                                    actor=request.user.username,
-                                    note=(data.get('note') or '').strip())
+        held = hold_paid_holiday(year, month, data.get('dates') or [],
+                                 (data.get('note') or '').strip(), request.user)
     except (ValueError, ValidationError) as exc:
         msg = '; '.join(exc.messages) if isinstance(exc, ValidationError) else str(exc)
         return JsonResponse({'success': False, 'error': msg}, status=400)
-    except Exception as exc:
-        logger.exception('Paid holiday confirm failed')
-        return JsonResponse({'success': False, 'error': f'Could not confirm: {exc}'}, status=500)
-
-    return JsonResponse({'success': True, 'created': created,
-                         'declaration': _decl_payload(decl)})
+    return JsonResponse({'success': True, 'held': True, 'held_id': held.pk,
+                         'message': 'Declared. The additions are written once a second person '
+                                    'confirms it (Inbox, or Held changes).'})
 
 
 @login_required
@@ -172,10 +171,13 @@ def withdraw(request):
         return JsonResponse({'success': False,
                              'error': f'This declaration is {decl.get_status_display().lower()}.'},
                             status=400)
-    removed, kept = svc.withdraw(decl, actor=request.user.username,
-                                 reason=(data.get('reason') or '').strip())
-    return JsonResponse({'success': True, 'removed': removed, 'kept': kept,
-                         'declaration': _decl_payload(decl)})
+    reason = (data.get('reason') or '').strip()
+    if not reason:
+        return JsonResponse({'success': False, 'error': 'Give a reason for withdrawing.'}, status=400)
+    from .services_held_controls import hold_paid_holiday_withdraw
+    held = hold_paid_holiday_withdraw(decl, reason, request.user)
+    return JsonResponse({'success': True, 'held': True, 'held_id': held.pk,
+                         'message': 'Withdrawal asked. It happens once a second person approves it.'})
 
 
 @login_required

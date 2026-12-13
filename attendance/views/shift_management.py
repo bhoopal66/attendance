@@ -13,6 +13,8 @@ from django.views.decorators.http import require_http_methods
 
 from ..models import SpecialShiftPeriod
 from .utils import section_required
+from ..services_held_changes import HELD_MESSAGE
+from ..services_held_controls import hold_shift_period
 
 logger = logging.getLogger('attendance')
 
@@ -32,7 +34,9 @@ def special_shift_periods(request):
         else:
             p.period_status = 'active'
 
+    from ..services_held_changes import pending
     return render(request, 'attendance/special_shift_periods.html', {
+        'held_pending': pending(kind='special_shift_period'),
         'periods': periods,
         'today': today,
     })
@@ -49,14 +53,12 @@ def add_special_shift_period(request):
         return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
 
     try:
-        period = _build_period_from_data(data)
-        period.full_clean()
-        period.save()
+        held = hold_shift_period('add', data, request.user)
     except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        return JsonResponse({'success': False, 'error': _err(e)}, status=400)
 
-    logger.info("Special shift period added: %s by %s", period.name, request.user.username)
-    return JsonResponse({'success': True, 'period': _serialize_period(period)})
+    logger.info("Special shift period add held: %s by %s", held.summary, request.user.username)
+    return _held(held)
 
 
 @login_required
@@ -75,14 +77,12 @@ def update_special_shift_period(request, period_id):
         return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
 
     try:
-        _apply_data_to_period(period, data)
-        period.full_clean()
-        period.save()
+        held = hold_shift_period('update', data, request.user, period=period)
     except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        return JsonResponse({'success': False, 'error': _err(e)}, status=400)
 
-    logger.info("Special shift period updated: %s (id=%s) by %s", period.name, period_id, request.user.username)
-    return JsonResponse({'success': True, 'period': _serialize_period(period)})
+    logger.info("Special shift period change held: %s by %s", held.summary, request.user.username)
+    return _held(held)
 
 
 @login_required
@@ -95,10 +95,20 @@ def delete_special_shift_period(request, period_id):
     except SpecialShiftPeriod.DoesNotExist:
         return JsonResponse({'success': False, 'error': 'Period not found'}, status=404)
 
-    name = period.name
-    period.delete()
-    logger.info("Special shift period deleted: %s (id=%s) by %s", name, period_id, request.user.username)
-    return JsonResponse({'success': True})
+    held = hold_shift_period('delete', {}, request.user, period=period)
+    logger.info("Special shift period delete held: %s by %s", held.summary, request.user.username)
+    return _held(held)
+
+
+def _held(change):
+    """Shift periods change attendance thresholds and so pay: every add,
+    change and delete waits for a second person (bhoopal, 13 Dec 2026)."""
+    return JsonResponse({'success': True, 'held': True, 'held_id': change.pk,
+                         'message': HELD_MESSAGE})
+
+
+def _err(e):
+    return '; '.join(e.messages) if hasattr(e, 'messages') else str(e)
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────

@@ -438,8 +438,8 @@
             const d = await post('{% url "paid_holiday_confirm" %}',
                 {year: YEAR, month: MONTH, dates: DATES,
                  note: document.getElementById('fNote').value.trim()});
-            toast(`Confirmed — ${d.created} employee(s) credited. Reloading…`);
-            setTimeout(() => location.reload(), 1200);
+            toast(d.message || `Confirmed — ${d.created} employee(s) credited. Reloading…`);
+            setTimeout(() => location.reload(), 3000);
         } catch (e) {
             toast(e.message, 'error');
             btn.disabled = false; btn.textContent = 'Apply to payroll';
@@ -451,7 +451,7 @@
         if (reason === null) return;
         try {
             const d = await post('{% url "paid_holiday_withdraw" %}', {id: DECL.id, reason: reason});
-            toast(`Withdrawn — ${d.removed} removed, ${d.kept} left in place. Reloading…`);
+            toast(d.message || `Withdrawn — ${d.removed} removed, ${d.kept} left in place. Reloading…`);
             setTimeout(() => location.reload(), 1400);
         } catch (e) { toast(e.message, 'error'); }
     }

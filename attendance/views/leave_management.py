@@ -53,6 +53,9 @@ def approve_leave(request, leave_id):
 
     if leave_request.status != 'pending':
         return JsonResponse({'success': False, 'error': 'This request has already been processed'})
+    if _own(request.user, leave_request):
+        return JsonResponse({'success': False, 'error': OWN_REQUEST}, status=403)
+    before = _leave_state(leave_request)
 
     approved_days = request.POST.get('approved_days')
     start_date_str = request.POST.get('start_date')
@@ -96,6 +99,7 @@ def approve_leave(request, leave_id):
     leave_request.admin_notes = admin_notes
     leave_request.reviewed_at = timezone.now()
     leave_request.save()
+    _audit_decision(request.user, leave_request, before, 'Leave approved')
 
     logger.info(
         "Leave approved: id=%s (%s) by %s",
@@ -121,6 +125,9 @@ def reject_leave(request, leave_id):
     if leave_request.status != 'pending':
         return JsonResponse({'success': False, 'error': 'This request has already been processed'})
 
+    if _own(request.user, leave_request):
+        return JsonResponse({'success': False, 'error': OWN_REQUEST}, status=403)
+    before = _leave_state(leave_request)
     admin_notes = request.POST.get('admin_notes', '').strip()
 
     if not admin_notes:
@@ -130,6 +137,7 @@ def reject_leave(request, leave_id):
     leave_request.admin_notes = admin_notes
     leave_request.reviewed_at = timezone.now()
     leave_request.save()
+    _audit_decision(request.user, leave_request, before, 'Leave rejected')
 
     logger.info(
         "Leave rejected: id=%s by %s",
@@ -161,3 +169,29 @@ def on_duty_requests(request):
         'rejected_count': rejected_count,
     }
     return render(request, 'attendance/on_duty_requests.html', context)
+
+
+# ── Every leave decision is logged with who and when (bhoopal's standing rule,
+# 13 Dec 2026); nobody decides their own request. ─────────────────────────────
+
+OWN_REQUEST = 'This is your own request. Another approver must decide it.'
+
+
+def _own(user, req):
+    from payroll.services_run_workflow import own_record
+    return own_record(user, employee_id=req.employee_id, remote_employee_id=req.remote_employee_id)
+
+
+def _leave_state(req):
+    return {k: str(getattr(req, k, '')) for k in
+            ('status', 'start_date', 'end_date', 'approved_days', 'admin_notes')}
+
+
+def _audit_decision(user, req, before, note):
+    from ..audit import log_audit
+    from ..models import AuditLog
+    after = _leave_state(req)
+    person = req.employee or req.remote_employee
+    log_audit(user.username, AuditLog.ACTION_UPDATE, req,
+              changes={k: [before[k], after[k]] for k in after if before[k] != after[k]},
+              note=f'{note}: {getattr(person, "name", "?")} {req.start_date} to {req.end_date}')

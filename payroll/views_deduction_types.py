@@ -160,6 +160,12 @@ def deduction_types(request):
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(["POST"])
 def deduction_type_save(request):
+    """Held for a second person (bhoopal's standing rule, 13 Dec 2026)."""
+    from .services_held_controls import hold_page_change
+    return hold_page_change('type', 'save', request)
+
+
+def _deduction_type_save(request):
     """Create a type (no `id`) or update one (with `id`)."""
     try:
         data = json.loads(request.body or '{}')
@@ -241,6 +247,12 @@ def deduction_type_save(request):
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(["POST"])
 def deduction_type_toggle(request):
+    """Held for a second person (bhoopal's standing rule, 13 Dec 2026)."""
+    from .services_held_controls import hold_page_change
+    return hold_page_change('type', 'toggle', request)
+
+
+def _deduction_type_toggle(request):
     """Activate or deactivate a type.
 
     Deactivating hides it from the entry form. It does NOT stop deductions
@@ -274,6 +286,12 @@ def deduction_type_toggle(request):
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(["POST"])
 def deduction_type_delete(request):
+    """Held for a second person (bhoopal's standing rule, 13 Dec 2026)."""
+    from .services_held_controls import hold_page_change
+    return hold_page_change('type', 'delete', request)
+
+
+def _deduction_type_delete(request):
     """Delete a custom type. Refused for built-ins and for anything with history."""
     obj = _type_from_request(request)
     if obj is None:
