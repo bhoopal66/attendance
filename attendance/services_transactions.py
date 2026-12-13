@@ -46,6 +46,8 @@ logger = logging.getLogger('attendance')
 
 REQUEST_SALARY_REVISION = 'salary_revision'
 REQUEST_STATUS_CHANGE = 'status_change'
+REQUEST_BANK_DETAILS = 'bank_details'
+BANK_FIELDS = ('bank_name', 'bank_account_number', 'bank_routing_code')
 
 SALARY_COMPONENTS = ('basic', 'housing', 'transport', 'phone', 'other_allowance')
 
@@ -309,3 +311,55 @@ def _apply_status_change(request, actor=''):
                     request.summary or 'Status changed', detail=request.reason or '',
                     source_model='Employee', source_id=employee.pk, actor=actor)
     return employee
+
+
+# ── Bank details (phase 3, bhoopal 12 Dec 2026) ─────────────────────────────
+# Where salary is paid is as sensitive as how much: a changed account number
+# redirects a whole salary. A non-super-admin's change waits for HR, then the
+# Director, the same chain as salary and job changes.
+
+def mask_account(value):
+    value = (value or '').strip()
+    return ('••••' + value[-4:]) if len(value) > 4 else ('••••' if value else '')
+
+
+def bank_changes(employee, proposed):
+    return {f: (proposed.get(f) or None) for f in BANK_FIELDS
+            if (proposed.get(f) or None) != (getattr(employee, f) or None)}
+
+
+def audit_bank_change(actor, employee, changes, note):
+    from attendance.audit import log_audit
+    shown = {}
+    for f, new in changes.items():
+        old = getattr(employee, f, None)
+        if f == 'bank_account_number':
+            old, new = mask_account(old), mask_account(new)
+        shown[f] = [old or '', new or '']
+    log_audit(actor, 'update', employee, changes=shown, note=note)
+
+
+def change_bank_details(employee, proposed, reason='', actor=''):
+    changes = bank_changes(employee, proposed)
+    if not changes:
+        raise ValidationError('Nothing changed.')
+    parts = []
+    for f, new in changes.items():
+        label = f.replace('bank_', '').replace('_', ' ')
+        parts.append(f'{label} → {mask_account(new) if f == "bank_account_number" else (new or "—")}')
+    return approvals.submit(
+        REQUEST_BANK_DETAILS, employee, {'changes': changes},
+        actor=actor, summary='Bank details: ' + '; '.join(parts),
+        effective_date=datetime.date.today(), reason=reason)
+
+
+@approvals.register_applier(REQUEST_BANK_DETAILS)
+def _apply_bank_details(request, actor=''):
+    employee = request.employee or request.remote_employee
+    changes = dict((request.payload or {}).get('changes') or {})
+    audit_bank_change(actor or 'system', employee, changes,
+                      f'Bank details changed (approved request #{request.pk}, sent by {request.submitted_by})')
+    for f, new in changes.items():
+        if f in BANK_FIELDS:
+            setattr(employee, f, new)
+    employee.save(update_fields=[f for f in changes if f in BANK_FIELDS])

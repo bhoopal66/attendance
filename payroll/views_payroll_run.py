@@ -217,6 +217,133 @@ def _build_exception_report(year, month):
             'items':    open_recoverables_no_deduction,
         })
 
+    # ── CHECK 6: Payments not yet confirmed by HR ────────────────────────────
+    from payroll.models import PaidSalaryRecord as _PSR
+    _open = list(_PSR.objects.filter(year=year, month=month, confirmed_at__isnull=True)
+                 .select_related('employee', 'remote_employee'))
+    if _open:
+        warnings.append({
+            'check':    'Payments not yet confirmed by HR',
+            'severity': 'warning',
+            'detail':   ('Accounts recorded these payments; HR has not matched them to the bank '
+                         'statement yet. The month closes as paid once all are confirmed.'),
+            'items':    [('%s%s' % ((r.employee or r.remote_employee).name,
+                                     ' (queried: %s)' % r.query_reason if r.query_reason else ''))
+                         for r in _open if (r.employee or r.remote_employee)],
+        })
+
+    # ── CHECK 7 (phase 7, 12 Dec 2026): inputs still waiting for a check ─────
+    import datetime as _dt
+    from payroll.models import (BankSubmissionChangeRequest as _BSR, DeductionCarryover as _DCO,
+                                DeductionEntry as _DE)
+    from payroll.services_run_workflow import months_of as _months_of
+    _pending_entries = [e for e in _DE.all_objects.filter(status='pending')
+                        .select_related('employee', 'remote_employee')
+                        if (year, month) in _months_of(e.start_year, e.start_month, e.split_months)]
+    if _pending_entries:
+        blockers.append({
+            'check':    'Additions/deductions awaiting HR check',
+            'severity': 'blocker',
+            'detail':   ('These hand entries touch this month but HR has not confirmed them, so the '
+                         'figures would change after approval. Confirm or reject them first.'),
+            'items':    ['%s: %s %s' % ((e.employee or e.remote_employee).name, e.get_category_display(),
+                                        e.total_amount) for e in _pending_entries],
+        })
+    _pending_waivers = list(_DCO.objects.filter(to_year=year, to_month=month, is_skipped=False)
+                            .exclude(waiver_requested_by='').select_related('employee', 'remote_employee'))
+    if _pending_waivers:
+        blockers.append({
+            'check':    'Balance waivers awaiting HR check',
+            'severity': 'blocker',
+            'detail':   'A waiver of a carried balance in this month has been asked for and not decided.',
+            'items':    ['%s: %s' % ((c.employee or c.remote_employee).name, c.overflow_amount)
+                         for c in _pending_waivers],
+        })
+    from .models import PayTerms as _PT
+    _idx = year * 12 + month - 1
+    _pending_terms = [t for t in _PT.objects.filter(status='pending')
+                      .select_related('employee', 'remote_employee') if t.effective_index <= _idx]
+    if _pending_terms:
+        blockers.append({
+            'check':    'Pay-term changes awaiting approval',
+            'severity': 'blocker',
+            'detail':   ('A change to someone\'s pay terms (UAE/outside, fixed/variable, remote pay) '
+                         'starting this month or earlier waits for an admin or super admin.'),
+            'items':    ['%s: %s' % (t.person.name, t.summary()) for t in _pending_terms],
+        })
+    from . import services_pay_terms as _pt
+    if _pt.past_cutoff(year, month):
+        warnings.append({
+            'check':    'Past the %s cutoff' % _pt.cutoff_date(year, month).strftime('%d %b %Y'),
+            'severity': 'warning',
+            'detail':   ('Payroll for this month should have been finished by Accounts and HR by the '
+                         'cutoff. Any change now needs an admin or super admin.'),
+            'items':    [],
+        })
+    _missing = _pt.missing_terms(year, month)
+    if _missing:
+        warnings.append({
+            'check':    'People with no pay terms recorded',
+            'severity': 'warning',
+            'detail':   'Record UAE/outside, fixed/variable and remote pay on each profile.',
+            'items':    [p.name for p in _missing[:50]],
+        })
+    from .models import LoanInstallment as _LI
+    _pending_inst = list(_LI.objects.filter(year=year, month=month, status__in=['scheduled', 'posted'])
+                         .exclude(waiver_requested_by='')
+                         .select_related('loan', 'loan__employee', 'loan__remote_employee'))
+    if _pending_inst:
+        blockers.append({
+            'check':    'Loan instalment waivers awaiting HR check',
+            'severity': 'blocker',
+            'detail':   ('A waiver of a loan instalment due this month has been asked for and not '
+                         'decided. Confirm or reject it on the HR check page first.'),
+            'items':    ['%s: %s instalment %s, %s' % (i.loan.person.name if i.loan.person else '?',
+                                                       i.loan.reference, i.sequence, i.due_amount)
+                         for i in _pending_inst],
+        })
+    _pending_counts = list(_BSR.objects.filter(year=year, month=month, status='pending')
+                           .select_related('employee', 'remote_employee', 'bank'))
+    if _pending_counts:
+        blockers.append({
+            'check':    'Bank counts awaiting approval',
+            'severity': 'blocker',
+            'detail':   'Bank counts for this month are waiting for an approver; commission depends on them.',
+            'items':    ['%s: %s %s' % ((r.employee or r.remote_employee).name, r.bank.name,
+                                        r.new_submission_count) for r in _pending_counts],
+        })
+    from attendance.models import AttendanceMarkRequest as _AMR
+    _start = (_dt.date(year - 1, 12, 21) if month == 1 else _dt.date(year, month - 1, 21))
+    _end = (_dt.date(year + 1, 1, 1) if month == 12 else _dt.date(year, month + 1, 1)) - _dt.timedelta(days=1)
+    _pending_marks = list(_AMR.objects.filter(status='pending', date__gte=_start, date__lte=_end)
+                          .select_related('employee', 'remote_employee'))
+    if _pending_marks:
+        warnings.append({
+            'check':    'Attendance changes awaiting approval',
+            'severity': 'warning',
+            'detail':   ('Hand marks or typed punch times in this pay period are waiting at Approvals. '
+                         'Until approved, pay uses the uploaded attendance.'),
+            'items':    ['%s: %s' % (r.person.name, r.date.strftime('%d %b')) for r in _pending_marks],
+        })
+    from attendance.models import ApprovalRequest as _AR
+    _pending_bank = list(_AR.objects.filter(request_type='bank_details', status='pending')[:50])
+    if _pending_bank:
+        warnings.append({
+            'check':    'Bank detail changes awaiting approval',
+            'severity': 'warning',
+            'detail':   'Payments go to the old account until these are approved.',
+            'items':    [str(r) for r in _pending_bank],
+        })
+    _no_ref = [r for r in _PSR.objects.filter(year=year, month=month, payment_method__in=('wps', 'bank_transfer'),
+                                                payment_reference='').select_related('employee', 'remote_employee')]
+    if _no_ref:
+        warnings.append({
+            'check':    'Bank payments without a reference',
+            'severity': 'warning',
+            'detail':   'Recorded before references were required. Add the WPS or transfer reference.',
+            'items':    [(r.employee or r.remote_employee).name for r in _no_ref if (r.employee or r.remote_employee)],
+        })
+
     return {
         'blockers': blockers,
         'warnings': warnings,
@@ -224,6 +351,38 @@ def _build_exception_report(year, month):
         'total_warnings': len(warnings),
         'is_clear': len(blockers) == 0,
     }
+
+
+def _audit_trail(run):
+    """(stage, by, at) rows. Runs advanced before 12 Dec 2026 stamped each
+    step in the field of the step before it; those rows are read that way.
+    New code never writes reviewed_by, so a value there marks an old row."""
+    if run.reviewed_by:
+        return [
+            ('Submitted', run.prepared_by, run.prepared_at),
+            ('Approved', run.reviewed_by, run.reviewed_at),
+            ('Locked (old stage)', run.approved_by, run.approved_at),
+            ('Marked as paid', run.locked_by, run.locked_at),
+            ('Posted to finance', run.paid_by or run.posted_by, run.paid_at or run.posted_at),
+        ]
+    return [
+        ('Prepared and submitted (Accounts)', run.prepared_by, run.prepared_at),
+        ('Checked and confirmed for approval (HR)', run.checked_by, run.checked_at),
+        ('Approved for payment (Management)', run.approved_by, run.approved_at),
+        ('Closed as paid (HR, after confirming payments)', run.paid_by, run.paid_at),
+        ('Posted to finance (Accounts)', run.posted_by, run.posted_at),
+    ]
+
+
+def _payment_counts(year, month):
+    """How many of the month's payments are recorded, confirmed or queried."""
+    from payroll.models import PaidSalaryRecord
+    counts = {'recorded': 0, 'confirmed': 0, 'queried': 0}
+    for rec in PaidSalaryRecord.objects.filter(year=year, month=month).only(
+            'confirmed_at', 'query_reason'):
+        counts[rec.payment_state] += 1
+    counts['total'] = sum(counts.values())
+    return counts
 
 
 # ── View ──────────────────────────────────────────────────────────────────────
@@ -247,6 +406,7 @@ def payroll_run_detail(request, year, month):
     if request.method == 'POST':
         return _handle_transition(request, run)
 
+    from payroll.services_run_workflow import send_back_refusal
     exception_report = _build_exception_report(year, month)
 
     # Build ordered stage list for the stepper
@@ -259,7 +419,8 @@ def payroll_run_detail(request, year, month):
             'is_done':    idx < run.status_order,
             'is_future':  idx > run.status_order,
         }
-        for idx, (status, label) in enumerate(PayrollRun.STATUS_CHOICES)
+        for idx, (status, label) in enumerate(
+            (st, dict(PayrollRun.STATUS_CHOICES)[st]) for st in PayrollRun.FLOW)
     ]
 
     context = {
@@ -272,53 +433,21 @@ def payroll_run_detail(request, year, month):
         'next_action':      run.next_action_label,
         'next_status':      run.next_status,
         'can_reopen':       is_super_admin(request.user),
+        'can_send_back':    run.status in (PayrollRun.STATUS_REVIEW, PayrollRun.STATUS_CHECKED)
+                            and send_back_refusal(request.user, run) is None,
+        'payments':         _payment_counts(year, month),
+        'audit_trail':      _audit_trail(run),
         'today':            date.today(),
     }
     return render(request, 'payroll/payroll_run.html', context)
 
 
-def can_approve_run(user):
-    """The Approve step is the Director's (HRMS workflow, Flow 2 step 5):
-    a user with the Executive Director role, or a super admin."""
-    from attendance.views.utils import is_super_admin
-    profile = getattr(user, 'profile', None)
-    return is_super_admin(user) or bool(
-        profile and getattr(profile, 'role', '') == 'exec_director')
-
-
 def advance_refusal(user, run, override_reason=''):
     """Why this user may not move the run on now, or None if they may.
-
-    Only the step into Approved is guarded. Blockers in the exception centre
-    stop it ("clear the exception centre, advance the run"); a super admin may
-    go past them with a written reason, which is audited.
-    """
-    from attendance.views.utils import is_super_admin
-    from payroll.models import PayrollRun
-
-    if run.status != PayrollRun.STATUS_REVIEW:
-        return None
-    if not can_approve_run(user):
-        return {'forbidden': True, 'error': (
-            'Approving the payroll is the Director\'s step. Ask a user with the '
-            'Executive Director role, or a super admin.')}
-    blockers = _build_exception_report(run.year, run.month).get('blockers') or []
-    if not blockers:
-        return None
-    names = ', '.join(b.get('check', '') for b in blockers)
-    if not is_super_admin(user):
-        return {'error': 'The exception centre still has blockers: %s. Clear them first.' % names}
-    if not override_reason:
-        return {'needs_override': True, 'error': (
-            'The exception centre still has blockers: %s. Clear them, or give a '
-            'reason to approve anyway.' % names)}
-    try:
-        from attendance.audit import log_audit
-        log_audit(actor=user.username, action='payroll_run.approve_over_blockers',
-                  instance=run, note='Blockers: %s. Reason: %s' % (names, override_reason))
-    except Exception:                                           # noqa: BLE001
-        logger.exception('audit of blocker override failed')
-    return None
+    The rules live in services_run_workflow (who signs which step)."""
+    from payroll.services_run_workflow import advance_refusal as _refusal
+    return _refusal(user, run, override_reason,
+                    blockers=lambda: _build_exception_report(run.year, run.month).get('blockers'))
 
 
 def _handle_transition(request, run):
@@ -379,6 +508,20 @@ def _handle_transition(request, run):
             'status': result['run'].status,
         })
 
+    # ── send_back ─────────────────────────────────────────────────────────────
+    # HR (from Awaiting HR check) or a super admin (from Awaiting approval)
+    # returns the month to Accounts with a reason.
+    if action == 'send_back':
+        from payroll.services_run_workflow import send_back_refusal
+        why = send_back_refusal(request.user, run)
+        if why:
+            return JsonResponse({'ok': False, 'error': why}, status=403)
+        ok, result = run.send_back(request.user.username, request.POST.get('reason', ''))
+        if not ok:
+            return JsonResponse({'ok': False, 'error': result}, status=400)
+        return JsonResponse({'ok': True, 'status': run.status,
+                             'status_label': run.get_status_display()})
+
     # ── advance ───────────────────────────────────────────────────────────────
     if action != 'advance':
         return JsonResponse({'ok': False, 'error': 'Unknown action.'}, status=400)
@@ -388,7 +531,16 @@ def _handle_transition(request, run):
                               (request.POST.get('override_reason') or '').strip())
     if refusal is not None:
         return JsonResponse(dict(refusal, ok=False), status=403 if refusal.get('forbidden') else 409)
+    # Phase 2: approval seals each person's figure; Mark as Paid then pays
+    # exactly that or refuses (bhoopal, 12 Dec 2026).
+    from payroll.models import PayrollRun as _PR
+    from payroll import services_run_workflow as _wf
+    _sealing = _PR.TRANSITIONS.get(run.status) == _PR.STATUS_APPROVED
+    if _sealing:
+        _figures, _failures = _wf.compute_seal(run.year, run.month)
     ok, result = run.advance(username)
+    if ok and _sealing:
+        _wf.store_seal(run, _figures, username, _failures)
 
     if ok:
         logger.info(

@@ -1,8 +1,8 @@
 """Bank count changes need approval (bhoopal, 6 Dec 2026).
 
-"Any user can upload but if there edit super admin or admin to approve":
-a first count saves at once from the pop-up or the Excel upload; changing a
-saved count waits for an approver (a super admin, or an admin given the
+12 Dec 2026: a count typed or uploaded by a non-approver waits for an
+approver, a first count included; an approver's own entry applies at once.
+Changing a saved count waits for an approver (a super admin, or an admin given the
 Approvals section), who cannot approve their own request.
 """
 import io
@@ -49,13 +49,20 @@ class _Base(TestCase):
 
 
 class SubmissionApprovalTests(_Base):
-    def test_first_count_saves_at_once(self):
+    def test_first_count_by_hr_waits(self):
         res = self._popup(self.hr, 3, 1)
+        self.assertEqual(res['held'], 1)
+        self.assertIsNone(self._stored())
+        req = Req.objects.get(status='pending')
+        self.assertEqual((req.old_submission_count, req.new_submission_count), (0, 3))
+
+    def test_first_count_by_approver_saves_at_once(self):
+        res = self._popup(self.boss, 3, 1)
         self.assertEqual(res['held'], 0)
         self.assertEqual(self._stored(), (3, 1))
 
     def test_hr_change_waits_and_admin_approves(self):
-        self._popup(self.hr, 3, 1)
+        self._popup(self.boss, 3, 1)
         res = self._popup(self.hr, 5, 2)
         self.assertEqual(res['held'], 1)
         self.assertEqual(self._stored(), (3, 1))
@@ -66,19 +73,19 @@ class SubmissionApprovalTests(_Base):
         self.assertEqual(self._stored(), (5, 2))
 
     def test_approver_change_applies_and_supersedes(self):
-        self._popup(self.hr, 3)
+        self._popup(self.boss, 3)
         self._popup(self.hr, 4)
         self._popup(self.boss, 6)
         self.assertEqual(self._stored()[0], 6)
         self.assertEqual(Req.objects.get().status, 'superseded')
 
     def test_unchanged_is_not_a_request(self):
-        self._popup(self.hr, 3, 1)
+        self._popup(self.boss, 3, 1)
         self.assertEqual(self._popup(self.hr, 3, 1)['held'], 0)
         self.assertFalse(Req.objects.exists())
 
     def test_reject_keeps_saved_count(self):
-        self._popup(self.hr, 3)
+        self._popup(self.boss, 3)
         self._popup(self.hr, 0)
         req = Req.objects.get()
         subs.reject(req, 'boss', 'wrong file')
@@ -98,8 +105,8 @@ class SubmissionApprovalTests(_Base):
         self.assertContains(page, 'cannot approve your own request')
         self.assertEqual(self._stored()[0], 3)
 
-    def test_upload_saves_new_and_holds_changes(self):
-        self._popup(self.hr, 2)
+    def test_upload_by_hr_holds_new_and_changed(self):
+        self._popup(self.boss, 2)
         other = RemoteEmployee.objects.create(extension_id='10', name='Agent Two', department='Sales')
         wb = openpyxl.Workbook()
         ws = wb.active
@@ -112,10 +119,10 @@ class SubmissionApprovalTests(_Base):
         buf.name = 'counts.xlsx'
         self.client.force_login(self.hr)
         res = self.client.post('/payroll/api/upload-submissions/', {'file': buf, 'year': Y, 'month': M}).json()
-        self.assertEqual(res['stats']['saved'], 1)
-        self.assertEqual(res['stats']['held_for_approval'], 1)
+        self.assertEqual(res['stats']['saved'], 0)
+        self.assertEqual(res['stats']['held_for_approval'], 2)
         self.assertEqual(self._stored()[0], 2)
-        self.assertEqual(BankSubmission.objects.get(remote_employee=other).submission_count, 4)
+        self.assertFalse(BankSubmission.objects.filter(remote_employee=other).exists())
 
     def test_admin_with_approvals_section_sees_page_and_hr_does_not(self):
         self.client.force_login(self.admin)
@@ -147,7 +154,7 @@ class PaidMonthLockTests(_Base):
     def test_frozen_month_refuses_change_request(self):
         from django.utils import timezone
         from payroll.models import FrozenPayrollMonth
-        self._popup(self.hr, 3, 1)
+        self._popup(self.boss, 3, 1)
         FrozenPayrollMonth.objects.create(year=Y, month=M, snapshot={}, frozen_at=timezone.now())
         res = self._popup(self.hr, 6, 2)
         self.assertEqual((res['held'], res['locked']), (0, 1))
@@ -179,7 +186,7 @@ class PaidMonthLockTests(_Base):
         self.assertEqual(self._stored(), (3, 1))
 
     def test_pending_request_cannot_be_approved_after_payment(self):
-        self._popup(self.hr, 3, 1)
+        self._popup(self.boss, 3, 1)
         self._popup(self.hr, 5, 2)
         req = Req.objects.get(status='pending')
         self._pay()

@@ -196,6 +196,7 @@
                         data-is-staff="{{ u.is_staff|yesno:'1,0' }}"
                         data-is-superuser="{{ u.is_superuser|yesno:'1,0' }}"
                         data-role="{{ u.profile.role|default:'' }}"
+                        data-linked="{% firstof u.profile.employee.tcr_id u.profile.employee.person_id u.profile.remote_employee.tcr_id u.profile.remote_employee.extension_id %}"
                         data-is-it-admin="{{ u.profile.is_it_admin|yesno:'1,0' }}"
                         data-sections-restricted="{{ u.profile.sections_restricted|yesno:'1,0' }}"
                         data-allowed-sections="{{ u.profile.allowed_sections|join:',' }}">
@@ -291,6 +292,12 @@
                 </div>
             </div>
 
+            <div class="um-role-block">
+                <label class="um-role-label" for="userLinkedEmployee">Linked employee (TCR ID, person ID or extension)</label>
+                <input type="text" id="userLinkedEmployee" class="um-role-select" placeholder="Leave blank if this login isn't an employee">
+                <div class="um-role-hint">The employee this login belongs to. They can't approve, confirm or pay their own pay items. Super admins only can grant a role, super admin, IT admin, or the Payroll / Approvals pages; nobody can change their own access.</div>
+            </div>
+
             <div>
                 <label class="um-check"><input type="checkbox" id="userSectionsRestricted" onchange="togglePermsPanel()"> Restrict sidebar access to specific pages</label>
             </div>
@@ -332,6 +339,7 @@
             is_staff: row.dataset.isStaff === '1',
             is_superuser: row.dataset.isSuperuser === '1',
             role: row.dataset.role || '',
+            linked: row.dataset.linked || '',
             is_it_admin: row.dataset.isItAdmin === '1',
             sections_restricted: row.dataset.sectionsRestricted === '1',
             allowed_sections: row.dataset.allowedSections ? row.dataset.allowedSections.split(',') : [],
@@ -381,6 +389,7 @@
         document.getElementById('userIsSuperuser').checked = false;
         document.getElementById('userIsItAdmin').checked = false;
         document.getElementById('userRole').value = '';
+        document.getElementById('userLinkedEmployee').value = '';
         document.getElementById('userSectionsRestricted').checked = false;
         setAllowedSectionChecks([]);
         togglePermsPanel();
@@ -405,6 +414,7 @@
         document.getElementById('userIsSuperuser').checked = u.is_superuser;
         document.getElementById('userIsItAdmin').checked = u.is_it_admin;
         document.getElementById('userRole').value = u.role || '';
+        document.getElementById('userLinkedEmployee').value = u.linked || '';
         document.getElementById('userSectionsRestricted').checked = u.sections_restricted;
         setAllowedSectionChecks(u.allowed_sections);
         togglePermsPanel();
@@ -426,6 +436,7 @@
             is_staff: document.getElementById('userIsStaff').checked,
             is_superuser: document.getElementById('userIsSuperuser').checked,
             role: document.getElementById('userRole').value,
+            linked_employee: document.getElementById('userLinkedEmployee').value.trim(),
             is_it_admin: document.getElementById('userIsItAdmin').checked,
             sections_restricted: document.getElementById('userSectionsRestricted').checked,
             allowed_sections: getAllowedSectionChecks(),

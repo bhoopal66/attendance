@@ -280,6 +280,10 @@ tfoot td { background: #fcfcfb; font-weight: 700; border-top: 1px solid #e1e0d9;
 /* Paid row */
 tr.paid-row td { background: #f0fdf4 !important; }
 tr.paid-row:hover td { background: #dcfce7 !important; }
+.pay-state { display:inline-block; margin-left:4px; padding:1px 7px; border-radius:999px; font-size:0.68rem; font-weight:700; white-space:nowrap; }
+.pay-state-recorded  { background:#dbeafe; color:#1d4ed8; }
+.pay-state-confirmed { background:#dcfce7; color:#15803d; }
+.pay-state-queried   { background:#fee2e2; color:#b91c1c; }
 .paid-badge {
     display: inline-flex; align-items: center; gap: 4px;
     font-size: 0.7rem; font-weight: 700; color: #15803d;
@@ -2781,7 +2785,7 @@ three shapes.
                         <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-center">
                             <div class="act-cell">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span>{% if row.payment_state == 'confirmed' %}<span class="pay-state pay-state-confirmed" title="Confirmed by {{ row.confirmed_by }}">HR confirmed</span>{% elif row.payment_state == 'queried' %}<span class="pay-state pay-state-queried" title="{{ row.query_reason }}">HR query</span>{% else %}<span class="pay-state pay-state-recorded" title="Recorded by Accounts; HR has not confirmed it yet">Awaiting HR</span>{% endif %}<span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
                             <button type="button" class="icon-btn" aria-label="Adjustments" onclick="openAdjModal('{{ row.employee.id }}','inhouse','{{ row.employee.name }}')" title="Adjustments — what was recorded for this month. Closed to new entries; additions go through Deductions &amp; Additions."><svg><use href="#i-adjust"/></svg></button>
                             <a href="{% url 'download_payslip' 'inhouse' row.employee.id %}?month={{ selected_month }}&year={{ selected_year }}" class="icon-btn" aria-label="Payslip" title="Payslip"><svg><use href="#i-payslip"/></svg></a>
                             </div>
@@ -2914,7 +2918,7 @@ three shapes.
                         <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-center">
                             <div class="act-cell">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span>{% if row.payment_state == 'confirmed' %}<span class="pay-state pay-state-confirmed" title="Confirmed by {{ row.confirmed_by }}">HR confirmed</span>{% elif row.payment_state == 'queried' %}<span class="pay-state pay-state-queried" title="{{ row.query_reason }}">HR query</span>{% else %}<span class="pay-state pay-state-recorded" title="Recorded by Accounts; HR has not confirmed it yet">Awaiting HR</span>{% endif %}<span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
                             <button type="button" class="icon-btn" aria-label="Adjustments" onclick="openAdjModal('{{ row.employee.id }}','remote','{{ row.employee.name }}')" title="Adjustments — what was recorded for this month. Closed to new entries; additions go through Deductions &amp; Additions."><svg><use href="#i-adjust"/></svg></button>
                             </div>
                         </td>
@@ -3067,7 +3071,7 @@ three shapes.
                         </td>
                         <td class="text-center">
                             <div class="act-cell">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','remote')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','remote')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span>{% if row.payment_state == 'confirmed' %}<span class="pay-state pay-state-confirmed" title="Confirmed by {{ row.confirmed_by }}">HR confirmed</span>{% elif row.payment_state == 'queried' %}<span class="pay-state pay-state-queried" title="{{ row.query_reason }}">HR query</span>{% else %}<span class="pay-state pay-state-recorded" title="Recorded by Accounts; HR has not confirmed it yet">Awaiting HR</span>{% endif %}<span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
                             <button type="button" class="icon-btn" aria-label="Edit bank submissions" onclick="openBankModal('{{ row.employee.id }}','remote','{{ row.employee.name }}')" title="Edit bank submissions"><svg><use href="#i-edit"/></svg></button>
                             </div>
                         </td>
@@ -3223,7 +3227,7 @@ three shapes.
                         <td class="text-right num {% if row.currency == 'NPR' %}val-npr{% else %}val-inr{% endif %}">{% if row.currency == 'INR' %}<span class="csym csym-inr">₹</span> {{ row.net_payroll|floatformat:2|intcomma }}{% elif row.currency == 'NPR' %}<span class="csym csym-npr">Rs.</span> {{ row.net_payroll|floatformat:2|intcomma }}{% else %}<span class="muted">—</span>{% endif %}</td>
                         <td class="text-center">
                             <div class="act-cell">
-                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span><span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
+                            {% if row.is_paid %}<span class="{% if row.pay_status == 'partial' %}e6-badge-partial{% else %}paid-badge{% endif %}" onclick="openPaidDetail('{{ row.employee.id }}','{{ row.employee_type }}')" title="{% if row.pay_status == 'partial' %}Partially paid — {{ row.amount_paid|floatformat:2|intcomma }} disbursed, {% if row.carried_to %}balance moved to {{ row.carried_to }} pay{% else %}balance {{ row.balance_due|floatformat:2|intcomma }} due{% endif %}. Click for detail.{% else %}Paid in full{% if row.paid_by %} by {{ row.paid_by }}{% endif %}. Click for detail.{% endif %}">{% if row.pay_status == 'partial' %}&#189; PARTIAL{% else %}&#10003; PAID{% endif %}</span>{% if row.payment_state == 'confirmed' %}<span class="pay-state pay-state-confirmed" title="Confirmed by {{ row.confirmed_by }}">HR confirmed</span>{% elif row.payment_state == 'queried' %}<span class="pay-state pay-state-queried" title="{{ row.query_reason }}">HR query</span>{% else %}<span class="pay-state pay-state-recorded" title="Recorded by Accounts; HR has not confirmed it yet">Awaiting HR</span>{% endif %}<span class="act-date">{{ row.paid_at|date:"d M Y" }}</span>{% else %}<span class="e6-badge-unpaid" title="Not yet paid">UNPAID</span>{% endif %}
                             <button type="button" class="icon-btn" aria-label="Edit bank submissions" onclick="openBankModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')" title="Edit bank submissions"><svg><use href="#i-edit"/></svg></button>
                             <button type="button" class="icon-btn" aria-label="Adjustments" onclick="openAdjModal('{{ row.employee.id }}','{{ row.employee_type }}','{{ row.employee.name }}')" title="Adjustments — what was recorded for this month. Closed to new entries; additions go through Deductions &amp; Additions."><svg><use href="#i-adjust"/></svg></button>
                             </div>
@@ -3266,6 +3270,12 @@ three shapes.
 
     <!-- ======================= TAB: Deductions ======================= -->
     <div class="tab-panel" id="tab-deductions">
+    {% if deductions_awaiting_count %}
+    <div class="section-card" style="border-left:4px solid #f59e0b;padding:10px 14px;">
+        <strong>{{ deductions_awaiting_count }} entr{{ deductions_awaiting_count|pluralize:"y,ies" }} or waiver{{ deductions_awaiting_count|pluralize }} awaiting HR check.</strong>
+        They don't count in pay until confirmed. <a href="{% url 'deductions_awaiting' %}">Open the HR check list</a>
+    </div>
+    {% endif %}
     {% if settlement_payments %}
     <div class="section-card">
         <div class="section-header">
@@ -3558,6 +3568,7 @@ three shapes.
         <div id="uploadSubsResult" style="display:none;padding:10px;border-radius:8px;font-size:0.82rem;margin-bottom:12px;"></div>
         <div class="form-actions">
             <button class="btn btn-secondary" onclick="closeModal('uploadSubsModal')">Close</button>
+            <button class="btn btn-secondary" id="trackerImportBtn" onclick="runTrackerImport()" title="Approvers only: imports this month's counts straight from the Submission Tracker">Import from Submission Tracker</button>
             <button class="btn btn-primary" id="uploadSubsBtn" onclick="submitSubsUpload()">Upload</button>
         </div>
     </div>
@@ -3692,6 +3703,10 @@ three shapes.
                 <label for="e6PayDate">Date paid</label>
                 <input type="date" id="e6PayDate" oninput="wpsDueNote('e6PayDate', 'e6DueNote')">
             </div>
+            <div>
+                <label for="e6PayRef">Bank / WPS reference</label>
+                <input type="text" id="e6PayRef" maxlength="100" placeholder="e.g. WPS batch or transfer ref">
+            </div>
         </div>
         <div class="wps-due-note" id="e6DueNote" role="status" aria-live="polite"></div>
 
@@ -3743,6 +3758,8 @@ three shapes.
         </div>
         <label for="apPayDate" style="display:block;font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:4px;">Date paid</label>
         <input type="date" id="apPayDate" oninput="wpsDueNote('apPayDate', 'apDueNote')" style="width:100%;padding:7px 10px;font-size:0.82rem;border:1px solid #dbe3ec;border-radius:7px;margin-bottom:8px;">
+        <label for="apPayRef" style="display:block;font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:4px;">Bank / WPS reference (needed for WPS or bank transfer)</label>
+        <input type="text" id="apPayRef" maxlength="100" placeholder="e.g. WPS batch or transfer ref" style="width:100%;padding:7px 10px;font-size:0.82rem;border:1px solid #dbe3ec;border-radius:7px;margin-bottom:8px;">
         <div class="wps-due-note" id="apDueNote" role="status" aria-live="polite"></div>
         <div style="font-size:0.74rem;font-weight:600;color:#475569;margin-bottom:6px;">Payment</div>
         <div class="e6-split-list" id="apSplitList"></div>
@@ -4088,6 +4105,10 @@ PAID_SNAPSHOTS['{{ row.employee_type }}_{{ row.employee.id }}'] = {
     balance_due: {{ row.balance_due|default:"0" }},
     carried_to: '{{ row.carried_to|default:""|escapejs }}',
     is_partial: {{ row.is_partial|yesno:"true,false" }},
+    payment_state: '{{ row.payment_state|default:"recorded" }}',
+    confirmed_by: '{{ row.confirmed_by|default:""|escapejs }}',
+    query_reason: '{{ row.query_reason|default:""|escapejs }}',
+    payment_reference: '{{ row.payment_reference|default:""|escapejs }}',
     snap: {{ row.paid_snapshot_json|default:"{}"|safe }}
 };
 {% endif %}{% endfor %}
@@ -4708,7 +4729,7 @@ async function saveDeduction() {
         body: JSON.stringify(body),
     });
     const data = await r.json();
-    if (data.success) { closeModal('addDedModal'); dledRememberOpen(); location.reload(); }
+    if (data.success) { if (data.message) alert(data.message); closeModal('addDedModal'); dledRememberOpen(); location.reload(); }
     else { alert(data.error || 'Failed to save deduction.'); }
 }
 
@@ -4876,13 +4897,19 @@ async function dledWaive(coId, skip) {
              : 'This will restore the deduction so it is collected as normal again.',
         { okLabel: skip ? 'Waive' : 'Restore', danger: skip });
     if (!ok) return;
+    let reason = '';
+    if (skip) {
+        reason = (window.prompt('Why is this balance being waived? (required, kept in the audit log)') || '').trim();
+        if (!reason) return;
+    }
     const r = await fetch(`/payroll/api/carryover/${coId}/toggle-skip/`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCsrf()},
-        body: JSON.stringify({ skip: skip, reason: '' }),
+        body: JSON.stringify({ skip: skip, reason: reason }),
     });
     const data = await r.json();
     if (!data.success) { alert(data.error || 'Failed to update.'); return; }
+    if (data.message) alert(data.message);
     // Re-fetch rather than reload: waiving changes this account's figures and
     // nothing else on the page, and a reload would close the account.
     if (DLED.open) {
@@ -5409,7 +5436,8 @@ async function submitSubsUpload() {
         const st = data.stats;
         let html = `<strong>${st.saved} count(s) saved.</strong>`;
         if (st.locked) html += `<br><strong>${st.locked} count(s) not changed</strong>: that month is already paid, frozen or approved.`;
-        if (st.held_for_approval) html += `<br><strong>${st.held_for_approval} change(s) to counts already saved are waiting for an approver.</strong> Those counts stay as they were until approved.`;
+        if (st.held_for_approval) html += `<br><strong>${st.held_for_approval} count(s) are waiting for an approver.</strong> Nothing changes for them until approved.`;
+        if (data.duplicate_warning) html += `<br><strong>${escapeHtml(data.duplicate_warning)}</strong> Check that the right file was chosen.`;
         if (st.unmatched_agents.length) html += `<br>Not matched to an employee: ${st.unmatched_agents.map(escapeHtml).join(', ')}`;
         if (st.unmatched_banks.length) html += `<br>Banks not found: ${st.unmatched_banks.map(escapeHtml).join(', ')}`;
         out.innerHTML = html;
@@ -5417,6 +5445,29 @@ async function submitSubsUpload() {
         if (st.saved) setTimeout(() => location.reload(), 2500);
     } catch (e) {
         out.textContent = 'Request failed. Please try again.'; btn.disabled = false; btn.textContent = 'Upload';
+    }
+}
+
+async function runTrackerImport() {
+    const out = document.getElementById('uploadSubsResult');
+    const btn = document.getElementById('trackerImportBtn');
+    btn.disabled = true; btn.textContent = 'Importing…';
+    out.style.display = 'block';
+    try {
+        const r = await fetch('/payroll/api/tracker-import/', {method: 'POST', headers: {'X-CSRFToken': getCsrf(), 'Content-Type': 'application/json'},
+                                                              body: JSON.stringify({year: SELECTED_YEAR, month: SELECTED_MONTH})});
+        const data = await r.json();
+        if (!data.success) { out.textContent = 'Error: ' + (data.error || 'import failed'); btn.disabled = false; btn.textContent = 'Import from Submission Tracker'; return; }
+        const st = data.stats;
+        let html = `<strong>${st.changed} count(s) updated from the Submission Tracker</strong> (${st.unchanged} unchanged).`;
+        if (st.locked) html += `<br><strong>${st.locked} count(s) not changed</strong>: that month is already paid, frozen or approved.`;
+        if (st.unmatched_agents.length) html += `<br>Not matched to an employee: ${st.unmatched_agents.map(escapeHtml).join(', ')}`;
+        if (st.unmatched_banks.length) html += `<br>Banks not found: ${st.unmatched_banks.map(escapeHtml).join(', ')}`;
+        out.innerHTML = html;
+        btn.textContent = 'Done';
+        if (st.changed) setTimeout(() => location.reload(), 2500);
+    } catch (e) {
+        out.textContent = 'Request failed. Please try again.'; btn.disabled = false; btn.textContent = 'Import from Submission Tracker';
     }
 }
 
@@ -5722,6 +5773,7 @@ async function e6SubmitPayment(intent) {
             body: JSON.stringify({
                 year: SELECTED_YEAR, month: SELECTED_MONTH, employees,
                 payment_method: method, payment_date: payDate,
+                payment_reference: (document.getElementById('e6PayRef') || {}).value || '',
             }),
         });
         let data;
@@ -5791,6 +5843,37 @@ async function unmarkPaid(btn) {
 
 /* ---- Paid Snapshot Detail Modal ---- */
 var _paidDetailContext = null;
+
+/* ---- HR payment check (bhoopal, 12 Dec 2026) ----
+   Accounts records a payment (blue, "Awaiting HR"); HR matches it to the bank
+   statement and confirms it (green) or queries it (red). */
+function escHtmlPS(v) { const d = document.createElement('div'); d.textContent = v || ''; return d.innerHTML; }
+function payStateChip(rec) {
+    if (rec.payment_state === 'confirmed') return '<span class="pay-state pay-state-confirmed">HR confirmed</span>';
+    if (rec.payment_state === 'queried') return '<span class="pay-state pay-state-queried">HR query</span>';
+    return '<span class="pay-state pay-state-recorded">Awaiting HR</span>';
+}
+function _payCheckPost(url, body) {
+    return fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrf()},
+        body: JSON.stringify(body)}).then(r => r.json());
+}
+function confirmPayment(empType, empId) {
+    if (!confirm('Confirm this payment matches the bank statement or WPS acknowledgement?')) return;
+    _payCheckPost('/payroll/api/confirm-payment/', {year: SELECTED_YEAR, month: SELECTED_MONTH,
+        employees: [{id: empId, type: empType}]}).then(j => {
+        if (j.success && j.count) location.reload();
+        else alert(j.error || (j.skipped || []).join(' ') || 'Not confirmed.');
+    });
+}
+function queryPayment(empType, empId) {
+    const reason = prompt('What is wrong with this payment? Accounts will see this.');
+    if (!reason || !reason.trim()) return;
+    _payCheckPost('/payroll/api/query-payment/', {year: SELECTED_YEAR, month: SELECTED_MONTH,
+        employee: {id: empId, type: empType}, reason: reason.trim()}).then(j => {
+        if (j.success) location.reload(); else alert(j.error || 'Query not saved.');
+    });
+}
 
 function openPaidDetail(empId, empType) {
     const key = `${empType}_${empId}`;
@@ -5879,9 +5962,19 @@ function openPaidDetail(empId, empType) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
             <span class="paid-badge">&#10003; ${rec.is_partial ? 'PARTIALLY PAID' : 'PAID'}</span>
             <span class="muted" style="font-size:0.8rem;">Locked ${rec.paid_at}${rec.paid_by ? ' by ' + rec.paid_by : ''}</span>
+            ${payStateChip(rec)}
             ${rec.is_partial && !rec.carried_to ? `<button type="button" class="btn btn-success btn-sm" style="margin-left:auto;" onclick="openAddPaymentModal('${empType}', ${empId})">+ Add Payment</button>` : ''}
         </div>
         <table style="width:100%;border-collapse:collapse;">
+            ${sep('HR payment check')}
+            ${row('Recorded by (Accounts)', rec.paid_by || '—')}
+            ${row('Reference', rec.payment_reference || '—')}
+            ${rec.payment_state === 'confirmed' ? row('Confirmed by (HR)', rec.confirmed_by, 'val-positive') : ''}
+            ${rec.payment_state === 'queried' ? row('HR query', escHtmlPS(rec.query_reason), 'val-negative') : ''}
+            ${rec.payment_state !== 'confirmed' ? `<tr><td colspan="2" style="padding:8px;text-align:right;">
+                <button type="button" class="btn btn-sm" style="background:#fee2e2;color:#b91c1c;" onclick="queryPayment('${empType}', ${empId})">Query</button>
+                <button type="button" class="btn btn-success btn-sm" onclick="confirmPayment('${empType}', ${empId})">Confirm payment (HR)</button>
+            </td></tr>` : ''}
             ${paymentRows ? sep(h ? 'Payments this month' : 'Payment') + paymentRows : ''}
             ${sep('Employee')}
             ${row('Name', s.employee_name)}
@@ -5993,6 +6086,7 @@ async function apSubmitPayment() {
                 year: SELECTED_YEAR, month: SELECTED_MONTH,
                 employee_type: _apContext.empType, employee_id: _apContext.empId,
                 splits, payment_date: payDate,
+                payment_reference: (document.getElementById('apPayRef') || {}).value || '',
             }),
         });
         const data = await r.json();

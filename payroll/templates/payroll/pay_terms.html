@@ -1,0 +1,57 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Pay terms {{ month_name }} {{ year }} · Taamul People{% endblock %}
+{% block page_title %}Pay terms{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Pay terms: {{ month_name }} {{ year }}</h1>
+    <p class="tp-sub">Each person's pay terms (UAE or outside the UAE, fixed or variable salary, and for UAE staff working remotely 50% of the regular salary or an agreed amount) live on their profile. Before the payroll run goes to HR, Accounts confirms this month's changes here and the list is emailed. Payroll for {{ month_name }} closes for changes on <strong>{{ cutoff|date:"d M Y" }}</strong>; after that only an admin with the Approvals section or a super admin can make or approve a change. <a href="{% url 'payroll_run_detail' year month %}">Payroll run</a></p>
+    {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
+    {% if message %}<div class="tp-msg ok">{{ message }}</div>{% endif %}
+    {% if past_cutoff %}<div class="tp-msg err">The cutoff for {{ month_name }} has passed. Changes now need an admin or super admin.</div>{% endif %}
+
+    <div class="tp-card">
+        <div class="tp-head">Monthly check</div>
+        <div class="tp-body">
+            {% if review %}
+            Checked by <strong>{{ review.confirmed_by }}</strong> on {{ review.confirmed_at|date:"d M Y H:i" }}: {% if review.no_changes %}no changes{% else %}{{ review.changes|length }} change(s){% endif %}. {{ review.email_status }}
+            {% if review.note %}<div class="tp-muted">Note: {{ review.note }}</div>{% endif %}
+            <form method="post" style="display:inline;margin-left:8px;">{% csrf_token %}<input type="hidden" name="action" value="resend"><input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ month }}"><button class="tp-btn secondary" type="submit">Send the email again</button></form>
+            {% else %}
+            <p style="margin-top:0;">Has anyone's pay changed this month: moved between the UAE and outside, between fixed and variable salary, started or stopped working remotely, or got a new agreed amount? Make each change on the person's profile first. Then confirm below. The list goes to {% if recipients %}{{ recipients|join:", " }}{% else %}<em>nobody yet: set PAYROLL_CHANGES_EMAIL_TO on the server</em>{% endif %}.</p>
+            <form method="post">{% csrf_token %}<input type="hidden" name="action" value="confirm_month"><input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ month }}">
+                <input type="text" name="note" maxlength="500" placeholder="Note (optional)" style="padding:6px 8px;border:1px solid #d6d3d1;border-radius:8px;width:320px;">
+                <button class="tp-btn" type="submit">Confirm {{ month_name }}'s pay terms{% if not changes %}: no changes{% endif %}</button></form>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Changes starting in {{ month_name }} ({{ changes|length }})</div>
+        <div class="tp-body" style="padding:0;"><table class="tp-table">
+            <tr><th>Employee</th><th>New terms</th><th>Status</th><th>Reason</th><th>Asked / decided</th></tr>
+            {% for t in changes %}<tr><td>{% firstof t.employee.name t.remote_employee.name %}</td><td>{{ t.summary }}</td><td>{{ t.get_status_display }}</td><td>{{ t.reason }}</td><td>{{ t.requested_by }}{% if t.decided_by %} / {{ t.decided_by }}{% endif %}</td></tr>
+            {% empty %}<tr><td colspan="5" class="tp-muted">No changes start this month.</td></tr>{% endfor %}
+        </table></div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Waiting for approval ({{ pending|length }})</div>
+        <div class="tp-body" style="padding:0;"><table class="tp-table">
+            <tr><th>Employee</th><th>From</th><th>New terms</th><th>Reason</th><th>Asked by</th><th>Decision</th></tr>
+            {% for t in pending %}<tr><td>{% firstof t.employee.name t.remote_employee.name %}</td><td>{{ t.effective_month|stringformat:"02d" }}/{{ t.effective_year }}</td><td>{{ t.summary }}</td><td>{{ t.reason }}</td><td>{{ t.requested_by }}<div class="tp-muted">{{ t.requested_at|date:"d M H:i" }}</div></td>
+                <td><form method="post" style="display:inline;">{% csrf_token %}<input type="hidden" name="action" value="approve"><input type="hidden" name="id" value="{{ t.pk }}"><input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ month }}"><button class="tp-btn" type="submit">Approve</button></form>
+                    <form method="post" style="display:inline-flex;gap:6px;margin-left:6px;">{% csrf_token %}<input type="hidden" name="action" value="reject"><input type="hidden" name="id" value="{{ t.pk }}"><input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ month }}"><input type="text" name="reason" required maxlength="255" placeholder="Reason" aria-label="Reason for rejecting" style="padding:6px 8px;border:1px solid #d6d3d1;border-radius:8px;font-size:0.8rem;width:140px;"><button class="tp-btn secondary" type="submit">Reject</button></form></td></tr>
+            {% empty %}<tr><td colspan="6" class="tp-muted">Nothing is waiting.</td></tr>{% endfor %}
+        </table></div>
+    </div>
+
+    {% if missing %}
+    <div class="tp-card">
+        <div class="tp-head">No pay terms recorded yet ({{ missing|length }})</div>
+        <div class="tp-body"><span class="tp-muted">Record these on each profile (Pay terms card).</span>
+            <div style="margin-top:6px;">{% for p in missing %}{{ p.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</div></div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

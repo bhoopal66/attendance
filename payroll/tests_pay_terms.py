@@ -1,0 +1,172 @@
+"""Pay terms, the monthly check and the 7th-of-month cutoff (bhoopal, 13 Dec 2026)."""
+import datetime
+import json
+from decimal import Decimal
+from unittest import mock
+
+from django.contrib.auth.models import User
+from django.core import mail
+from django.test import TestCase, override_settings
+
+from attendance.models import Employee, UserProfile
+from payroll.models import DeductionEntry, PayrollRun, PayTerms, PayTermsReview
+
+TODAY = datetime.date(2027, 1, 15)
+
+
+def _user(name, role='', superadmin=False, sections=('payroll', 'employees')):
+    u = User.objects.create_superuser(name, f'{name}@x.com', 'pw')
+    if not superadmin:
+        UserProfile.objects.update_or_create(user=u, defaults={
+            'sections_restricted': True, 'allowed_sections': list(sections), 'role': role})
+    return u
+
+
+@mock.patch('django.utils.timezone.localdate', lambda *a, **k: TODAY)
+@override_settings(EMAIL_HOST='smtp.test', PAYROLL_CHANGES_EMAIL_TO='a@example.com, b@example.com',
+                   EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+class PayTermsTests(TestCase):
+    def setUp(self):
+        self.boss = _user('boss', superadmin=True)
+        self.boss2 = _user('boss2', superadmin=True)
+        self.acc = _user('acc', 'accounts')
+        self.hr = _user('hr', 'hr_admin')
+        self.e = Employee.objects.create(person_id='1', name='Alpha', salary=Decimal('8000'),
+                                         joining_date=datetime.date(2025, 1, 1))
+
+    def _save(self, user, **body):
+        data = dict(emp_type='inhouse', employee_id=self.e.id, region='uae', pay_type='fixed',
+                    work_mode='remote', remote_rule='half', regular_salary='8000',
+                    effective_year=2027, effective_month=1, reason='Working from home')
+        data.update(body)
+        self.client.force_login(user)
+        return self.client.post('/payroll/api/pay-terms/save/', json.dumps(data),
+                                content_type='application/json')
+
+    def _decide(self, user, terms, action, reason=''):
+        self.client.force_login(user)
+        return self.client.post('/payroll/pay-terms/', {'action': action, 'id': terms.pk,
+                                                        'reason': reason, 'year': 2027, 'month': 1})
+
+    def test_uae_remote_change_waits_then_pays_half(self):
+        r = self._save(self.hr)
+        self.assertFalse(r.json()['applied'], r.content)
+        self.e.refresh_from_db()
+        self.assertEqual(self.e.salary, Decimal('8000'))
+        t = PayTerms.objects.get()
+        self.assertEqual((t.status, t.monthly_salary), ('pending', Decimal('4000.00')))
+        self._decide(self.boss, t, 'approve')
+        self.e.refresh_from_db()
+        t.refresh_from_db()
+        self.assertEqual((t.status, self.e.salary), ('approved', Decimal('4000.00')))
+        self.assertTrue(self.e.salary_structures.filter(status='approved', basic=Decimal('4000')).exists())
+
+    def test_agreed_amount_and_approver_change_applies_at_once(self):
+        r = self._save(self.boss, remote_rule='agreed', agreed_amount='5500')
+        self.assertTrue(r.json()['applied'], r.content)
+        self.e.refresh_from_db()
+        self.assertEqual(self.e.salary, Decimal('5500.00'))
+        r = self._save(self.boss, remote_rule='agreed', agreed_amount='')
+        self.assertEqual(r.status_code, 400)
+
+    def test_asker_cannot_approve_own_and_reject_needs_reason(self):
+        self._save(self.boss, work_mode='office')   # applies at once
+        self.client.force_login(self.hr)
+        self._save(self.hr, region='outside_uae', work_mode='office')
+        t = PayTerms.objects.get(status='pending')
+        self._decide(self.hr, t, 'approve')
+        t.refresh_from_db()
+        self.assertEqual(t.status, 'pending')     # HR can't approve
+        self._decide(self.boss, t, 'reject')
+        t.refresh_from_db()
+        self.assertEqual(t.status, 'pending')     # a reason is required
+        self._decide(self.boss, t, 'reject', 'Not agreed')
+        t.refresh_from_db()
+        self.assertEqual(t.status, 'rejected')
+
+    def test_submit_needs_the_monthly_check_and_check_is_emailed(self):
+        run = PayrollRun.get_or_create_for_month(2027, 1)
+        self.client.force_login(self.acc)
+        r = self.client.post('/payroll/run/2027/1/', {'action': 'advance'})
+        self.assertFalse(r.json()['ok'])
+        self.assertIn('pay terms', r.json()['error'])
+        self._save(self.hr)                          # a pending change blocks the check
+        self.client.force_login(self.acc)
+        page = self.client.post('/payroll/pay-terms/', {'action': 'confirm_month', 'year': 2027, 'month': 1})
+        self.assertContains(page, 'still wait for approval')
+        self._decide(self.boss, PayTerms.objects.get(), 'approve')
+        self.client.force_login(self.hr)             # only Accounts confirms
+        self.client.post('/payroll/pay-terms/', {'action': 'confirm_month', 'year': 2027, 'month': 1})
+        self.assertFalse(PayTermsReview.objects.exists())
+        self.client.force_login(self.acc)
+        self.client.post('/payroll/pay-terms/', {'action': 'confirm_month', 'year': 2027, 'month': 1})
+        review = PayTermsReview.objects.get()
+        self.assertEqual(len(review.changes), 1)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['a@example.com', 'b@example.com'])
+        self.assertIn('Alpha', mail.outbox[0].body)
+        self.assertIn('Emailed to', review.email_status)
+        r = self.client.post('/payroll/run/2027/1/', {'action': 'advance'})
+        self.assertTrue(r.json()['ok'], r.content)
+        run.refresh_from_db()
+        self.assertEqual(run.status, 'review')
+
+    @override_settings(EMAIL_HOST='')
+    def test_no_mail_settings_is_recorded_not_hidden(self):
+        self.client.force_login(self.acc)
+        self.client.post('/payroll/pay-terms/', {'action': 'confirm_month', 'year': 2027, 'month': 1})
+        self.assertIn('no mail settings', PayTermsReview.objects.get().email_status)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_pending_change_blocks_run_approval(self):
+        from payroll.views_payroll_run import _build_exception_report
+        self._save(self.hr)
+        report = _build_exception_report(2027, 1)
+        self.assertTrue(any('Pay-term changes' in b['check'] for b in report['blockers']))
+
+
+class CutoffTests(TestCase):
+    def setUp(self):
+        self.boss = _user('boss', superadmin=True)
+        self.acc = _user('acc', 'accounts')
+        self.hr = _user('hr', 'hr_admin')
+        self.e = Employee.objects.create(person_id='1', name='Alpha', salary=Decimal('5000'),
+                                         joining_date=datetime.date(2025, 1, 1))
+
+    def _add(self):
+        self.client.force_login(self.acc)
+        return self.client.post('/payroll/api/deductions/add/', json.dumps({
+            'emp_type': 'inhouse', 'employee_id': self.e.id, 'category': 'advance',
+            'total_amount': '300', 'start_year': 2027, 'start_month': 1, 'note': 'cash'}),
+            content_type='application/json')
+
+    def test_after_the_7th_accounts_and_hr_need_an_admin(self):
+        from payroll import services_pay_terms as pt
+        self.assertEqual(pt.cutoff_date(2027, 1), datetime.date(2027, 2, 7))
+        with mock.patch('django.utils.timezone.localdate', lambda *a, **k: datetime.date(2027, 2, 7)):
+            self.assertTrue(self._add().json()['success'])           # on the 7th: still open
+        entry = DeductionEntry.all_objects.get()
+        with mock.patch('django.utils.timezone.localdate', lambda *a, **k: datetime.date(2027, 2, 8)):
+            self.assertEqual(self._add().status_code, 403)            # after: Accounts refused
+            self.client.force_login(self.hr)
+            self.client.post('/payroll/deductions/awaiting/', {'id': entry.pk, 'action': 'confirm'})
+            entry.refresh_from_db()
+            self.assertEqual(entry.status, 'pending')                 # HR can't confirm now
+            self.client.force_login(self.boss)
+            self.client.post('/payroll/deductions/awaiting/', {'id': entry.pk, 'action': 'confirm'})
+            entry.refresh_from_db()
+            self.assertEqual(entry.status, 'confirmed')               # an admin can
+
+
+class PayTermsPagesTests(TestCase):
+    def test_profile_card_and_page_render(self):
+        boss = _user('boss', superadmin=True)
+        e = Employee.objects.create(person_id='7', name='Gamma', salary=Decimal('5000'),
+                                    joining_date=datetime.date(2025, 1, 1))
+        self.client.force_login(boss)
+        page = self.client.get(f'/employees/{e.person_id}/profile/')
+        self.assertContains(page, 'Pay terms')
+        self.assertContains(page, 'No pay terms recorded yet')
+        page = self.client.get('/payroll/pay-terms/')
+        self.assertContains(page, 'Monthly check')
+        self.assertContains(page, 'Gamma')   # listed as missing pay terms

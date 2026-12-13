@@ -1,0 +1,39 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Upload register · Taamul People{% endblock %}
+{% block page_title %}Upload register{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Upload register</h1>
+    <p class="tp-sub">Every fingerprint, call-statistics and bank-count file processed, with who uploaded it, the period, a fingerprint of the file (SHA-256) and how many rows it saved or held for approval. Nothing here can be edited or deleted. "Same file as upload #…" means the identical file was processed before.</p>
+    <form method="get" style="margin-bottom:12px;">
+        <select name="kind" onchange="this.form.submit()" aria-label="Kind of upload" style="padding:6px 8px;border:1px solid #d6d3d1;border-radius:8px;">
+            <option value="">All uploads</option>
+            {% for k, label in kinds %}<option value="{{ k }}" {% if k == kind %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+    </form>
+    <div class="tp-card"><div class="tp-body" style="padding:0;">
+        <table class="tp-table">
+            <tr><th>#</th><th>When</th><th>By</th><th>Kind</th><th>File</th><th>Period</th><th>Saved</th><th>Held</th><th>Result</th></tr>
+            {% for u in page %}
+            <tr>
+                <td>{{ u.pk }}</td>
+                <td>{{ u.uploaded_at|date:"d M Y H:i" }}</td>
+                <td>{{ u.uploaded_by }}</td>
+                <td>{{ u.get_kind_display }}</td>
+                <td>{{ u.file_name|default:"—" }}<div class="tp-muted" title="{{ u.sha256 }}">{{ u.file_size|filesizeformat }} · {{ u.sha256|slice:":12" }}</div></td>
+                <td>{{ u.period|default:"—" }}</td>
+                <td>{{ u.rows_saved }}</td>
+                <td>{{ u.rows_held }}</td>
+                <td>{% if u.status == 'ok' %}Processed{% else %}<strong style="color:#b91c1c;">Failed</strong>{% endif %}{% if u.note %}<div class="tp-muted">{{ u.note }}</div>{% endif %}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="9" class="tp-muted">No uploads registered yet.</td></tr>
+            {% endfor %}
+        </table>
+    </div></div>
+    {% if page.has_other_pages %}<p class="tp-muted">Page {{ page.number }} of {{ page.paginator.num_pages }}
+        {% if page.has_previous %}<a href="?kind={{ kind }}&page={{ page.previous_page_number }}">Newer</a>{% endif %}
+        {% if page.has_next %}<a href="?kind={{ kind }}&page={{ page.next_page_number }}">Older</a>{% endif %}</p>{% endif %}
+</div>
+{% endblock %}

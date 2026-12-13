@@ -2381,6 +2381,13 @@ class UserProfile(models.Model):
         help_text="Sidebar page keys this user may access. Only enforced when Sections Restricted is checked."
     )
 
+    # Phase 7 (12 Dec 2026): the employee this login belongs to, so nobody
+    # approves, confirms or pays their own pay items.
+    employee = models.ForeignKey('Employee', on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name='login_profiles')
+    remote_employee = models.ForeignKey('RemoteEmployee', on_delete=models.SET_NULL, null=True,
+                                        blank=True, related_name='login_profiles')
+
     def __str__(self):
         return f"{self.user.username} profile"
 
@@ -3662,11 +3669,12 @@ class AttendanceMarkRequest(models.Model):
     MARK_TRAINING = 'training'
     MARK_ABSENT = 'absent'
     MARK_PAID_LEAVE = 'paid_leave'   # in-house calendar Paid Leave (bhoopal, 6 Dec 2026)
+    MARK_WFH = 'wfh'                 # in-house Work From Home (phase 4, 12 Dec 2026)
     MARK_CHOICES = [
         (MARK_NONE, 'No mark (automatic)'), (MARK_PRESENT, 'Present'),
         (MARK_HALF_DAY, 'Half Day'),
         (MARK_TRAINING, 'Training'), (MARK_ABSENT, 'Absent'),
-        (MARK_PAID_LEAVE, 'Paid Leave'),
+        (MARK_PAID_LEAVE, 'Paid Leave'), (MARK_WFH, 'Work From Home'),
     ]
 
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, null=True, blank=True,
@@ -3682,6 +3690,21 @@ class AttendanceMarkRequest(models.Model):
     decided_by = models.CharField(max_length=150, blank=True)
     decided_at = models.DateTimeField(null=True, blank=True)
     decision_reason = models.CharField(max_length=255, blank=True)
+    # Phase 4 (bhoopal, 12 Dec 2026): pay comes from the fingerprint upload,
+    # so a typed in-house punch time is a correction that waits for approval
+    # too. Carried on the same request as the day's mark.
+    punch_change = models.BooleanField(default=False)
+    previous_first_in = models.TimeField(null=True, blank=True)
+    previous_last_out = models.TimeField(null=True, blank=True)
+    requested_first_in = models.TimeField(null=True, blank=True)
+    requested_last_out = models.TimeField(null=True, blank=True)
+    # 13 Dec 2026 (bhoopal): typed remote call figures (talk minutes,
+    # answered calls) are held for approval too; the CSV upload stays direct.
+    figures_change = models.BooleanField(default=False)
+    previous_talk_minutes = models.PositiveIntegerField(null=True, blank=True)
+    previous_answered_calls = models.PositiveIntegerField(null=True, blank=True)
+    requested_talk_minutes = models.PositiveIntegerField(null=True, blank=True)
+    requested_answered_calls = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ['-requested_at']
@@ -3697,3 +3720,47 @@ class AttendanceMarkRequest(models.Model):
     @property
     def is_inhouse(self):
         return self.employee_id is not None
+
+
+class UploadRecord(models.Model):
+    """Register of every source-data upload (phase 4, 12 Dec 2026): who
+    uploaded which file, its fingerprint, the period and how many rows it
+    changed. Append-only; pay data must be traceable to the file it came from."""
+    KIND_FINGERPRINT = 'fingerprint'
+    KIND_FINGERPRINT_MULTIDAY = 'fingerprint_multiday'
+    KIND_CALLS_DAILY = 'calls_daily'
+    KIND_CALLS_MONTHLY = 'calls_monthly'
+    KIND_BANK_COUNTS = 'bank_counts'
+    KIND_TRACKER = 'tracker'
+    KIND_BANK_STATEMENT = 'bank_statement'
+    KIND_CHOICES = [
+        (KIND_FINGERPRINT, 'Fingerprint (one day)'),
+        (KIND_FINGERPRINT_MULTIDAY, 'Fingerprint (many days)'),
+        (KIND_CALLS_DAILY, 'Call statistics (one day)'),
+        (KIND_CALLS_MONTHLY, 'Call statistics (month)'),
+        (KIND_BANK_COUNTS, 'Bank counts file'),
+        (KIND_TRACKER, 'Submission Tracker import'),
+        (KIND_BANK_STATEMENT, 'Bank statement (payment check)'),
+    ]
+    STATUS_OK = 'ok'
+    STATUS_FAILED = 'failed'
+    STATUS_CHOICES = [(STATUS_OK, 'Processed'), (STATUS_FAILED, 'Failed')]
+
+    kind = models.CharField(max_length=30, choices=KIND_CHOICES)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_OK)
+    file_name = models.CharField(max_length=255, blank=True, default='')
+    file_size = models.PositiveIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, blank=True, default='', db_index=True)
+    period = models.CharField(max_length=40, blank=True, default='',
+                              help_text='The day or month the file covers, as chosen on upload')
+    rows_saved = models.PositiveIntegerField(default=0)
+    rows_held = models.PositiveIntegerField(default=0, help_text='Held for approval')
+    note = models.TextField(blank=True, default='')
+    uploaded_by = models.CharField(max_length=150)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-uploaded_at', '-id']
+
+    def __str__(self):
+        return f'{self.get_kind_display()} {self.file_name} by {self.uploaded_by}'

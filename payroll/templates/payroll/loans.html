@@ -710,7 +710,12 @@
                 <td><span class="pill ${INST_PILL[i.status] || 'pill-grey'}">${esc(i.status_label)}</span>
                     ${i.note ? `<div class="bar-note">${esc(i.note)}</div>` : ''}</td>
                 <td style="text-align:right">${canWaive && (i.status === 'scheduled' || i.status === 'posted')
-                    ? `<button class="btn-sm btn-stop" onclick="waive(${i.id})">Waive</button>` : ''}</td>
+                    ? (i.waiver_requested_by
+                        ? `<div class="bar-note">Waiver asked by ${esc(i.waiver_requested_by)}: ${esc(i.waiver_request_reason)}</div>
+                           <button class="btn-sm btn-stop" onclick="waive(${i.id}, 'confirm')">Confirm waiver</button>
+                           <button class="btn-sm" onclick="waive(${i.id}, 'reject')">Reject</button>`
+                        : `<button class="btn-sm btn-stop" onclick="waive(${i.id}, 'request')">Ask to waive</button>`)
+                    : ''}</td>
             </tr>`).join('')}
             <tr class="tot"><td colspan="2">Total</td>
                 <td style="text-align:right">${money(l.installments.reduce((a, i) => a + i.due_amount, 0))}</td>
@@ -724,14 +729,23 @@
         detailId = null;
     }
 
-    async function waive(instId) {
-        const reason = prompt('Waive this instalment? It reduces what the employee owes — it is not a repayment.\n\nReason:');
-        if (reason === null) return;
+    async function waive(instId, action) {
+        let reason = '';
+        if (action === 'request') {
+            reason = prompt('Ask HR to waive this instalment? It reduces what the employee owes, it is not a repayment. Nothing changes until HR confirms.\n\nReason:');
+            if (reason === null) return;
+        } else if (action === 'reject') {
+            reason = prompt('Reason for rejecting the waiver:');
+            if (reason === null) return;
+        } else if (!confirm('Confirm this waiver? The instalment will be forgiven.')) {
+            return;
+        }
         try {
-            const d = await post('{% url "loan_waive" %}', {id: detailId, installment_id: instId, reason: reason});
+            const d = await post('{% url "loan_waive" %}', {id: detailId, installment_id: instId, action: action, reason: reason});
             upsert(d.loan);
             openDetail(d.loan.id);
-            toast('Instalment waived.');
+            toast(action === 'request' ? 'Waiver asked for. HR must confirm it.'
+                  : action === 'confirm' ? 'Instalment waived.' : 'Waiver rejected.');
         } catch (e) {
             const el = document.getElementById('detailError');
             el.textContent = e.message; el.classList.add('show');

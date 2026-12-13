@@ -36,6 +36,9 @@ def mark_approvals(request):
             if (request.POST.get('action') == 'approve'
                     and req.requested_by == request.user.username):
                 raise ValueError('You cannot approve your own request. Ask another approver.')
+            from payroll.services_run_workflow import own_record, OWN_RECORD_MSG
+            if request.POST.get('action') == 'approve' and own_record(request.user, req.person):
+                raise ValueError(OWN_RECORD_MSG)
             if request.POST.get('action') == 'approve':
                 svc.approve(req, request.user.username)
             elif request.POST.get('action') == 'reject':
