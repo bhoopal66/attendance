@@ -406,10 +406,62 @@ class TargetWatchTests(TestCase):
         report = _build_exception_report(2027, 5)
         flagged = [w for w in report['warnings'] if w['check'] == 'Sales targets missed months in a row']
         self.assertEqual(len(flagged), 1)
-        self.assertIn('Termination review', flagged[0]['items'][0])
+        self.assertIn('Variable pay + termination review', flagged[0]['items'][0])
         admin = User.objects.create_superuser('watchadmin', 'w@example.com', 'x')
         self.client.force_login(admin)
         r = self.client.get('/payroll/business-rules/?tab=targets&year=2027&month=4')
         self.assertContains(r, 'Target watch')
         self.assertContains(r, e.name)
         self.assertContains(r, 'Warning due')
+
+
+class VariablePayTests(TestCase):
+    """bhoopal, 13 Dec 2026: from the 5th month (4 misses in a row) no salary,
+    no attendance pay, INR 3,000 per approved case; a met month resets."""
+
+    def setUp(self):
+        self.banks = {n: Bank.objects.create(name=n, per_account_charge=Decimal('0')) for n in
+                      ('NBF', 'WIO', 'MASHREQ', 'RAK')}
+
+    def _sub(self, emp, y, m, bank, subs, appr):
+        BankSubmission.objects.create(remote_employee=emp, bank=self.banks[bank], year=y, month=m,
+                                      submission_count=subs, approved_count=appr)
+
+    def _row(self, emp, y, m):
+        from attendance.services_salary_cycle import get_employee_pay_period
+        from payroll.views import _get_sales_performance_test_row
+        ps, pe, days, hol = get_employee_pay_period(emp, y, m)
+        return _get_sales_performance_test_row(emp, ps, pe, days, hol, year=y, month=m)
+
+    def test_fifth_month_pays_3000_per_approved_case_and_no_salary(self):
+        e = _emp('50', datetime.date(2026, 9, 1))
+        self._sub(e, 2027, 5, 'WIO', 4, 2)   # misses the target, 2 approved
+        row = self._row(e, 2027, 5)
+        self.assertEqual(row['net_payroll_test'], 0.0)
+        self.assertEqual(row['overflow_commission'], 6000.0)
+        self.assertEqual(row['variable_basis']['cases'], 2)
+        # Warning month (April) is still attendance pay, not variable.
+        self.assertIsNone(self._row(e, 2027, 4)['variable_basis'])
+
+    def test_met_target_in_variable_month_returns_salary_next_month(self):
+        e = _emp('51', datetime.date(2026, 9, 1))
+        for bank, n in (('NBF', 1), ('WIO', 3), ('RAK', 1)):
+            self._sub(e, 2027, 5, bank, n, n)
+        row5 = self._row(e, 2027, 5)
+        self.assertEqual(row5['overflow_commission'], 15000.0)   # 5 approved x 3,000, no salary
+        self.assertEqual(row5['net_payroll_test'], 0.0)
+        self.assertIsNone(self._row(e, 2027, 6)['variable_basis'])
+
+    def test_npr_uses_exchange_rates(self):
+        from payroll.models import ExchangeRate
+        from payroll import services_target_watch as watch
+        ExchangeRate.objects.create(currency='INR', year=2027, month=5, rate=Decimal('25'))
+        ExchangeRate.objects.create(currency='NPR', year=2027, month=5, rate=Decimal('40'))
+        self.assertEqual(watch.variable_rate('NPR', 2027, 5), Decimal('4800.00'))
+        self.assertIsNone(watch.variable_rate('NPR', 2027, 6))
+
+    def test_commission_engine_prices_every_case_flat(self):
+        from payroll import services_commission as sc
+        e = _emp('52', datetime.date(2026, 9, 1))
+        self.assertEqual(sc.commission_kind(e, 2027, 5), 'variable')
+        self.assertEqual(sc.commission_kind(e, 2027, 4), 'target')

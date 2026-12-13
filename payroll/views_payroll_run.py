@@ -353,8 +353,9 @@ def _build_exception_report(year, month):
         warnings.append({
             'check':    'Sales targets missed months in a row',
             'severity': 'warning',
-            'detail':   ('3 missed months in a row: warning due this month. 4 or more: termination review. '
-                         'Pay already follows attendance; HR decides the action.'),
+            'detail':   ('3 missed months in a row: warning due this month (pay follows attendance). '
+                         '4 or more: paid on the variable basis (INR 3,000 per approved case, no salary) '
+                         'and termination review. HR decides any action.'),
             'items':    ['%s: %s (%d missed)' % (r['employee'].name, r['label'], r['misses']) for r in _flagged],
         })
     _no_ref = [r for r in _PSR.objects.filter(year=year, month=month, payment_method__in=('wps', 'bank_transfer'),

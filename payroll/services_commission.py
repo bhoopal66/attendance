@@ -568,6 +568,8 @@ def commission_kind(person, year, month):
     admin       in-house Admin: every case, times the pay-terms share (Dec 2026+)
     fixed       fixed-salary Sales: every case, times the share (Dec 2026+; 0 before)
     target      remote salaried foreign-currency (Method 2): only cases above target
+    variable    the same staff after 4 missed targets in a row: every case at the
+                flat variable rate, no salary (services_target_watch)
     salaried    other salaried attendance staff: no commission (no target model)
     commission  commission-only: every case
     """
@@ -579,6 +581,9 @@ def commission_kind(person, year, month):
     if getattr(person, 'payroll_type', 'attendance') == 'attendance' and person.salary:
         if (isinstance(person, RemoteEmployee) and (person.currency or 'AED') != 'AED'
                 and (year, month) >= SALES_PERFORMANCE_V2_START):
+            from .services_target_watch import on_variable
+            if on_variable(person, year, month):
+                return 'variable'
             return 'target'
         return 'salaried'
     return 'commission'
@@ -667,6 +672,16 @@ def compute(person, year, month):
                                 f'{len(priced)} case(s) are on file; {extra - len(priced)} not paid.')
         for line in priced:
             line.setdefault('why', 'Buys the target (full salary)' if achieved else 'Target not met')
+    elif kind == 'variable':
+        from .services_target_watch import variable_rate
+        vr = variable_rate(currency, year, month)
+        if vr is None:
+            warnings.append(f'Variable pay: no exchange rate to convert INR 3,000 into {currency}.')
+        for line in priced:
+            line['paid'] = True
+            line['rate_amount'] = str(vr) if vr is not None else None
+            line['note'] = f'Variable pay: flat {currency} {vr:,.2f}' if vr is not None else 'No rate'
+            line['why'] = '4 missed targets in a row: variable pay per case'
     elif kind == 'salaried':
         for line in priced:
             line['why'] = 'Salaried, no target model: no commission'

@@ -1210,6 +1210,7 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
                 'total_submissions': v2['total_submissions'],
                 'overflow_accounts': v2['overflow_accounts'],
                 'target_detail': v2.get('target_detail'),
+                'variable_basis': v2.get('variable_basis'),
                 'absent_days': v2['leave_days'],
                 'deduction': deduction,
                 'annual_leave_compensation': 0.0,
@@ -1575,13 +1576,34 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
         if _plan.extra_account_rate is not None:
             _overflow_rate = _plan.extra_account_rate
         _res = services_target_ramp.result_for(emp, year, month, _plan)
-        target_detail = _res.as_dict()
-        total_submissions = _res.submissions
-        if _res.achieved:
-            target_achieved = True
-            total_pay = salary
-            overflow_accounts = _res.extra_accounts
-            overflow_commission = float(overflow_accounts * _overflow_rate)
+        # 4 missed months in a row (bhoopal, 13 Dec 2026): no salary, no
+        # attendance pay, a flat rate per approved case. services_target_watch.
+        from . import services_target_watch as _watch
+        if _res.service_month != 0 and _watch.on_variable(emp, year, month):
+            _rate = _watch.variable_rate(emp.currency, year, month)
+            variable_basis = {
+                'cases': _res.approvals,
+                'rate': float(_rate) if _rate is not None else None,
+                'note': ('4 missed months in a row: variable pay, %s %s per approved case'
+                         % (emp.currency, '{:,.2f}'.format(_rate)) if _rate is not None else
+                         '4 missed months in a row: variable pay, but no exchange rate to '
+                         'convert INR 3,000 into %s for this month' % emp.currency),
+            }
+            target_detail = _res.as_dict()
+            target_detail['variable_basis'] = variable_basis
+            total_submissions = _res.submissions
+            total_pay = 0.0
+            overflow_accounts = _res.approvals
+            overflow_commission = float(_res.approvals * _rate) if _rate is not None else 0.0
+            _res = None
+        if _res is not None:
+            target_detail = _res.as_dict()
+            total_submissions = _res.submissions
+            if _res.achieved:
+                target_achieved = True
+                total_pay = salary
+                overflow_accounts = _res.extra_accounts
+                overflow_commission = float(overflow_accounts * _overflow_rate)
     elif emp.currency != 'AED' and year is not None and month is not None:
         threshold, _overflow_rate = _get_tier_settings(emp.currency)
         total_submissions = BankSubmission.objects.filter(
@@ -1612,6 +1634,7 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
         'overflow_accounts': overflow_accounts,
         'overflow_commission': round(overflow_commission, 2),
         'target_detail': target_detail,
+        'variable_basis': (target_detail or {}).get('variable_basis'),
         'net_payroll_test': round(total_pay, 2),
     }
 

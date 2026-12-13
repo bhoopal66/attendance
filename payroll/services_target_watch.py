@@ -6,7 +6,14 @@ attendance (services_target_ramp / payroll). On top of that:
     3 missed months in a row  -> a WARNING in the 4th month
     a 4th miss in a row       -> a TERMINATION REVIEW in the 5th month
 
-One met month resets the count. A month with no target (before the target
+One met month resets the count.
+
+Variable pay (bhoopal, 13 Dec 2026, cards): from the 5th month (4 misses in
+a row) the person is paid on a VARIABLE basis: no salary and no attendance
+pay, only VARIABLE_RATE_INR per approved case (NPR staff: the same value in
+NPR at the month's exchange rates). Meeting the target in the warning month
+cancels the switch; meeting it in a variable month puts them back on salary
+the next month (the run of misses is broken). A month with no target (before the target
 rule applies, AED staff, or before joining) also ends the run. The app only
 flags; HR issues the warning and decides any termination.
 
@@ -15,8 +22,12 @@ counts the same way payroll does (services_target_ramp.result_for).
 """
 from . import services_target_ramp as ramp
 
+from decimal import Decimal
+
 WARN_AFTER = 3          # misses in a row before the warning month
 TERMINATE_AFTER = 4     # misses in a row before the termination-review month
+VARIABLE_AFTER = 4      # misses in a row before pay switches to variable
+VARIABLE_RATE_INR = Decimal('3000')
 LOOKBACK = 12
 
 STATUS_WARNING = 'warning'
@@ -61,7 +72,11 @@ def standing(employee, year, month):
         status = STATUS_WARNING
     else:
         status = ''
-    return {'misses': misses, 'status': status, 'label': STATUS_LABELS[status],
+    if misses >= VARIABLE_AFTER:
+        label = 'Variable pay + termination review'
+    else:
+        label = STATUS_LABELS[status]
+    return {'misses': misses, 'status': status, 'label': label, 'variable': misses >= VARIABLE_AFTER,
             'months': list(reversed(months))}
 
 
@@ -82,3 +97,24 @@ def watch_list(year, month):
             rows.append(dict(st, employee=emp))
     rows.sort(key=lambda r: (-r['misses'], r['employee'].name))
     return rows
+
+
+def on_variable(employee, year, month):
+    """True when (year, month) is paid on the variable basis."""
+    return standing(employee, year, month)['misses'] >= VARIABLE_AFTER
+
+
+def variable_rate(currency, year, month):
+    """Per-case amount in the person's currency, or None when it can't be
+    worked out (a non-INR currency with no exchange rate for the month)."""
+    from .models import ExchangeRate
+    if currency == 'INR':
+        return VARIABLE_RATE_INR
+    if not currency or currency == 'AED':
+        return None
+    rates = dict(ExchangeRate.objects.filter(currency__in=('INR', currency), year=year, month=month)
+                 .values_list('currency', 'rate'))
+    if not rates.get('INR') or not rates.get(currency):
+        return None
+    # 1 AED = r units, so 3,000 INR = 3,000 / r_INR AED = that x r_cur.
+    return (VARIABLE_RATE_INR * Decimal(str(rates[currency])) / Decimal(str(rates['INR']))).quantize(Decimal('0.01'))
