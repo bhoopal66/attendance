@@ -80,13 +80,17 @@ class HrRequestTests(TestCase):
         self.assertEqual(row.effective_from, datetime.date(2026, 12, 1))
         self.assertTrue(EmploymentHistory.objects.filter(employee=self.emp, change_type='salary').exists())
 
-    def test_super_admin_salary_applies_at_once(self):
+    def test_super_admin_salary_split_waits_for_a_second_person(self):
+        # Standing rule (bhoopal, 13 Dec 2026): a super admin's own edit waits too.
         r = self._post(self.boss, 'salary', SALARY)
         self.assertTrue(r['ok'], r)
-        self.assertNotIn('pending_approval', r)
-        self.emp.refresh_from_db()
-        self.assertEqual(self.emp.salary, Decimal('4000'))
-        self.assertFalse(ApprovalRequest.objects.exists())
+        self.assertTrue(r['pending_approval'])
+        req = ApprovalRequest.objects.get()
+        self.assertFalse(hr.can_decide(self.boss, req))       # not their own
+        self.assertFalse(SalaryStructure.objects.exists())
+        self._decide(self.hr_user, req, 'approve')
+        self._decide(self.director, req, 'approve')
+        self.assertTrue(SalaryStructure.objects.filter(status='approved').exists())
 
     def test_rejection_needs_reason_and_changes_nothing(self):
         self._post(self.clerk, 'salary', SALARY)
@@ -110,7 +114,7 @@ class HrRequestTests(TestCase):
         resp = self._decide(self.director, req, 'approve')
         self.assertContains(resp, 'You cannot decide this request')
 
-    def test_employment_job_fields_wait_dates_save_at_once(self):
+    def test_employment_job_fields_and_dates_wait(self):
         mgr = Employee.objects.create(person_id='8', name='Mona', joining_date=datetime.date(2024, 1, 1))
         r = self._post(self.clerk, 'employment', {
             'employment_status': 'on_notice', 'designation': 'Team Leader',
@@ -120,7 +124,12 @@ class HrRequestTests(TestCase):
         self.assertTrue(r['ok'], r)
         self.assertTrue(r['pending_approval'])
         self.emp.refresh_from_db()
-        self.assertEqual(self.emp.notice_date, datetime.date(2026, 12, 5))   # direct field saved
+        # Dates wait for a second person too since 13 Dec 2026 (Held changes).
+        self.assertIsNone(self.emp.notice_date)
+        from attendance import services_held_changes as held
+        held.decide(held.pending().get(), self.boss, True)
+        self.emp.refresh_from_db()
+        self.assertEqual(self.emp.notice_date, datetime.date(2026, 12, 5))
         self.assertEqual((self.emp.designation, self.emp.department, self.emp.employment_status),
                          ('Agent', 'Sales', 'active'))
         self.assertIsNone(self.emp.reporting_manager_id)

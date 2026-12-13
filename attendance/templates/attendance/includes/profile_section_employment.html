@@ -136,9 +136,9 @@
                 <input type="date" name="relieving_date" value="{{ employee.relieving_date|date:'Y-m-d'|default:'' }}" style="max-width: 220px;">
             </div>
 
-            {% if not can_edit_directly %}
+            {% if True %}
             <div class="form-row" style="padding:10px 12px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-size:0.82rem;">
-                Changes to status, designation, department, team, location or reporting manager are sent for approval (HR, then Director) and take effect once approved. Dates and visa provider save at once.
+                Changes to status, designation, department, team, location or reporting manager are sent for approval (HR, then Director) and take effect once approved. Dates and visa provider wait for a second person on Held changes. This applies to everyone, super admins included.
             </div>
             <div class="form-row">
                 <label>Effective From <span style="font-weight:400; color:var(--text-secondary);">(for changes sent for approval)</span></label>

@@ -70,3 +70,54 @@ def apply_employee_status(change, actor):
                  'asked_by': [None, change.requested_by]},
         note=note,   # kept exactly as before: the people report reads "Deactivated: <reason>"
     )
+
+
+# ── Profile Employment card: dates and visa provider ──
+
+KIND_PROFILE_FIELDS = 'profile_fields'
+_LABELS = {'joining_date': 'joining date', 'notice_date': 'notice date',
+           'relieving_date': 'relieving date', 'visa_provider': 'visa provider'}
+
+
+def hold_profile_fields(emp, kind, changes, actor, reason=''):
+    words = '; '.join(f'{_LABELS[f]} {getattr(emp, f) or "—"} → {v or "—"}' for f, v in changes.items())
+    return request(
+        KIND_PROFILE_FIELDS, f'{kind}:{emp.pk} profile',
+        {'type': kind, 'id': emp.pk, 'changes': changes}, actor, f'{emp.name}: {words}',
+        previous={f: (str(getattr(emp, f)) if getattr(emp, f) else None) for f in changes},
+        reason=reason)
+
+
+@register(KIND_PROFILE_FIELDS, 'Profile dates and visa provider')
+def apply_profile_fields(change, actor):
+    from .models import EmploymentHistory, Employee, RemoteEmployee
+    p = change.payload
+    model = Employee if p['type'] == 'inhouse' else RemoteEmployee
+    emp = model.objects.filter(pk=p['id']).first()
+    if emp is None:
+        raise ValidationError('Employee not found.')
+    before = {}
+    for f, v in p['changes'].items():
+        if f not in _LABELS:
+            continue
+        before[f] = getattr(emp, f)
+        if f == 'visa_provider':
+            if v not in (None, 'Jumbo', 'OnTime', 'Taamul'):
+                raise ValidationError('Unknown visa provider.')
+            setattr(emp, f, v)
+        else:
+            setattr(emp, f, datetime.date.fromisoformat(v) if v else None)
+    if emp.joining_date and emp.relieving_date and emp.relieving_date < emp.joining_date:
+        raise ValidationError('The relieving date is before the joining date.')
+    emp.save(update_fields=list(before))
+    scope = {'employee': emp} if p['type'] == 'inhouse' else {'remote_employee': emp}
+    if 'visa_provider' in before and before['visa_provider'] != emp.visa_provider:
+        EmploymentHistory.objects.create(
+            **scope, change_type='visa_provider', effective_date=datetime.date.today(),
+            previous_value=before['visa_provider'], new_value=emp.visa_provider,
+            reason=change.reason, changed_by=change.requested_by)
+    log_audit(actor, AuditLog.ACTION_UPDATE, emp,
+              changes={f: [str(v) if v else None, str(getattr(emp, f)) if getattr(emp, f) else None]
+                       for f, v in before.items()},
+              note=f'Profile dates / visa provider changed (asked by {change.requested_by}, '
+                   f'held change #{change.pk})')
