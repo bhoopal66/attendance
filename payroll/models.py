@@ -663,6 +663,14 @@ class DeductionCarryover(models.Model):
     )
     overflow_amount = models.DecimalField(max_digits=10, decimal_places=2)
     applied_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
+    # Why it was carried (bhoopal, 13 Dec 2026): deductions took the month
+    # below zero, or a UAE employee was paid the MOHRE salary although they
+    # earned less, and the difference is recovered from later months.
+    KIND_NEGATIVE = 'negative'
+    KIND_MOHRE_FLOOR = 'mohre_floor'
+    KIND_CHOICES = [(KIND_NEGATIVE, 'Deductions above pay'),
+                    (KIND_MOHRE_FLOOR, 'MOHRE salary paid above earnings')]
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES, default=KIND_NEGATIVE)
     is_skipped = models.BooleanField(default=False, help_text="Admin waived this month's carried-over deduction; it is excluded from live totals.")
     skipped_at = models.DateTimeField(null=True, blank=True)
     skipped_by = models.CharField(max_length=150, blank=True)
@@ -3070,6 +3078,10 @@ class PayTerms(models.Model):
     # (bhoopal, 13 Dec 2026). Off for sales operations coordinators and
     # analysts today; switch on per person when they become eligible.
     commission_eligible = models.BooleanField(default=True)
+    # The salary registered with MOHRE (UAE staff only). When a month's pay
+    # comes out below it, this is paid and the difference is recovered from
+    # later months (payroll.services_mohre_floor).
+    mohre_salary = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     reason = models.CharField(max_length=255)
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_PENDING,
                               db_index=True)
@@ -3125,6 +3137,8 @@ class PayTerms(models.Model):
             bits.append('remote')
         bits.append(f'{self.currency} {self.monthly_salary:,.2f} a month')
         bits.append('commission on sales' if self.commission_eligible else 'no commission')
+        if self.region == self.REGION_UAE and self.mohre_salary:
+            bits.append(f'MOHRE salary {self.mohre_salary:,.2f}')
         return ', '.join(bits)
 
 

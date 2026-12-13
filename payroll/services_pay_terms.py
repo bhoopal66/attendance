@@ -171,12 +171,15 @@ def request_change(person, data, user):
         remote_rule=data.get('remote_rule') or '',
         regular_salary=regular, agreed_amount=_dec(data.get('agreed_amount'), 'Agreed amount'),
         commission_eligible=_bool(data.get('commission_eligible'), default_commission_eligible(person)),
+        mohre_salary=_dec(data.get('mohre_salary'), 'MOHRE salary'),
         currency=person.currency or 'AED', reason=reason[:255],
         requested_by=user.username, **_scope(person))
     if terms.region not in dict(PayTerms.REGION_CHOICES) or terms.pay_type not in dict(PayTerms.PAY_CHOICES):
         raise ValueError('Choose UAE or outside UAE, and fixed or variable salary.')
     if not terms.uae_remote:
         terms.remote_rule, terms.agreed_amount = '', None
+    if terms.region != PayTerms.REGION_UAE:
+        terms.mohre_salary = None
     try:
         terms.full_clean()
     except ValidationError as exc:

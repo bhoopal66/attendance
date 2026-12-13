@@ -33,6 +33,7 @@
                     <option value="half" {% if pay_terms_current.remote_rule != 'agreed' %}selected{% endif %}>50% of regular salary</option>
                     <option value="agreed" {% if pay_terms_current.remote_rule == 'agreed' %}selected{% endif %}>Agreed amount</option></select></label>
                 <label class="pt-agreed">Agreed amount<input name="agreed_amount" type="number" step="0.01" min="0" value="{{ pay_terms_current.agreed_amount|default_if_none:'' }}"></label>
+                <label class="pt-mohre" title="Paid at least this every month; anything paid above what they earned is taken off later months">MOHRE salary (AED)<input name="mohre_salary" type="number" step="0.01" min="0" value="{{ pay_terms_current.mohre_salary|default_if_none:'' }}"></label>
                 <label>Starts in payroll month<select name="effective">
                     {% for y, m in pay_terms_months %}<option value="{{ y }}-{{ m }}">{{ m|stringformat:"02d" }}/{{ y }}</option>{% endfor %}</select></label>
             </div>
@@ -62,6 +63,7 @@ function payTermsToggle(f) {
     const uaeRemote = f.region.value === 'uae' && f.work_mode.value === 'remote';
     f.querySelector('.pt-remote').style.display = uaeRemote ? '' : 'none';
     f.querySelector('.pt-agreed').style.display = uaeRemote && f.remote_rule.value === 'agreed' ? '' : 'none';
+    f.querySelector('.pt-mohre').style.display = f.region.value === 'uae' ? '' : 'none';
 }
 document.addEventListener('DOMContentLoaded', function () {
     const f = document.getElementById('payTermsForm');
@@ -74,7 +76,7 @@ async function savePayTerms(e) {
     const body = {emp_type: '{{ pay_terms_emp_type }}', employee_id: {{ employee.pk }},
         region: f.region.value, pay_type: f.pay_type.value, work_mode: f.work_mode.value,
         remote_rule: f.remote_rule.value, regular_salary: f.regular_salary.value,
-        agreed_amount: f.agreed_amount.value, commission_eligible: f.commission_eligible.checked, effective_year: +y, effective_month: +m, reason: f.reason.value};
+        agreed_amount: f.agreed_amount.value, commission_eligible: f.commission_eligible.checked, mohre_salary: f.mohre_salary.value, effective_year: +y, effective_month: +m, reason: f.reason.value};
     const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';
     const r = await fetch('{% url "pay_terms_save" %}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf}, body: JSON.stringify(body)});
     const d = await r.json().catch(() => ({}));
