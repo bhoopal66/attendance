@@ -168,6 +168,7 @@ urlpatterns = [
     path('pms/<int:cycle_id>/targets/approve/', views_pms.pms_targets_approve, name='pms_targets_approve'),
     path('pms/<int:cycle_id>/input/', views_pms.pms_input, name='pms_input'),
     path('pms/<int:cycle_id>/input/save/', views_pms.pms_actual_save, name='pms_actual_save'),
+    path('pms/<int:cycle_id>/input/check/', views_pms.pms_actuals_check, name='pms_actuals_check'),
     path('pms/<int:cycle_id>/scorecard/<int:profile_id>/', views_pms.pms_scorecard, name='pms_scorecard'),
     path('pms/<int:cycle_id>/calibration/', views_pms.pms_calibration, name='pms_calibration'),
     path('pms/<int:cycle_id>/calibration/move/', views_pms.pms_calibrate_move, name='pms_calibrate_move'),
