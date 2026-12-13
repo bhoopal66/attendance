@@ -173,21 +173,30 @@ def update_attendance(request):
                                'punch': [f'{old_in}-{old_out}', f'{first_in_time}-{last_out_time}']},
                       note=f'Attendance edited directly for {record_date} by an approver')
 
-        record, created = AttendanceRecord.objects.update_or_create(
-            employee=employee,
-            date=record_date,
-            defaults={
-                'first_in': first_in_time,
-                'last_out': last_out_time,
-                'work_duration': work_duration,
-                'is_work_from_home': is_work_from_home,
-                'is_paid_leave': is_paid_leave,
-                'is_half_day': is_half_day,
-                'is_training_day': is_training_day,
-            }
-        )
+        def _write():
+            AttendanceRecord.objects.update_or_create(
+                employee=employee,
+                date=record_date,
+                defaults={
+                    'first_in': first_in_time,
+                    'last_out': last_out_time,
+                    'work_duration': work_duration,
+                    'is_work_from_home': is_work_from_home,
+                    'is_paid_leave': is_paid_leave,
+                    'is_half_day': is_half_day,
+                    'is_training_day': is_training_day,
+                }
+            )
+            recalculate_monthly_summary(employee, record_date.year, record_date.month)
 
-        recalculate_monthly_summary(employee, record_date.year, record_date.month)
+        if pending_mark:
+            _write()
+        else:
+            # A month already approved or paid keeps its figure; the
+            # difference goes to the next open month for HR's check.
+            from payroll.services_corrections import apply_with_correction
+            apply_with_correction(employee, True, record_date, _write, request.user.username,
+                                  f'Attendance for {record_date} edited by an approver')
 
         logger.info(
             "Attendance updated by %s: employee=%s date=%s",
@@ -526,21 +535,30 @@ def update_remote_attendance(request):
         else:
             if mark_changed:
                 marks.supersede_pending(employee, False, record_date, request.user.username)
-            if created:
-                record = RemoteCallRecord.objects.create(
-                    employee=employee, date=record_date, total_talk_duration=talk_duration,
-                    answered_calls=int(answered_calls),
-                    manual_status=manual_status if mark_sent else None)
-            else:
-                # The form only carries whole minutes, so an unchanged figure must
-                # not be written back: 33m47s would become 33m00s, and sub-minute
-                # talk would vanish.
-                if talk_minutes_int != figures_before[0]:
-                    record.total_talk_duration = talk_duration
-                record.answered_calls = int(answered_calls)
-                if mark_sent:
-                    record.manual_status = manual_status
-                record.save()
+            holder = {'record': record}
+
+            def _write():
+                if created:
+                    holder['record'] = RemoteCallRecord.objects.create(
+                        employee=employee, date=record_date, total_talk_duration=talk_duration,
+                        answered_calls=int(answered_calls),
+                        manual_status=manual_status if mark_sent else None)
+                else:
+                    rec = holder['record']
+                    # The form only carries whole minutes, so an unchanged figure must
+                    # not be written back: 33m47s would become 33m00s, and sub-minute
+                    # talk would vanish.
+                    if talk_minutes_int != figures_before[0]:
+                        rec.total_talk_duration = talk_duration
+                    rec.answered_calls = int(answered_calls)
+                    if mark_sent:
+                        rec.manual_status = manual_status
+                    rec.save()
+
+            from payroll.services_corrections import apply_with_correction
+            apply_with_correction(employee, False, record_date, _write, request.user.username,
+                                  f'Call figures/mark for {record_date} edited by an approver')
+            record = holder['record']
 
             if figures_changed:
                 log_audit(
