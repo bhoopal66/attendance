@@ -25,6 +25,10 @@
     .tp-pill.superseded { background:#f5f5f4; color:#57534e; }
     .br-trail { font-size:0.78rem; }
     .br-trail summary { cursor:pointer; }
+    .br-pivot th.br-band { text-align:center; border-bottom:1px solid var(--border-color, #E7E5E4); }
+    .br-pivot tr.br-team td { background:#F5F5F4; }
+    .br-pivot tr.br-sub td { background:#FAFAF9; border-top:1px solid #E7E5E4; }
+    .br-pivot tr.br-grand td { background:rgba(var(--primary-rgb), .08); border-top:2px solid #D6D3D1; }
     .br-trail ol { margin:6px 0 0 18px; padding:0; }
     .br-trail li { margin-bottom:3px; }
 </style>
@@ -303,15 +307,23 @@
     </div>
 
     <div class="tp-card">
-        <div class="tp-head">Summary: cases by RO and bank, {{ month_name }} {{ year }}</div>
+        <div class="tp-head">Summary: cases by team and bank, {{ month_name }} {{ year }}</div>
         <div class="tp-body" style="padding:0;overflow-x:auto;">
             {% if summary.rows %}
-            <table class="tp-table">
-                <tr><th>RO</th>{% for b in summary.banks %}<th class="num">{{ b }}</th>{% endfor %}<th class="num">Total</th></tr>
-                {% for r in summary.rows %}
-                <tr><td>{{ r.ro }}</td>{% for n in r.cells %}<td class="num">{% if n %}{{ n }}{% else %}<span class="tp-muted">-</span>{% endif %}</td>{% endfor %}<td class="num"><strong>{{ r.total }}</strong></td></tr>
+            <table class="tp-table br-pivot">
+                <tr><th rowspan="2">Team leader / RO</th>
+                    {% if summary.acc_banks %}<th class="br-band" colspan="{{ summary.acc_banks|length }}">Account opening</th>{% endif %}
+                    {% if summary.loan_banks %}<th class="br-band" colspan="{{ summary.loan_banks|length }}">Loans</th>{% endif %}
+                    <th class="num" rowspan="2">Total</th></tr>
+                <tr>{% for b in summary.acc_banks %}<th class="num">{{ b }}</th>{% endfor %}{% for b in summary.loan_banks %}<th class="num">{{ b }}</th>{% endfor %}</tr>
+                {% for g in summary.groups %}
+                <tr class="br-team"><td colspan="{{ summary.banks|length|add:2 }}"><strong>{{ g.leader }}</strong></td></tr>
+                {% for r in g.members %}
+                <tr><td style="padding-left:24px;">{{ r.ro }}{% if r.is_leader %} <span class="tp-muted">(team leader)</span>{% endif %}</td>{% for n in r.cells %}<td class="num">{% if n %}{{ n }}{% else %}<span class="tp-muted">-</span>{% endif %}</td>{% endfor %}<td class="num"><strong>{{ r.total }}</strong></td></tr>
                 {% endfor %}
-                <tr><td><strong>Total</strong></td>{% for n in summary.col_totals %}<td class="num"><strong>{{ n }}</strong></td>{% endfor %}<td class="num"><strong>{{ summary.total }}</strong></td></tr>
+                <tr class="br-sub"><td><strong>Subtotal: {{ g.leader }}</strong></td>{% for n in g.subtotal %}<td class="num"><strong>{{ n }}</strong></td>{% endfor %}<td class="num"><strong>{{ g.subtotal_total }}</strong></td></tr>
+                {% endfor %}
+                <tr class="br-grand"><td><strong>Grand total</strong></td>{% for n in summary.col_totals %}<td class="num"><strong>{{ n }}</strong></td>{% endfor %}<td class="num"><strong>{{ summary.total }}</strong></td></tr>
             </table>
             {% else %}<p class="tp-muted" style="padding:14px;">No cases for this month.</p>{% endif %}
         </div>

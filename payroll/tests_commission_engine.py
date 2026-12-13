@@ -579,7 +579,8 @@ class CaseListTests(Base):
         self.assertEqual([(r['ro'], r['case'].case_ref) for r in rows],
                          [('Ann', 'C1'), ('Ben', 'C2'), ('Ben', 'C3')])
         s = sc.ro_bank_summary(rows)
-        self.assertEqual(s['banks'], ['Alpha', 'Bravo'])
+        self.assertEqual(s['acc_banks'], ['Alpha', 'Bravo'])
+        self.assertEqual(s['loan_banks'], [])
         self.assertEqual([(r['ro'], r['cells'], r['total']) for r in s['rows']],
                          [('Ann', [1, 0], 1), ('Ben', [1, 1], 2)])
         self.assertEqual((s['col_totals'], s['total']), ([2, 1], 3))
@@ -591,6 +592,29 @@ class CaseListTests(Base):
         self.assertEqual([x['case'].case_ref for x in r.context['case_rows']], ['C3'])
         r = self.client.get(f'{self.URL}?tab=cases&year=2027&month=3&ro=remote:{self.ben.pk}')
         self.assertEqual(r.context['summary']['total'], 2)
+
+    def test_summary_groups_by_team_leader_with_subtotals(self):
+        tina = self.inhouse('Tina')
+        self.ann.reporting_manager = tina
+        self.ann.save()
+        self.ben.reporting_manager = tina
+        self.ben.save()
+        self.remote('Carl')
+        self.cases([('C4', 'Tina', 'Bravo', 'loan', '2027-03-15', '', '50000'),
+                    ('C5', 'Carl', 'Alpha', 'account', '2027-03-16', '', '')])
+        s = sc.ro_bank_summary(sc.month_cases(2027, 3))
+        self.assertEqual((s['acc_banks'], s['loan_banks']), (['Alpha', 'Bravo'], ['Bravo']))
+        self.assertEqual([g['leader'] for g in s['groups']], ['Tina', 'No team leader'])
+        tina_g = s['groups'][0]
+        self.assertEqual([(m['ro'], m['is_leader'], m['cells']) for m in tina_g['members']],
+                         [('Tina', True, [0, 0, 1]), ('Ann', False, [1, 0, 0]), ('Ben', False, [1, 1, 0])])
+        self.assertEqual((tina_g['subtotal'], tina_g['subtotal_total']), ([2, 1, 1], 4))
+        self.assertEqual((s['col_totals'], s['total']), ([3, 1, 1], 5))
+        self.client.force_login(self.accounts)
+        r = self.client.get(f'{self.URL}?tab=cases&year=2027&month=3')
+        self.assertContains(r, 'Account opening')
+        self.assertContains(r, 'Subtotal: Tina')
+        self.assertContains(r, 'Grand total')
 
     def test_file_upload_only_until_the_tracker_is_connected(self):
         from django.core.files.uploadedfile import SimpleUploadedFile

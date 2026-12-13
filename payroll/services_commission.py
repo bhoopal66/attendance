@@ -1202,14 +1202,60 @@ def month_cases(year, month, person_token_filter='', bank_id=None):
     return rows
 
 
+def _team_leader(person, leader_pks):
+    """The in-house Employee whose team this person is in: themselves when
+    they lead someone on the list, else their reporting manager."""
+    if isinstance(person, Employee) and person.pk in leader_pks:
+        return person
+    return getattr(person, 'reporting_manager', None)
+
+
 def ro_bank_summary(rows):
-    """RO (rows) x bank (columns) case counts with totals, from month_cases."""
-    banks = sorted({r['case'].bank.name for r in rows}, key=str.lower)
-    by_ro = {}
+    """Team leader > RO (rows) x product > bank (columns) case counts, with a
+    subtotal per team and a grand total (bhoopal, 13 Dec 2026).
+
+    Columns: Account opening (one column per bank with an account case), then
+    Loans (one per bank with a loan case), then Total. Rows: one group per
+    team leader (their own cases first, then their team A to Z), each with a
+    subtotal; people with no reporting manager form a last "No team leader"
+    group."""
+    acc, loan = PayoutRate.PRODUCT_ACCOUNT, PayoutRate.PRODUCT_LOAN
+    acc_banks = sorted({r['case'].bank.name for r in rows if r['case'].product == acc}, key=str.lower)
+    loan_banks = sorted({r['case'].bank.name for r in rows if r['case'].product == loan}, key=str.lower)
+    columns = [(acc, b) for b in acc_banks] + [(loan, b) for b in loan_banks]
+    index = {c: i for i, c in enumerate(columns)}
+
+    people = {}
+    counts = {}
     for r in rows:
-        by_ro.setdefault(r['ro'], {}).setdefault(r['case'].bank.name, 0)
-        by_ro[r['ro']][r['case'].bank.name] += 1
-    table = [{'ro': ro, 'cells': [counts.get(b, 0) for b in banks], 'total': sum(counts.values())}
-             for ro, counts in sorted(by_ro.items(), key=lambda kv: kv[0].lower())]
-    col_totals = [sum(t['cells'][i] for t in table) for i in range(len(banks))]
-    return {'banks': banks, 'rows': table, 'col_totals': col_totals, 'total': sum(col_totals)}
+        people[r['token']] = r['case'].person
+        cells = counts.setdefault(r['token'], [0] * len(columns))
+        key = (r['case'].product, r['case'].bank.name)
+        if key in index:
+            cells[index[key]] += 1
+    leader_pks = {getattr(p, 'reporting_manager_id', None) for p in people.values()} - {None}
+
+    groups = {}
+    for tok, person in people.items():
+        lead = _team_leader(person, leader_pks)
+        gkey = lead.pk if lead is not None else None
+        g = groups.setdefault(gkey, {'leader': lead.name if lead is not None else 'No team leader',
+                                     'members': []})
+        is_lead = lead is not None and isinstance(person, Employee) and person.pk == lead.pk
+        g['members'].append({'ro': person.name, 'is_leader': is_lead,
+                             'cells': counts[tok], 'total': sum(counts[tok])})
+
+    def colsum(items):
+        return [sum(m['cells'][i] for m in items) for i in range(len(columns))]
+
+    out = []
+    for gkey, g in sorted(groups.items(), key=lambda kv: (kv[0] is None, kv[1]['leader'].lower())):
+        g['members'].sort(key=lambda m: (not m['is_leader'], m['ro'].lower()))
+        sub = colsum(g['members'])
+        out.append({'leader': g['leader'], 'members': g['members'],
+                    'subtotal': sub, 'subtotal_total': sum(sub)})
+    flat = [m for g in out for m in g['members']]
+    col_totals = colsum(flat)
+    return {'acc_banks': acc_banks, 'loan_banks': loan_banks,
+            'banks': acc_banks + loan_banks, 'groups': out,
+            'rows': flat, 'col_totals': col_totals, 'total': sum(col_totals)}
