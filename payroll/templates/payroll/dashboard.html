@@ -823,8 +823,8 @@ tr.row-npr td:first-child { border-left: 3px solid #d97706; }
 .gp-toggle:hover { text-decoration: underline; }
 .gp-caret { font-size: 0.7rem; line-height: 1; }
 /* Column groups (cgInit): the open/close-all bar above each table. */
-.cg-bar { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; font-size: 0.75rem; color: #78716c; }
-.cg-bar-note { margin-left: 6px; }
+.cg-bar { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; font-size: 0.75rem; color: #6b6a63; }
+.cg-bar-note { margin-right: auto; }
 .cg-bar-btn { background: #fff; border: 1px solid #e1e0d9; border-radius: 6px; padding: 3px 10px; font: inherit; color: #3f3e39; cursor: pointer; }
 .cg-bar-btn:hover { border-color: #f97316; color: #c2410c; }
 .tbl-compact thead .e6-grp-inc { background: #f4f1fd; color: #4a3aa7; }
@@ -1330,35 +1330,26 @@ tr.e6-partial-row { background: #fffcf5; }
 .icon-btn:hover { background: #ede9fe; border-color: #c4b5fd; color: #5b21b6; }
 .icon-btn svg { width: 13px; height: 13px; display: block; }
 
-/* Column groups in the approved template style (bhoopal, 13 Dec 2026):
-   group names in normal case, orange-brown on peach; every cell of a group
-   lightly tinted; an orange rule down both edges of the part that shows;
-   single columns bold on white. The colours come from the palette. */
-.cg-table thead th.cg-in,
-.cg-table thead th.cg-in.e6-grp-gross,
-.cg-table thead th.cg-in.e6-grp-inc,
-.cg-table thead th.cg-in.e6-grp-net,
-#finalTable thead th.cg-in.e6-grp-leave {
-    background: #ffedd5; color: #9a3412; border-top: 0; border-bottom: 1px solid #fed7aa;
-}
-.cg-table thead tr:first-child th.cg-in {
-    text-transform: none; font-size: 0.8rem; font-weight: 700; letter-spacing: 0;
-}
-.cg-table thead tr + tr th.cg-in,
-.cg-table thead tr + tr th.cg-in.e6-sub-gross,
-.cg-table thead tr + tr th.cg-in.e6-sub-net,
-.cg-table thead tr + tr th.cg-in.e6-sub-add,
-#finalTable thead tr + tr th.cg-in.e6-sub-leave { background: #fff7ed; color: #78716c; }
-.cg-table tbody td.cg-in, .cg-table tfoot td.cg-in { background-color: #fffaf5; }
-.cg-table .cg-l { border-left: 2px solid #f97316 !important; }
-.cg-table .cg-r { border-right: 2px solid #f97316 !important; }
-#finalTable.gp-collapsed .gp-total { border-left: 2px solid #f97316 !important; }
-.cg-table thead th[rowspan] { background: #ffffff; color: #1c1917; font-weight: 700; }
-.cg-sign { display: inline-block; width: 0.8em; font-weight: 700; color: #ea580c; }
-/* Bands that are always shown (Net payroll) read like the single columns. */
-.cg-table thead tr:first-child th.e6-grp:not(.cg-in) { background: #ffffff; color: #1c1917; font-weight: 700; border-bottom: 1px solid #e7e5e4; }
-.cg-table thead tr + tr th.e6-sub:not(.cg-in),
-.cg-table thead tr + tr th.e6-sub-net:not(.cg-in) { background: #ffffff; color: #44403c; }
+/* Palette (bhoopal, 13 Dec 2026): every column band is one light grey with a
+   coloured line on top saying what kind of money it holds. Gross green,
+   attendance amber, adjustments/earnings purple, deductions red, net blue,
+   bank submissions teal, information-only paid leave grey. */
+.tbl-compact thead .e6-grp,
+.tbl-compact thead .e6-grp-gross,
+.tbl-compact thead .e6-grp-inc,
+.tbl-compact thead .e6-grp-net,
+#finalTable thead .e6-grp-leave { background: #f5f5f4; color: #44403c; border-top: 3px solid #d97706; border-bottom: 1px solid #e7e5e4; }
+.tbl-compact thead .e6-grp-gross { border-top-color: #16a34a; }
+.tbl-compact thead .e6-grp-inc   { border-top-color: #7c3aed; }
+.tbl-compact thead .e6-grp-net   { border-top-color: #2563eb; }
+.tbl-compact thead .e6-grp[data-cg="ded"]   { border-top-color: #dc2626; }
+.tbl-compact thead .e6-grp[data-cg="banks"] { border-top-color: #0d9488; }
+#finalTable thead .e6-grp-leave  { border-top-color: #a8a29e; }
+.tbl-compact thead .e6-sub,
+.tbl-compact thead .e6-sub-gross,
+.tbl-compact thead .e6-sub-net,
+.tbl-compact thead .e6-sub-add,
+#finalTable thead .e6-sub-leave { background: #fafaf9; color: #78716c; }
 </style>
 <style>
 /* Auto-generated dark-mode overrides — 178 rules */
@@ -2360,7 +2351,7 @@ three shapes.
                                 <th style="width:22px;" rowspan="2"></th>
                                 <th rowspan="2">Employee</th>
                                 <th class="text-center" rowspan="2">Status</th>
-                                <th id="gpGroupHead" class="text-center e6-grp e6-grp-gross cg-in cg-l cg-r" colspan="5" title="Salary structure components. These columns sum to the Gross Total."><button type="button" id="gpToggleBtn" class="gp-toggle" onclick="gpToggleDetail()" aria-expanded="true" title="Show or hide the Basic / Housing / Transport / Other breakdown"><span class="gp-caret cg-sign" aria-hidden="true">&#8722;</span> Gross pay</button></th>
+                                <th id="gpGroupHead" class="text-center e6-grp e6-grp-gross" colspan="5" title="Salary structure components. These columns sum to the Gross Total."><button type="button" id="gpToggleBtn" class="gp-toggle" onclick="gpToggleDetail()" aria-expanded="true" title="Show or hide the Basic / Housing / Transport / Other breakdown"><span class="gp-caret" aria-hidden="true">&#9662;</span> GROSS PAY</button></th>
                                 <th class="text-center e6-grp e6-grp-net" colspan="6" data-cg="net" data-cg-mode="keep" title="Gross pay after attendance scaling — the base the deductions apply to. Split by the currency the employee is actually paid in; the Total column restates all three in AED at this month's exchange rate. Late and Leave sit here to show the attendance already priced into these figures: where they read &quot;in net&quot;, the reduction is inside the Net Payroll amount beside them and is deliberately not deducted a second time.">NET PAYROLL</th>
                                 <th class="text-center e6-grp" colspan="4" data-cg="ded" data-cg-mode="keep" title="Every deduction category, itemized. The Total also counts the Late and Leave columns shown under NET PAYROLL on the rows where those carry a figure — an employee whose salary is not attendance-scaled is charged for the time there. Where those columns read &quot;in net&quot;, nothing is charged and nothing is in this Total.">DEDUCTIONS</th>
                                 <th class="text-center e6-grp e6-grp-inc" colspan="{{ addition_cols_meta|length|add:1 }}" data-cg="add" data-cg-mode="keep" title="Every addition category, itemized. These columns sum exactly to the Total.">ADDITIONS</th>
@@ -3915,25 +3906,9 @@ three shapes.
         return col === ncols ? out : null;
     }
     var css = [];
-    /* Group names read in normal case, as in the approved template:
-       "GROSS PAY" -> "Gross pay". Text inside brackets keeps its own case. */
-    function sentence(txt) {
-        return txt.replace(/^([^(]*)/, function (m) {
-            var t = m.toLowerCase();
-            return t.charAt(0).toUpperCase() + t.slice(1);
-        });
-    }
     document.querySelectorAll('table[id]').forEach(function (table) {
         var heads = table.querySelectorAll('thead th[data-cg]');
         if (!heads.length || !table.tHead || table.tHead.rows.length < 2) return;
-        table.classList.add('cg-table');
-        if (table.id === 'finalTable') {
-            table.querySelectorAll('.gp-col').forEach(function (c) {
-                c.classList.add('cg-in');
-                if (c.classList.contains('grp-edge')) c.classList.add('cg-l');
-                if (c.classList.contains('gp-total')) c.classList.add('cg-r');
-            });
-        }
         var row0 = table.tHead.rows[0], row1 = table.tHead.rows[1];
         var tid = table.id, groups = [], col = 0, sub = 0;
         Array.prototype.forEach.call(row0.cells, function (th) {
@@ -3961,30 +3936,19 @@ three shapes.
             var abbrs = g.subs.map(function (h) { return h.dataset.cgAbbr || ''; });
             var hide = g.mode === 'keep' ? g.n - 1 : g.n;
             g.subs.forEach(function (h, i) { if (i < hide) h.classList.add(dcls); });
-            /* Template look: every cell of a group is tinted, with an orange
-               rule down both edges of whatever part of it is showing. */
-            function edges(c, i) {
-                c.classList.add('cg-in');
-                if (i === 0) c.classList.add('cg-l');
-                if (i === g.n - 1) c.classList.add('cg-r');
-                if (g.mode === 'keep' && i === g.n - 1) c.classList.add('cg-kl-' + g.key);
-            }
-            g.subs.forEach(edges);
-            g.th.classList.add('cg-in', 'cg-l', 'cg-r');
             if (g.mode !== 'keep') {
                 var sh = document.createElement('th');
-                sh.className = 'text-right e6-sub grp-edge cg-in cg-l cg-r ' + xcls;
+                sh.className = 'text-right e6-sub grp-edge ' + xcls;
                 sh.textContent = g.th.dataset.cgLabel || 'Total';
                 row1.insertBefore(sh, g.subs[0]);
             }
             maps.forEach(function (p) {
                 var tr = p[0], cells = p[1].slice(g.start, g.start + g.n);
                 cells.forEach(function (c, i) { if (c && i < hide) c.classList.add(dcls); });
-                cells.forEach(function (c, i) { if (c) edges(c, i); });
                 if (g.mode === 'keep' || cells.some(function (c) { return !c; })) return;
                 var isFoot = tr.parentNode.tagName === 'TFOOT';
                 var td = document.createElement('td');
-                td.className = 'text-right num grp-edge cg-in cg-l cg-r ' + xcls;
+                td.className = 'text-right num grp-edge ' + xcls;
                 if (g.mode === 'list') {
                     var parts = [];
                     cells.forEach(function (c, i) {
@@ -4020,21 +3984,19 @@ three shapes.
             });
             css.push('#' + tid + '.cgc-' + g.key + ' .' + dcls + '{display:none}');
             css.push('#' + tid + ':not(.cgc-' + g.key + ') .' + xcls + '{display:none}');
-            css.push('#' + tid + '.cgc-' + g.key + ' .cg-kl-' + g.key + '{border-left:2px solid #f97316}');
 
-            var label = sentence(g.th.textContent.trim());
+            var label = g.th.innerHTML;
             g.th.innerHTML = '';
             var btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'gp-toggle';
-            btn.innerHTML = '<span class="gp-caret cg-sign" aria-hidden="true"></span> ';
-            btn.appendChild(document.createTextNode(label));
+            btn.innerHTML = '<span class="gp-caret" aria-hidden="true"></span> ' + label;
             g.th.appendChild(btn);
             g.apply = function (open) {
                 table.classList.toggle('cgc-' + g.key, !open);
                 g.th.colSpan = open ? g.n : 1;
                 btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-                btn.querySelector('.gp-caret').textContent = open ? '\u2212' : '+';
+                btn.querySelector('.gp-caret').innerHTML = open ? '&#9662;' : '&#9656;';
                 btn.title = open ? 'Close this group to its summary' : 'Open this group to see every column';
             };
             g.storeKey = 'pdCG:' + tid + ':' + g.key;
@@ -4042,11 +4004,8 @@ three shapes.
                 var open = table.classList.contains('cgc-' + g.key);
                 g.apply(open);
                 store(g.storeKey, open ? '1' : '0');
-                if (table._cgCount) table._cgCount();
             });
-            /* Open by default, so the table looks as it always has until
-               someone closes a group (bhoopal, 13 Dec 2026). */
-            g.apply(store(g.storeKey) !== '0');
+            g.apply(store(g.storeKey) === '1');
         });
 
         /* One bar per table to open or close all of its groups at once. On
@@ -4055,26 +4014,7 @@ three shapes.
         if (wrap && groups.length) {
             var bar = document.createElement('div');
             bar.className = 'cg-bar';
-            var note = document.createElement('span');
-            note.className = 'cg-bar-note';
-            var total = 0;
-            var r0 = table.tHead.rows[0], r1 = table.tHead.rows[1];
-            Array.prototype.forEach.call(r0.cells, function (c) { if ((c.rowSpan || 1) >= 2) total += 1; });
-            Array.prototype.forEach.call(r1.cells, function (c) {
-                if (!/\bcg-x-/.test(c.className)) total += 1;
-            });
-            table._cgCount = function () {
-                var shown = 0;
-                [r0, r1].forEach(function (r) {
-                    Array.prototype.forEach.call(r.cells, function (c) {
-                        if (r === r0 && (c.rowSpan || 1) < 2) return;
-                        if (getComputedStyle(c).display !== 'none') shown += 1;
-                    });
-                });
-                note.textContent = shown >= total
-                    ? 'All ' + total + ' columns showing, same as today.'
-                    : shown + ' of ' + total + ' columns showing. Click a group name to open it.';
-            };
+            bar.innerHTML = '<span class="cg-bar-note">Column groups are closed to their totals. Click a group header to open it.</span>';
             [['Open all groups', true], ['Close all groups', false]].forEach(function (b) {
                 var x = document.createElement('button');
                 x.type = 'button';
@@ -4086,22 +4026,10 @@ three shapes.
                         _gpApply(b[1]);
                         store('pdGrossPayExpanded', b[1] ? '1' : '0');
                     }
-                    table._cgCount();
                 });
                 bar.appendChild(x);
             });
-            bar.appendChild(note);
             wrap.parentNode.insertBefore(bar, wrap);
-            /* The Summary table's Gross Pay toggle has its own handler; recount
-               after any header click, once that handler has run. */
-            table.tHead.addEventListener('click', function () { setTimeout(table._cgCount, 0); });
-            var recount = function () { table._cgCount(); };
-            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', recount);
-            else recount();
-            /* A hidden tab measures nothing, so count again when it's shown. */
-            document.addEventListener('click', function (e) {
-                if (e.target.closest && e.target.closest('.tab-btn')) setTimeout(recount, 0);
-            });
         }
     });
     if (css.length) {
@@ -4243,7 +4171,7 @@ function _gpApply(expanded) {
     if (btn) {
         btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
         var caret = btn.querySelector('.gp-caret');
-        if (caret) caret.textContent = expanded ? '\u2212' : '+';
+        if (caret) caret.innerHTML = expanded ? '&#9662;' : '&#9656;';
         btn.title = expanded
             ? 'Hide the Basic / Housing / Transport / Other breakdown'
             : 'Show the Basic / Housing / Transport / Other breakdown';
@@ -4259,8 +4187,8 @@ function gpToggleDetail() {
 }
 
 (function gpInit() {
-    var expanded = true;
-    try { expanded = localStorage.getItem(GP_STORE_KEY) !== '0'; } catch (e) {}
+    var expanded = false;
+    try { expanded = localStorage.getItem(GP_STORE_KEY) === '1'; } catch (e) {}
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', function () { _gpApply(expanded); });
     } else {
