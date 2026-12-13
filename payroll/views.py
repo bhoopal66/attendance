@@ -922,6 +922,15 @@ def _attach_gross_breakdown(row, period_end):
         row['estimated_reason'] = ''
 
 
+# First payroll month in which a fixed-salary Sales person is paid commission
+# on their sales on top of the salary (bhoopal, 13 Dec 2026).
+FIXED_SALARY_COMMISSION_FROM = (2026, 12)
+
+
+def fixed_salary_commission_applies(year, month):
+    return (year, month) >= FIXED_SALARY_COMMISSION_FROM
+
+
 def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None, total_holidays=0, period_start=None, period_end=None):
     """Build a payroll data row for a sales employee (commission-only, no attendance deductions).
     Fixed salary employees get attendance-based salary instead of commission."""
@@ -1065,7 +1074,13 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
         al_compensation, al_days, al_extra_deduction = _sales_annual_leave_compensation(
             emp, emp_type, year, month, _ms, _me, daily_rate, _unemployed
         )
-        net_payroll = round(base_salary + al_compensation - al_extra_deduction + incentives - reductions, 2)
+        # A fixed-salary person who makes a sale earns that month's commission
+        # on top, worked out the same way as for salespeople (bhoopal, 13 Dec
+        # 2026), from FIXED_SALARY_COMMISSION_FROM. Before that the counts
+        # were kept for record only, and months already paid keep that.
+        commission_paid = commission if fixed_salary_commission_applies(year, month) else 0.0
+        net_payroll = round(base_salary + al_compensation - al_extra_deduction + incentives
+                            + commission_paid - reductions, 2)
 
         return {
             'employee': emp,
@@ -1073,6 +1088,8 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             'display_type': display_type,
             'currency': emp.currency,
             'is_fixed_salary': True,
+            'fixed_commission_paid': commission_paid > 0,
+            'commission_earned': round(commission, 2),
             'salary': round(salary, 2),
             'daily_rate': round(daily_rate, 2),
             'absent_days': absent_days,
@@ -1095,6 +1112,8 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
             'annual_leave_days': al_days,
             'base_salary': base_salary,
             'bank_counts_list': bank_counts_list,
+            # From Dec 2026 this is paid (in net_payroll); before, it was the
+            # record-only figure the column always showed.
             'commission': round(commission, 2),
             'incentives': round(incentives, 2),
             'reductions': round(reductions, 2),
@@ -3448,7 +3467,10 @@ def download_payslip(request, emp_type, emp_id):
         housing_full = 0.0
         transport_full = 0.0
         phone_full = 0.0
-        commission = 0.0 if snap.get('is_fixed_salary') else snap.get('commission', 0.0)
+        # A fixed-salary row's commission was record-only until it began to
+        # be paid (fixed_commission_paid, 13 Dec 2026).
+        commission = (0.0 if snap.get('is_fixed_salary') and not snap.get('fixed_commission_paid')
+                      else snap.get('commission', 0.0))
         incentives = snap.get('incentives', 0.0)
         cat = snap.get('deductions_breakdown', {})
         advance_ded = round(cat.get('advance', 0.0), 2)
@@ -3526,7 +3548,8 @@ def download_payslip(request, emp_type, emp_id):
             period_start=period_start, period_end=period_end,
         )
         incentives = payroll['incentives']
-        commission = 0.0 if payroll.get('is_fixed_salary') else payroll['commission']
+        commission = (0.0 if payroll.get('is_fixed_salary') and not payroll.get('fixed_commission_paid')
+                      else payroll['commission'])
         reductions = payroll['reductions']
         absent_days_display = payroll.get('absent_days', 0)
         raw_salary = payroll.get('salary', 0.0)
@@ -6718,6 +6741,7 @@ def _paid_salary_engine(actor, year, month, emp_list, *, amount_by_key=None,
             'late_half_days': row.get('late_half_days', 0),
             'present_days': row.get('present_days'),
             'is_fixed_salary_attendance': row.get('is_fixed_salary', False),
+            'fixed_commission_paid': row.get('fixed_commission_paid', False),
             'is_attendance_based': row.get('is_attendance_based', False),
             # Payroll line items
             'net_payroll': payroll_net,
