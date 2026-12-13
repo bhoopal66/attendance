@@ -11,6 +11,43 @@
     {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
     {% if contest.status == 'posted' %}<div class="tp-msg ok">Posted to payroll by {{ contest.posted_by }} on {{ contest.posted_at|date:"d M Y H:i" }}. Each award is an Other Addition in the payroll month shown below.</div>{% endif %}
 
+    <div class="tp-card">
+        <div class="tp-head">Calculation rule</div>
+        <div class="tp-body">
+            <p><strong>{{ rule_text }}</strong></p>
+            <p class="tp-muted">{% if contest.approved_by %}Approved by {{ contest.approved_by }} on {{ contest.approved_at|date:"d M Y H:i" }}.{% elif contest.status == 'draft' %}Waiting for approval. Accounts sets the rule and the awards; an admin with the Approvals section or a super admin who did not create or change it approves; then Accounts (not the approver) posts it to payroll.{% endif %}
+            {% if contest.prepared_by %} Last changed by {{ contest.prepared_by }}.{% endif %}</p>
+            {% if contest.status == 'draft' %}
+            <form method="post">
+                {% csrf_token %}<input type="hidden" name="action" value="rule">
+                <div class="tp-grid">
+                    <div class="tp-field"><label for="basis">Calculated as</label>
+                        <select id="basis" name="basis">{% for k, v in bases %}<option value="{{ k }}"{% if contest.rule_basis == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+                    <div class="tp-field"><label for="value">Amount (AED) or %</label><input type="number" step="0.001" min="0" id="value" name="value" value="{{ contest.rule_value|default_if_none:'' }}"></div>
+                    <div class="tp-field"><label for="amount_inr">INR amount (optional)</label><input type="number" step="0.01" min="0" id="amount_inr" name="amount_inr" value="{{ contest.rule_amount_inr|default_if_none:'' }}"></div>
+                    <div class="tp-field"><label for="amount_npr">NPR amount (optional)</label><input type="number" step="0.01" min="0" id="amount_npr" name="amount_npr" value="{{ contest.rule_amount_npr|default_if_none:'' }}"></div>
+                    <div class="tp-field"><label for="min_cases">Minimum cases to qualify</label><input type="number" min="0" id="min_cases" name="min_cases" value="{{ contest.min_cases }}"></div>
+                    <div class="tp-field"><label for="product">Product</label>
+                        <select id="product" name="product"><option value="">Account opening and loans</option>{% for k, v in products %}<option value="{{ k }}"{% if contest.rule_product == k %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+                    <div class="tp-field" style="grid-column:span 3;"><label>Banks (none ticked = every bank)</label>
+                        <div>{% for b in banks %}<label style="margin-right:12px;white-space:nowrap;"><input type="checkbox" name="banks" value="{{ b.id }}"{% if b.id in contest.rule_bank_ids %} checked{% endif %}> {{ b.name }}</label>{% endfor %}</div></div>
+                </div>
+                <div style="margin-top:12px;"><button class="tp-btn" type="submit">Save rule</button>
+                <span class="tp-muted">Cases are counted from {{ contest.start_date|date:"d M Y" }} to {{ contest.end_date|date:"d M Y" }}. INR/NPR staff get the INR/NPR amount if given, else the AED amount converted at the month's rate.</span></div>
+            </form>
+            {% if contest.rule_basis != 'manual' %}
+            <form method="post" style="margin-top:10px;">{% csrf_token %}<input type="hidden" name="action" value="calculate">
+                <button class="tp-btn" type="submit">Calculate awards from cases</button>
+                <span class="tp-muted">Replaces the awards not yet posted.</span></form>
+            {% endif %}
+            {% if awards and not contest.approved_by %}
+            <form method="post" style="margin-top:10px;">{% csrf_token %}<input type="hidden" name="action" value="approve">
+                <button class="tp-btn" type="submit">Approve awards</button></form>
+            {% endif %}
+            {% endif %}
+        </div>
+    </div>
+
     {% if contest.status == 'draft' %}
     <div class="tp-card">
         <div class="tp-head">Add an award</div>

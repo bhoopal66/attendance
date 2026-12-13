@@ -1,0 +1,260 @@
+{% extends 'attendance/base.html' %}
+{% load humanize %}
+{% block title %}Business Rules · Taamul People{% endblock %}
+{% block page_title %}Business Rules{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}
+<style>
+    .br-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px; }
+    .br-tab { padding:8px 14px; border-radius:8px; font-size:0.82rem; font-weight:600; text-decoration:none;
+              color:#1c1917; background:#fff; border:1px solid #e7e5e4; }
+    .br-tab.on { background:var(--primary-color); color:#fff; border-color:var(--primary-color); }
+    .br-badge { display:inline-block; min-width:18px; padding:0 6px; margin-left:4px; border-radius:999px;
+                background:#fef3c7; color:#92400e; font-size:0.7rem; text-align:center; }
+    .br-tab.on .br-badge { background:#fff; color:#9a3412; }
+    .br-inline { display:inline-flex; gap:6px; align-items:center; margin:0; }
+    .br-inline input[type=text] { padding:5px 8px; border:1px solid #d6d3d1; border-radius:6px; font-size:0.78rem; }
+    .tp-pill.pending, .tp-pill.draft { background:#fef3c7; color:#92400e; }
+    .tp-pill.checked { background:#ede9fe; color:#5b21b6; }
+    .tp-pill.approved, .tp-pill.accepted { background:#ccfbf1; color:#115e59; }
+    .tp-pill.rejected { background:#fee2e2; color:#991b1b; }
+    .tp-pill.superseded { background:#f5f5f4; color:#57534e; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Business Rules</h1>
+    <p class="tp-sub">Every rule that decides commission, incentives and awards, in one place. Accounts proposes a change or runs a calculation; a second person checks or approves it; nothing reaches payroll until it is approved. Every step is kept in the audit log.</p>
+
+    <div class="br-tabs">
+        {% for key, label in tabs %}
+        <a class="br-tab {% if key == tab %}on{% endif %}" href="?tab={{ key }}&year={{ year }}&month={{ month }}">{{ label }}{% for k, n in counts.items %}{% if k == key and n %}<span class="br-badge">{{ n }}</span>{% endif %}{% endfor %}</a>
+        {% endfor %}
+    </div>
+    {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
+    {% if ok %}<div class="tp-msg ok">{{ ok }}</div>{% endif %}
+
+    {% if tab == 'rates' or tab == 'cases' or tab == 'statements' %}
+    <form method="get" class="br-inline" style="margin-bottom:14px;">
+        <input type="hidden" name="tab" value="{{ tab }}">
+        <label class="tp-muted">Payroll month</label>
+        <select name="month">{% for i, n in months %}<option value="{{ i }}"{% if i == month %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+        <select name="year">{% for yy in years %}<option{% if yy == year %} selected{% endif %}>{{ yy }}</option>{% endfor %}</select>
+        <button class="tp-btn secondary" type="submit">Show</button>
+    </form>
+    {% endif %}
+
+    {% if tab == 'rates' %}
+    <div class="tp-card">
+        <div class="tp-head">Rates in force for {{ month_name }} {{ year }}</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Bank</th><th>Account opening</th><th>Loan</th></tr>
+                {% for b, acc, loan in current_rows %}
+                <tr><td>{{ b.name }}</td>
+                    <td>{% if acc %}{{ acc.summary }}<div class="tp-muted">from {{ acc.effective_month|stringformat:"02d" }}/{{ acc.effective_year }}, {{ acc.get_pay_on_display|lower }}</div>{% else %}<span class="tp-muted">No rate: cases can't be priced</span>{% endif %}</td>
+                    <td>{% if loan %}{{ loan.summary }}<div class="tp-muted">from {{ loan.effective_month|stringformat:"02d" }}/{{ loan.effective_year }}, {{ loan.get_pay_on_display|lower }}</div>{% else %}<span class="tp-muted">No rate</span>{% endif %}</td></tr>
+                {% empty %}<tr><td colspan="3" class="tp-muted">No banks yet. Add them on the <a href="/payroll/banks/">Banks</a> page.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+
+    {% if pending %}
+    <div class="tp-card">
+        <div class="tp-head">Waiting for approval</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Rate</th><th>Reason</th><th>Proposed by</th><th></th></tr>
+                {% for r in pending %}
+                <tr><td>{{ r }}</td><td>{{ r.reason }}</td><td>{{ r.created_by }}<div class="tp-muted">{{ r.created_at|date:"d M Y H:i" }}</div></td>
+                    <td>{% if can_approve and r.created_by != user_name %}
+                        <form method="post" class="br-inline">{% csrf_token %}<input type="hidden" name="tab" value="rates"><input type="hidden" name="id" value="{{ r.pk }}">
+                            <button class="tp-btn" name="action" value="approve_rate">Approve</button>
+                            <input type="text" name="note" placeholder="Reason to reject">
+                            <button class="tp-btn danger" name="action" value="reject_rate">Reject</button></form>
+                        {% else %}<span class="tp-muted">Another approver decides</span>{% endif %}</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="tp-card">
+        <div class="tp-head">Propose a rate</div>
+        <form class="tp-body" method="post">
+            {% csrf_token %}<input type="hidden" name="tab" value="rates"><input type="hidden" name="action" value="add_rate">
+            <div class="tp-grid">
+                <div class="tp-field"><label for="bank">Bank</label><select id="bank" name="bank" required>{% for b in banks %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}</select></div>
+                <div class="tp-field"><label for="product">Product</label><select id="product" name="product">{% for k, v in products %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+                <div class="tp-field"><label for="pay_on">Paid</label><select id="pay_on" name="pay_on">{% for k, v in pay_on %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+                <div class="tp-field"><label for="effective">From payroll month</label><input type="month" id="effective" name="effective" required></div>
+                <div class="tp-field"><label for="amount_aed">Per account, AED</label><input type="number" step="0.01" min="0" id="amount_aed" name="amount_aed"></div>
+                <div class="tp-field"><label for="amount_inr">Per account, INR</label><input type="number" step="0.01" min="0" id="amount_inr" name="amount_inr"></div>
+                <div class="tp-field"><label for="amount_npr">Per account, NPR</label><input type="number" step="0.01" min="0" id="amount_npr" name="amount_npr"></div>
+                <div class="tp-field"><label for="percent">Loan: % of amount disbursed</label><input type="number" step="0.001" min="0" max="100" id="percent" name="percent"></div>
+                <div class="tp-field" style="grid-column:span 2;"><label for="reason">Reason</label><input type="text" id="reason" name="reason" maxlength="255" required placeholder="e.g. Bank's new payout letter, Dec 2026"></div>
+            </div>
+            <div style="margin-top:14px;"><button class="tp-btn" type="submit">Propose rate</button>
+                <span class="tp-muted">Account opening pays the amount in the employee's currency; a loan pays the % of the AED amount disbursed, converted at the month's rate. The rate applies once someone else approves it. Earlier months keep their rates.</span></div>
+        </form>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">History</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Rate</th><th>Status</th><th>Proposed</th><th>Decided</th></tr>
+                {% for r in history %}
+                <tr><td>{{ r }}<div class="tp-muted">{{ r.reason }}</div></td><td><span class="tp-pill {{ r.status }}">{{ r.get_status_display }}</span></td>
+                    <td>{{ r.created_by }}<div class="tp-muted">{{ r.created_at|date:"d M Y" }}</div></td>
+                    <td>{{ r.decided_by }}<div class="tp-muted">{{ r.decided_at|date:"d M Y" }} {{ r.decision_note }}</div></td></tr>
+                {% empty %}<tr><td colspan="4" class="tp-muted">No rates yet.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if tab == 'targets' %}
+    <div class="tp-msg info">Targets are set on the <a href="/payroll/targets/">Sales Targets</a> page and take effect once approved here. Cases above the target are paid at each bank's rate.</div>
+    <div class="tp-card">
+        <div class="tp-head">Target plans</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>From</th><th>Rule</th><th>Status</th><th>Proposed by</th><th></th></tr>
+                {% for p, groups in plans %}
+                <tr><td>{{ p.effective_month|stringformat:"02d" }}/{{ p.effective_year }}</td>
+                    <td>M1 {{ p.m1_approvals }} appr + {{ p.m1_submissions }} subs; M2 {{ p.m2_approvals }} + {{ p.m2_submissions }}; M3+ {% for g in groups %}{{ g.approvals }} {{ g.label }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+                    <td><span class="tp-pill {{ p.status }}">{{ p.get_status_display }}</span><div class="tp-muted">{{ p.decided_by }} {{ p.decision_note }}</div></td>
+                    <td>{{ p.created_by }}</td>
+                    <td>{% if p.status == 'pending' %}{% if can_approve and p.created_by != user_name %}
+                        <form method="post" class="br-inline">{% csrf_token %}<input type="hidden" name="tab" value="targets"><input type="hidden" name="id" value="{{ p.pk }}">
+                            <button class="tp-btn" name="action" value="approve_target">Approve</button>
+                            <input type="text" name="note" placeholder="Reason to reject">
+                            <button class="tp-btn danger" name="action" value="reject_target">Reject</button></form>
+                        {% else %}<span class="tp-muted">Another approver decides</span>{% endif %}{% endif %}</td></tr>
+                {% empty %}<tr><td colspan="5" class="tp-muted">No target plans: the defaults apply.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if tab == 'contests' %}
+    <div class="tp-msg info">Create a contest, award or incentive on the <a href="/payroll/contests/">Contests &amp; Awards</a> page, then open it to set its calculation rule (fixed amount, per case, % of loans, or % of commission; from-to dates; which banks; minimum cases).</div>
+    <div class="tp-card">
+        <div class="tp-head">Contests, awards and incentives</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Name</th><th>Rule</th><th>Awards</th><th>Status</th></tr>
+                {% for c, text in contests %}
+                <tr><td><a href="/payroll/contests/{{ c.pk }}/">{{ c.name }}</a><div class="tp-muted">{{ c.get_kind_display }}</div></td>
+                    <td>{{ text }}</td><td>{{ c.awards.count }}</td>
+                    <td><span class="tp-pill {{ c.status }}">{{ c.get_status_display }}</span>
+                        <div class="tp-muted">{% if c.approved_by %}Approved by {{ c.approved_by }}{% elif c.status == 'draft' %}Not approved yet{% endif %}</div></td></tr>
+                {% empty %}<tr><td colspan="4" class="tp-muted">No contests yet.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if tab == 'cases' %}
+    <div class="tp-card">
+        <div class="tp-head">Bring in cases</div>
+        <div class="tp-body">
+            <form method="post" class="br-inline">{% csrf_token %}<input type="hidden" name="tab" value="cases"><input type="hidden" name="action" value="tracker_import">
+                <input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ month }}">
+                <button class="tp-btn" type="submit"{% if not tracker %} disabled{% endif %}>Import {{ month_name }} {{ year }} from the Submission Tracker</button>
+                {% if not tracker %}<span class="tp-muted">Not connected yet: needs the tracker's address and key in the server .env.</span>{% endif %}</form>
+            <form method="post" enctype="multipart/form-data" style="margin-top:14px;" class="br-inline">{% csrf_token %}<input type="hidden" name="tab" value="cases"><input type="hidden" name="action" value="upload_cases">
+                <input type="file" name="file" accept=".csv,.xlsx" required>
+                <button class="tp-btn secondary" type="submit">Upload a file</button></form>
+            <p class="tp-muted" style="margin-top:8px;">Columns: {{ columns }}. Product is account or loan; loan_amount is the AED amount disbursed. Every import waits until an approver who didn't import it accepts it. A changed case that already counts keeps its old values until then.</p>
+        </div>
+    </div>
+    <div class="tp-card">
+        <div class="tp-head">Imports</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Import</th><th>Cases</th><th>Status</th><th>By</th><th></th></tr>
+                {% for u in uploads %}
+                <tr><td>{{ u.file_name }}<div class="tp-muted">{{ u.uploaded_at|date:"d M Y H:i" }}{% if u.pending_changes %} · {{ u.pending_changes|length }} change(s) to counted cases{% endif %}{% if u.problems %} · {{ u.problems|length }} problem row(s): {{ u.problems|slice:":3"|join:"; " }}{% endif %}</div></td>
+                    <td>{{ u.rows }}</td>
+                    <td><span class="tp-pill {{ u.status }}">{{ u.get_status_display }}</span><div class="tp-muted">{{ u.decided_by }} {{ u.decision_note }}</div></td>
+                    <td>{{ u.uploaded_by }}</td>
+                    <td>{% if u.status == 'pending' %}{% if can_approve and u.uploaded_by != user_name %}
+                        <form method="post" class="br-inline">{% csrf_token %}<input type="hidden" name="tab" value="cases"><input type="hidden" name="id" value="{{ u.pk }}">
+                            <button class="tp-btn" name="action" value="accept_upload">Accept</button>
+                            <input type="text" name="note" placeholder="Reason to reject">
+                            <button class="tp-btn danger" name="action" value="reject_upload">Reject</button></form>
+                        {% else %}<span class="tp-muted">Another approver decides</span>{% endif %}{% endif %}</td></tr>
+                {% empty %}<tr><td colspan="5" class="tp-muted">No imports yet.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+    <div class="tp-card">
+        <div class="tp-head">Cases approved in {{ month_name }} {{ year }}</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Case</th><th>Employee</th><th>Bank</th><th>Product</th><th>Approved</th><th>Funded</th><th class="num">Loan AED</th><th>Counts</th></tr>
+                {% for c in cases %}
+                <tr><td>{{ c.case_ref }}</td><td>{{ c.person.name }}</td><td>{{ c.bank.name }}</td><td>{{ c.get_product_display }}</td>
+                    <td>{{ c.approved_on|date:"d M" }}</td><td>{{ c.funded_on|date:"d M"|default:"-" }}</td>
+                    <td class="num">{% if c.loan_amount %}{{ c.loan_amount|floatformat:2|intcomma }}{% endif %}</td>
+                    <td>{% if c.counts %}Yes{% else %}<span class="tp-muted">Waiting</span>{% endif %}</td></tr>
+                {% empty %}<tr><td colspan="8" class="tp-muted">No cases for this month.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if tab == 'statements' %}
+    <div class="tp-card">
+        <div class="tp-head">Commission statements, {{ month_name }} {{ year }}</div>
+        <div class="tp-body">
+            <form method="post" class="br-inline">{% csrf_token %}<input type="hidden" name="tab" value="statements"><input type="hidden" name="action" value="prepare">
+                <input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ month }}">
+                <button class="tp-btn" type="submit"{% if prepare_block %} disabled title="{{ prepare_block }}"{% endif %}>Calculate statements</button>
+                <span class="tp-muted">Accounts calculates; HR checks; a super admin approves. Payroll's Commission columns use a person's figure only once it is approved; until then today's count-based figure shows.</span></form>
+        </div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Employee</th><th class="num">Commission</th><th>Cases</th><th>Status</th><th>Signed</th><th></th></tr>
+                {% for s in statements %}
+                <tr><td><a href="/payroll/business-rules/statement/{{ s.pk }}/">{{ s.person.name }}</a>{% if s.warnings %}<div class="tp-muted">{{ s.warnings|length }} note(s)</div>{% endif %}</td>
+                    <td class="num">{{ s.currency }} {{ s.commission|floatformat:2|intcomma }}</td>
+                    <td>{{ s.cases_paid }} paid of {{ s.cases_counted }}</td>
+                    <td><span class="tp-pill {{ s.status }}">{{ s.get_status_display }}</span></td>
+                    <td class="tp-muted">Prepared {{ s.prepared_by }}{% if s.checked_by %}<br>Checked {{ s.checked_by }}{% endif %}{% if s.approved_by %}<br>Approved {{ s.approved_by }}{% endif %}</td>
+                    <td><form method="post" class="br-inline">{% csrf_token %}<input type="hidden" name="tab" value="statements"><input type="hidden" name="id" value="{{ s.pk }}">
+                        <input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ month }}">
+                        {% if s.status == 'draft' and not s.check_block %}<button class="tp-btn" name="action" value="check">HR check</button>{% endif %}
+                        {% if s.status == 'checked' and not s.approve_block %}<button class="tp-btn" name="action" value="approve">Approve</button>{% endif %}
+                        {% if s.status != 'draft' %}<input type="text" name="note" placeholder="Reason"><button class="tp-btn danger" name="action" value="send_back">Send back</button>{% endif %}
+                    </form></td></tr>
+                {% empty %}<tr><td colspan="6" class="tp-muted">No statements for this month yet.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if tab == 'controls' %}
+    <div class="tp-card">
+        <div class="tp-head">Who does what</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Action</th><th>Made by</th><th>Checked by</th><th>Approved by</th><th>Enforced in</th></tr>
+                {% for a, mk, ck, ap, where in matrix %}
+                <tr><td>{{ a }}</td><td>{{ mk }}</td><td>{{ ck }}</td><td>{{ ap }}</td><td class="tp-muted">{{ where }}</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+        <div class="tp-body tp-muted">For everyone: nobody approves their own change or their own pay; nobody signs two steps of one statement; months that are approved, frozen or paid can't change; every step is in the audit log.</div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

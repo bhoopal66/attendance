@@ -188,7 +188,16 @@ class TargetPlanTests(TestCase):
                     m2_submissions=5, extra_account_rate='', note='')
         data.update(self._default_rules() if rules is None else rules)
         data.update(over)
-        return self.client.post('/payroll/targets/', data)
+        r = self.client.post('/payroll/targets/', data)
+        # Maker-checker (bhoopal, 13 Dec 2026): a saved target applies only
+        # once a second approver accepts it on the Business Rules page.
+        from payroll.models import TargetPlan
+        from payroll.services_commission import decide_target_plan
+        checker = User.objects.filter(username='checker2').first() or \
+            User.objects.create_superuser('checker2', 'c2@x.com', 'pw')
+        for plan in TargetPlan.objects.filter(status='pending'):
+            decide_target_plan(plan, checker, True)
+        return r
 
     def test_page_prefills_default_rules_with_banks_ticked(self):
         r = self.client.get('/payroll/targets/')
@@ -274,6 +283,16 @@ class ContestTests(TestCase):
         self.assertEqual(r.status_code, 302)
         return self.Contest.objects.get()
 
+    def _approve(self, contest):
+        # Maker-checker (bhoopal, 13 Dec 2026): awards are approved by a
+        # second person before Accounts posts them.
+        from payroll.services_commission import approve_contest
+        checker = User.objects.filter(username='checker3').first() or \
+            User.objects.create_superuser('checker3', 'c3@x.com', 'pw')
+        contest.refresh_from_db()
+        if not contest.approved_by and contest.status == 'draft' and contest.awards.exists():
+            approve_contest(contest, checker)
+
     def test_end_before_start_refused(self):
         r = self.client.post('/payroll/contests/', {'name': 'x', 'kind': 'award',
                              'start_date': '2027-02-01', 'end_date': '2027-01-01'})
@@ -286,6 +305,7 @@ class ContestTests(TestCase):
         self.client.post(url, {'action': 'add', 'person': f'inhouse:{self.inh.pk}', 'amount': '250'})
         # In-house employee already paid for February: their award goes to March.
         self.Paid.objects.create(employee=self.inh, year=2027, month=2, final_salary=Decimal('1'), snapshot={}, paid_at=datetime.datetime(2027, 3, 1, tzinfo=datetime.timezone.utc))
+        self._approve(c)
         self.client.post(url, {'action': 'post'})
         c.refresh_from_db()
         self.assertEqual(c.status, 'posted')
@@ -300,9 +320,11 @@ class ContestTests(TestCase):
         c = self._create()
         url = f'/payroll/contests/{c.pk}/'
         self.client.post(url, {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '100'})
+        self._approve(c)
         self.client.post(url, {'action': 'post'})
         r = self.client.post(url, {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '100'})
         self.assertContains(r, 'already posted')
+        self._approve(c)
         self.client.post(url, {'action': 'post'})
         self.assertEqual(self.DeductionEntry.objects.count(), 1)
 
@@ -312,6 +334,7 @@ class ContestTests(TestCase):
         c = self._create()
         url = f'/payroll/contests/{c.pk}/'
         self.client.post(url, {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '100'})
+        self._approve(c)
         self.client.post(url, {'action': 'post'})
         e = self.DeductionEntry.objects.get(remote_employee=self.rem)
         self.assertEqual((e.start_year, e.start_month), (2027, 3))
@@ -322,6 +345,7 @@ class ContestTests(TestCase):
         self.inh.save()
         url2 = f'/payroll/contests/{c2.pk}/'
         self.client.post(url2, {'action': 'add', 'person': f'inhouse:{self.inh.pk}', 'amount': '50'})
+        self._approve(c2)
         r = self.client.post(url2, {'action': 'post'})
         self.assertContains(r, 'final settlement')
         c2.refresh_from_db()

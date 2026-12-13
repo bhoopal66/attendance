@@ -755,6 +755,8 @@ def check_refusal(user, stmt):
         return 'You prepared this statement, so someone else must check it.'
     if wf.own_record(user, stmt.person):
         return wf.OWN_RECORD_MSG
+    if _closed(stmt.person, stmt.year, stmt.month):
+        return 'This payroll month is already approved, frozen or paid; it cannot change.'
     return None
 
 
@@ -768,6 +770,8 @@ def approve_refusal(user, stmt):
         return 'You already signed this statement, so someone else must approve it.'
     if wf.own_record(user, stmt.person):
         return wf.OWN_RECORD_MSG
+    if _closed(stmt.person, stmt.year, stmt.month):
+        return 'This payroll month is already approved, frozen or paid; it cannot change.'
     return None
 
 
