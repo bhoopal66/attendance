@@ -27,6 +27,11 @@ class MarkApprovalTests(TestCase):
         # too since 12 Dec 2026: see tests_phase4_source_data.
         AttendanceRecord.objects.create(employee=self.emp, date=DAY, first_in=datetime.time(9, 0),
                                         last_out=datetime.time(18, 0))
+        # Likewise the remote day's call figures came from the CSV upload;
+        # typed figures are held too since 13 Dec 2026.
+        RemoteCallRecord.objects.create(employee=self.rem, date=DAY,
+                                        total_talk_duration=datetime.timedelta(minutes=100),
+                                        answered_calls=5)
 
     def _inhouse(self, user, **flags):
         self.client.force_login(user)
@@ -94,6 +99,9 @@ class MarkApprovalTests(TestCase):
         # Present became a stored mark on 7 Dec 2026 (a day worked without
         # calls). It pays a day the call figures would deduct, so from anyone
         # who cannot approve it is held exactly like Half Day and Absent.
+        rec = RemoteCallRecord.objects.get(employee=self.rem, date=DAY)
+        rec.total_talk_duration, rec.answered_calls = None, 0  # the upload showed no calls
+        rec.save()
         r = self._remote(self.hr, 'present', talk_minutes=0, answered_calls=0)
         self.assertEqual(r['pending_mark']['requested'], 'present')
         rec = RemoteCallRecord.objects.get(employee=self.rem, date=DAY)

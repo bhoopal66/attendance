@@ -3698,6 +3698,13 @@ class AttendanceMarkRequest(models.Model):
     previous_last_out = models.TimeField(null=True, blank=True)
     requested_first_in = models.TimeField(null=True, blank=True)
     requested_last_out = models.TimeField(null=True, blank=True)
+    # 13 Dec 2026 (bhoopal): typed remote call figures (talk minutes,
+    # answered calls) are held for approval too; the CSV upload stays direct.
+    figures_change = models.BooleanField(default=False)
+    previous_talk_minutes = models.PositiveIntegerField(null=True, blank=True)
+    previous_answered_calls = models.PositiveIntegerField(null=True, blank=True)
+    requested_talk_minutes = models.PositiveIntegerField(null=True, blank=True)
+    requested_answered_calls = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ['-requested_at']

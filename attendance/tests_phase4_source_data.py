@@ -1,7 +1,7 @@
 """Phase 4 (bhoopal, 12 Dec 2026): attendance that moves pay comes from the
 fingerprint upload; a typed change to punch times or a WFH flip by anyone who
-can't approve waits for an approver, and remote call figures typed by hand are
-audited."""
+can't approve waits for an approver, and so do remote call figures typed by
+hand (13 Dec 2026); an approver's own typed figures apply and are audited."""
 import datetime
 import json
 from decimal import Decimal
@@ -83,12 +83,56 @@ class TypedAttendanceHeldTests(TestCase):
         self.assertIsNone(r['pending_mark'])
         self.assertFalse(AttendanceMarkRequest.objects.exists())
 
-    def test_remote_typed_call_figures_are_audited(self):
-        self.client.force_login(self.hr)
-        body = dict(employee_id=self.rem.id, date=DAY.isoformat(), talk_minutes=95, answered_calls=7)
-        self.client.post('/api/remote/attendance/update/', json.dumps(body), content_type='application/json')
-        body['talk_minutes'] = 120
-        self.client.post('/api/remote/attendance/update/', json.dumps(body), content_type='application/json')
+    def _remote(self, user, **body):
+        self.client.force_login(user)
+        data = dict(employee_id=self.rem.id, date=DAY.isoformat())
+        data.update(body)
+        return self.client.post('/api/remote/attendance/update/', json.dumps(data),
+                                content_type='application/json').json()
+
+    def test_remote_typed_call_figures_by_approver_apply_and_are_audited(self):
+        self._remote(self.boss, talk_minutes=95, answered_calls=7)
+        self._remote(self.boss, talk_minutes=120, answered_calls=7)
         logs = AuditLog.objects.filter(note__contains='Remote call figures typed by hand')
         self.assertEqual(logs.count(), 2)
         self.assertEqual(logs.order_by('-id').first().changes['talk_minutes'], [95, 120])
+        self.assertFalse(AttendanceMarkRequest.objects.exists())
+
+    def test_remote_typed_call_figures_by_hr_are_held_until_approved(self):
+        from attendance import services_mark_approval as marks
+        from attendance.models import RemoteCallRecord
+        r = self._remote(self.hr, talk_minutes=95, answered_calls=7)
+        self.assertIsNotNone(r['pending_mark'])
+        # No record is created for the day until an approver accepts.
+        self.assertFalse(RemoteCallRecord.objects.filter(employee=self.rem, date=DAY).exists())
+        req = AttendanceMarkRequest.objects.get(status='pending')
+        self.assertTrue(req.figures_change)
+        self.assertEqual((req.requested_talk_minutes, req.requested_answered_calls), (95, 7))
+        marks.approve(req, 'boss')
+        rec = RemoteCallRecord.objects.get(employee=self.rem, date=DAY)
+        self.assertEqual(rec.total_talk_duration, datetime.timedelta(minutes=95))
+        self.assertEqual(rec.answered_calls, 7)
+        self.assertEqual(rec.attendance_status, 'present')
+
+    def test_remote_figure_change_by_hr_leaves_uploaded_figures_alone(self):
+        from attendance.models import RemoteCallRecord
+        rec = RemoteCallRecord.objects.create(employee=self.rem, date=DAY,
+                                              total_talk_duration=datetime.timedelta(minutes=30, seconds=20),
+                                              answered_calls=3)
+        r = self._remote(self.hr, talk_minutes=200, answered_calls=40)
+        self.assertIsNotNone(r['pending_mark'])
+        rec.refresh_from_db()
+        self.assertEqual(rec.total_talk_duration, datetime.timedelta(minutes=30, seconds=20))
+        self.assertEqual(rec.answered_calls, 3)
+        req = AttendanceMarkRequest.objects.get(status='pending')
+        self.assertEqual((req.previous_talk_minutes, req.previous_answered_calls), (30, 3))
+        self.assertEqual(req.requested_mark, req.previous_mark)
+
+    def test_remote_unchanged_figures_by_hr_raise_no_request(self):
+        from attendance.models import RemoteCallRecord
+        RemoteCallRecord.objects.create(employee=self.rem, date=DAY,
+                                        total_talk_duration=datetime.timedelta(minutes=30, seconds=20),
+                                        answered_calls=3)
+        r = self._remote(self.hr, talk_minutes=30, answered_calls=3)
+        self.assertIsNone(r['pending_mark'])
+        self.assertFalse(AttendanceMarkRequest.objects.exists())

@@ -5,7 +5,7 @@
 {% block content %}
 <div class="tp-wrap">
     <h1 class="tp-title">Hand-marked attendance waiting for approval</h1>
-    <p class="tp-sub">A hand mark (Present, Half Day, Training, Work From Home, Paid Leave or Absent), or a typed change to punch times, overrides the automatic result and changes pay. Marks made by anyone who can't approve wait here. Until you approve one, pay keeps the automatic result. Annual leave, and changes to bank counts that are already saved, wait here too when entered by anyone who can't approve. Super admins, and admins given the Approvals section, can approve; nobody can approve their own request.</p>
+    <p class="tp-sub">A hand mark (Present, Half Day, Training, Work From Home, Paid Leave or Absent), or a typed change to punch times or remote call figures, overrides the automatic result and changes pay. Marks made by anyone who can't approve wait here. Until you approve one, pay keeps the automatic result. Annual leave, and changes to bank counts that are already saved, wait here too when entered by anyone who can't approve. Super admins, and admins given the Approvals section, can approve; nobody can approve their own request.</p>
     {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
 
     <div class="tp-card">
@@ -18,7 +18,7 @@
                     <td>{{ r.person.name }}<div class="tp-muted">{% if r.is_inhouse %}In-house{% else %}Remote{% endif %}</div></td>
                     <td>{{ r.date|date:"D d M Y" }}</td>
                     <td>{{ r.get_previous_mark_display }}</td>
-                    <td><strong>{{ r.get_requested_mark_display }}</strong>{% if r.punch_change %}<div class="tp-muted">Punch times: {{ r.previous_first_in|time:"H:i"|default:"—" }}–{{ r.previous_last_out|time:"H:i"|default:"—" }} &rarr; <strong>{{ r.requested_first_in|time:"H:i"|default:"—" }}–{{ r.requested_last_out|time:"H:i"|default:"—" }}</strong></div>{% endif %}</td>
+                    <td><strong>{{ r.get_requested_mark_display }}</strong>{% if r.punch_change %}<div class="tp-muted">Punch times: {{ r.previous_first_in|time:"H:i"|default:"—" }}–{{ r.previous_last_out|time:"H:i"|default:"—" }} &rarr; <strong>{{ r.requested_first_in|time:"H:i"|default:"—" }}–{{ r.requested_last_out|time:"H:i"|default:"—" }}</strong></div>{% endif %}{% if r.figures_change %}<div class="tp-muted">Call figures: {{ r.previous_talk_minutes|default_if_none:"—" }} min, {{ r.previous_answered_calls|default_if_none:"—" }} answered &rarr; <strong>{{ r.requested_talk_minutes }} min, {{ r.requested_answered_calls }} answered</strong></div>{% endif %}</td>
                     <td>{{ r.requested_by }}<div class="tp-muted">{{ r.requested_at|date:"d M H:i" }}</div></td>
                     <td>
                         <form method="post" style="display:inline;">{% csrf_token %}
