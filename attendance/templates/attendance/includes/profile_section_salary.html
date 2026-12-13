@@ -7,7 +7,7 @@
             </svg>
             Salary Structure
         </span>
-        <button class="btn-edit-section" onclick="editSection('salary')">Revise Salary</button>
+        <button class="btn-edit-section" onclick="editSection('salary')">Split salary</button>
     </div>
     <div class="section-body">
 
@@ -205,6 +205,10 @@
         <form class="edit-form" id="form-salary"
               onsubmit="event.preventDefault(); saveSection('salary', this);">
             {% csrf_token %}
+            <div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;background:#fff7ed;color:#9a3412;font-size:0.85rem;">
+                The salary itself is set on the <a href="#pay-terms">Pay terms card</a>. Here you split
+                {{ employee.currency|default:"AED" }} {{ employee.salary|floatformat:2 }} into basic, housing and allowances; the parts must add up to it.
+            </div>
 
             <div class="form-row-2">
                 <div class="form-row">

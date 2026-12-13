@@ -45,8 +45,8 @@ ALLOWED_BULK_FIELDS = {'location', 'team', 'is_active', 'org_department', 'count
 
 
 SALARY_ON_PROFILE_ONLY = (
-    "Salary is changed on the employee's profile, Salary tab. "
-    "It is read-only here so every change creates a salary structure and a history entry."
+    "Salary is set on the employee's profile, Pay terms card. "
+    "It is read-only here so every change is approved and dated in one place."
 )
 
 

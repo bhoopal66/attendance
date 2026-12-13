@@ -1,5 +1,10 @@
 """HR changes go through approvals (bhoopal, 12 Dec 2026; HRMS workflow, Flow 4).
 
+Since 13 Dec 2026 the salary figure itself is set on the Pay terms card only;
+the profile Salary card splits that figure into basic, housing and allowances,
+and the split goes through the same approvals. So these tests post a split of
+the salary on file (4,000), and a different total is refused.
+
 Salary and job edits on the profile by anyone but a super admin become
 requests (HR, then Director) and take effect only when the last step approves.
 A super admin's own edit applies at once.
@@ -34,7 +39,7 @@ class HrRequestTests(TestCase):
         self.hr_user = _user('hrlead', role='hr_admin')
         self.director = _user('director', role='exec_director')
         self.emp = Employee.objects.create(
-            person_id='7', name='Asha', salary=Decimal('3000'), currency='AED',
+            person_id='7', name='Asha', salary=Decimal('4000'), currency='AED',
             designation='Agent', department='Sales', joining_date=datetime.date(2025, 1, 1))
         self.url = '/employees/%s/profile/' % self.emp.person_id
 
@@ -52,7 +57,7 @@ class HrRequestTests(TestCase):
         self.assertTrue(r['ok'], r)
         self.assertTrue(r['pending_approval'])
         self.emp.refresh_from_db()
-        self.assertEqual(self.emp.salary, Decimal('3000'))
+        self.assertEqual(self.emp.salary, Decimal('4000'))
         self.assertFalse(SalaryStructure.objects.exists())
 
         req = ApprovalRequest.objects.get()
@@ -62,7 +67,7 @@ class HrRequestTests(TestCase):
 
         self._decide(self.hr_user, req, 'approve')
         self.emp.refresh_from_db()
-        self.assertEqual(self.emp.salary, Decimal('3000'))      # Director still to sign
+        self.assertEqual(self.emp.salary, Decimal('4000'))      # Director still to sign
         self._decide(self.director, req, 'approve')
 
         req.refresh_from_db(); self.emp.refresh_from_db()
@@ -91,7 +96,7 @@ class HrRequestTests(TestCase):
         self._decide(self.hr_user, req, 'reject', 'Not in budget')
         req.refresh_from_db(); self.emp.refresh_from_db()
         self.assertEqual(req.status, 'rejected')
-        self.assertEqual(self.emp.salary, Decimal('3000'))
+        self.assertEqual(self.emp.salary, Decimal('4000'))
         self.assertFalse(SalaryStructure.objects.exists())
 
     def test_who_may_decide(self):
@@ -146,7 +151,7 @@ class HrRequestTests(TestCase):
         self.assertFalse(ApprovalRequest.objects.exists())
 
     def test_remote_salary_request_applies(self):
-        rem = RemoteEmployee.objects.create(extension_id='55', name='Ravi', salary=Decimal('30000'),
+        rem = RemoteEmployee.objects.create(extension_id='55', name='Ravi', salary=Decimal('4000'),
                                             currency='INR', joining_date=datetime.date(2025, 1, 1))
         self.client.force_login(self.clerk)
         r = self.client.post('/employees/remote/55/profile/?section=salary',
@@ -158,6 +163,16 @@ class HrRequestTests(TestCase):
         rem.refresh_from_db(); req.refresh_from_db()
         self.assertIsNotNone(req.applied_at, req.apply_error)
         self.assertEqual((rem.salary, rem.currency), (Decimal('4000'), 'INR'))
+
+    def test_a_different_total_is_refused(self):
+        for user in (self.clerk, self.boss):
+            r = self._post(user, 'salary', dict(SALARY, basic='3000'))
+            self.assertFalse(r['ok'])
+            self.assertIn('Pay terms card', r['error'])
+        self.emp.refresh_from_db()
+        self.assertEqual(self.emp.salary, Decimal('4000'))
+        self.assertFalse(ApprovalRequest.objects.exists())
+        self.assertFalse(SalaryStructure.objects.exists())
 
     def test_withdraw_by_sender(self):
         self._post(self.clerk, 'salary', SALARY)
@@ -171,7 +186,7 @@ class HrRequestTests(TestCase):
         self.client.force_login(self.hr_user)
         page = self.client.get('/hr-requests/')
         self.assertContains(page, 'Waiting for you (1)')
-        self.assertContains(page, 'Salary 3,000.00 → 4,000.00 AED')
+        self.assertContains(page, 'Salary split 4,000.00 AED: basic 2,000.00, housing 1,500.00')
         self.assertContains(page, 'href="/hr-requests/"')
         prof = self.client.get(self.url)
         self.assertContains(prof, 'Waiting for approval')
