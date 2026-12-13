@@ -16,6 +16,7 @@ cutoff (bhoopal, 13 Dec 2026).
   admin or super admin.
 """
 import datetime
+import re
 from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
@@ -97,6 +98,33 @@ def suggested_region(person):
     return 'uae' if _is_inhouse(person) else 'outside_uae'
 
 
+def _bool(v, default):
+    if v is None or v == '':
+        return default
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+_NO_COMMISSION_DESIGNATIONS = re.compile(r'coordinator|analyst', re.I)
+
+
+def default_commission_eligible(person):
+    """Who earns commission on a sale when no pay terms say otherwise
+    (bhoopal, 13 Dec 2026): everyone except the sales operations team's
+    coordinators and analysts, until they are switched on."""
+    return not _NO_COMMISSION_DESIGNATIONS.search(person.designation or '')
+
+
+def commission_eligible(person, year, month):
+    """Whether this person is paid commission on their sales in this
+    payroll month: the switch on the pay terms in force, else the default."""
+    terms = current_terms(person, year, month)
+    if terms is not None:
+        return terms.commission_eligible
+    return default_commission_eligible(person)
+
+
 def _dec(v, field):
     if v in (None, ''):
         return None
@@ -142,6 +170,7 @@ def request_change(person, data, user):
         work_mode=data.get('work_mode') or PayTerms.MODE_OFFICE,
         remote_rule=data.get('remote_rule') or '',
         regular_salary=regular, agreed_amount=_dec(data.get('agreed_amount'), 'Agreed amount'),
+        commission_eligible=_bool(data.get('commission_eligible'), default_commission_eligible(person)),
         currency=person.currency or 'AED', reason=reason[:255],
         requested_by=user.username, **_scope(person))
     if terms.region not in dict(PayTerms.REGION_CHOICES) or terms.pay_type not in dict(PayTerms.PAY_CHOICES):

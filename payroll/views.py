@@ -751,6 +751,10 @@ def _get_inhouse_payroll_row(emp, year, month, month_start, month_end, total_hol
         adjustments.filter(adjustment_type='reduction').aggregate(total=Sum('amount'))['total'] or 0
     )
     commission = _get_commission(year, month, employee=emp, currency=emp.currency)
+    # From Dec 2026, commission on sales is paid only to someone eligible on
+    # their pay terms (bhoopal, 13 Dec 2026); earlier months keep paying it.
+    if fixed_salary_commission_applies(year, month) and not _commission_eligible(emp, year, month):
+        commission = 0.0
 
     # Annual leave adjustment:
     # - Paid leave at X%: compensate X% of daily_rate × working_leave_days
@@ -931,6 +935,11 @@ def fixed_salary_commission_applies(year, month):
     return (year, month) >= FIXED_SALARY_COMMISSION_FROM
 
 
+def _commission_eligible(emp, year, month):
+    from .services_pay_terms import commission_eligible
+    return commission_eligible(emp, year, month)
+
+
 def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None, total_holidays=0, period_start=None, period_end=None):
     """Build a payroll data row for a sales employee (commission-only, no attendance deductions).
     Fixed salary employees get attendance-based salary instead of commission."""
@@ -1078,7 +1087,10 @@ def _get_sales_payroll_row(emp, year, month, emp_type, banks, days_in_month=None
         # on top, worked out the same way as for salespeople (bhoopal, 13 Dec
         # 2026), from FIXED_SALARY_COMMISSION_FROM. Before that the counts
         # were kept for record only, and months already paid keep that.
-        commission_paid = commission if fixed_salary_commission_applies(year, month) else 0.0
+        # Only for someone eligible on their pay terms: sales operations
+        # coordinators and analysts are not, until switched on.
+        commission_paid = (commission if fixed_salary_commission_applies(year, month)
+                           and _commission_eligible(emp, year, month) else 0.0)
         net_payroll = round(base_salary + al_compensation - al_extra_deduction + incentives
                             + commission_paid - reductions, 2)
 

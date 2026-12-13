@@ -36,6 +36,8 @@
                 <label>Starts in payroll month<select name="effective">
                     {% for y, m in pay_terms_months %}<option value="{{ y }}-{{ m }}">{{ m|stringformat:"02d" }}/{{ y }}</option>{% endfor %}</select></label>
             </div>
+            <label style="display:flex;gap:6px;align-items:center;margin-top:10px;"><input type="checkbox" name="commission_eligible" {% if pay_terms_commission_default %}checked{% endif %}> Paid commission on top of the salary when they make a sale</label>
+            <div style="font-size:0.78rem;color:#78716c;">Sales department staff earn it; sales operations coordinators and analysts don't until this is ticked.</div>
             <label style="display:block;margin-top:10px;">Reason<input name="reason" required maxlength="255" style="width:100%;"></label>
             <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
                 <button class="btn-save" type="submit">Save</button>
@@ -72,7 +74,7 @@ async function savePayTerms(e) {
     const body = {emp_type: '{{ pay_terms_emp_type }}', employee_id: {{ employee.pk }},
         region: f.region.value, pay_type: f.pay_type.value, work_mode: f.work_mode.value,
         remote_rule: f.remote_rule.value, regular_salary: f.regular_salary.value,
-        agreed_amount: f.agreed_amount.value, effective_year: +y, effective_month: +m, reason: f.reason.value};
+        agreed_amount: f.agreed_amount.value, commission_eligible: f.commission_eligible.checked, effective_year: +y, effective_month: +m, reason: f.reason.value};
     const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';
     const r = await fetch('{% url "pay_terms_save" %}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf}, body: JSON.stringify(body)});
     const d = await r.json().catch(() => ({}));

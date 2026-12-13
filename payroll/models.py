@@ -3066,6 +3066,10 @@ class PayTerms(models.Model):
     regular_salary = models.DecimalField(max_digits=12, decimal_places=2)
     agreed_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     currency = models.CharField(max_length=3, default='AED')
+    # Paid commission on top of the salary whenever they make a sale
+    # (bhoopal, 13 Dec 2026). Off for sales operations coordinators and
+    # analysts today; switch on per person when they become eligible.
+    commission_eligible = models.BooleanField(default=True)
     reason = models.CharField(max_length=255)
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_PENDING,
                               db_index=True)
@@ -3120,6 +3124,7 @@ class PayTerms(models.Model):
         elif self.work_mode == self.MODE_REMOTE:
             bits.append('remote')
         bits.append(f'{self.currency} {self.monthly_salary:,.2f} a month')
+        bits.append('commission on sales' if self.commission_eligible else 'no commission')
         return ', '.join(bits)
 
 

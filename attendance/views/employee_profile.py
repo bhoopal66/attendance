@@ -440,6 +440,7 @@ def _pay_terms_context(employee):
         'pay_terms_history': list(PayTerms.objects.filter(**scope)
                                   .exclude(status=PayTerms.STATUS_SUPERSEDED)[:12]),
         'pay_terms_region_default': pt.suggested_region(employee),
+        'pay_terms_commission_default': pt.commission_eligible(employee, today.year, today.month),
         'pay_terms_months': [(today.year, today.month), nxt],
         'pay_terms_emp_type': _kind(employee),
     }
