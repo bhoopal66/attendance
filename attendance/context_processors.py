@@ -93,3 +93,15 @@ def hr_requests_processor(request):
     except Exception:                                           # noqa: BLE001
         count = 0
     return {'nav_hr_requests_visible': True, 'nav_hr_requests_count': count}
+
+
+def inbox_processor(request):
+    """Total waiting in the one inbox for this user (bhoopal, 13 Dec 2026)."""
+    user = getattr(request, 'user', None)
+    if user is None or not getattr(user, 'is_authenticated', False) or not user.is_superuser:
+        return {'nav_inbox_count': 0}
+    from . import services_inbox
+    try:
+        return {'nav_inbox_count': services_inbox.count_for(user)}
+    except Exception:                                           # noqa: BLE001
+        return {'nav_inbox_count': 0}

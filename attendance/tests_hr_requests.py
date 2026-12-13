@@ -175,7 +175,7 @@ class HrRequestTests(TestCase):
         self.assertContains(page, 'href="/hr-requests/"')
         prof = self.client.get(self.url)
         self.assertContains(prof, 'Waiting for approval')
-        self.assertContains(prof, 'salary or job change waiting for your approval')
+        self.assertContains(prof, 'waiting for your check or approval')
 
     def test_existing_chain_is_left_alone(self):
         from attendance.models import ApprovalChain, ApprovalChainStep
