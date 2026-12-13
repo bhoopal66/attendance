@@ -13,7 +13,7 @@ partial portion is spelled out underneath so the two can always be told apart.
         <span class="unpaid-group-meta">
             <span>{{ grp.emp_count }} employee{{ grp.emp_count|pluralize }}</span>
             {% if grp.partial_emp_count %}<span class="up-part-chip" title="Employees in this group whose outstanding amount includes the balance of a month already paid in part">{{ grp.partial_emp_count }} with partial balance</span>{% endif %}
-            {% if grp.total_aed %}<span style="color:#ef4444;"><span class="csym csym-aed">AED</span> {{ grp.total_aed|floatformat:2|intcomma }}</span>{% endif %}
+            {% if grp.total_aed %}<span style="color:#dc2626;"><span class="csym csym-aed">AED</span> {{ grp.total_aed|floatformat:2|intcomma }}</span>{% endif %}
             {% if grp.total_inr %}<span class="val-inr"><span class="csym csym-inr">₹</span> {{ grp.total_inr|floatformat:2|intcomma }}</span>{% endif %}
             {% if grp.total_npr %}<span class="val-npr"><span class="csym csym-npr">Rs.</span> {{ grp.total_npr|floatformat:2|intcomma }}</span>{% endif %}
         </span>
@@ -46,7 +46,7 @@ partial portion is spelled out underneath so the two can always be told apart.
                     <td class="muted" style="font-size:0.8rem;">
                         {% for m in row.month_details %}<span class="up-month{% if m.status == 'partial' %} up-month-partial{% endif %}"{% if m.status == 'partial' %} title="Paid {{ m.amount_paid|floatformat:2|intcomma }} of {{ m.owed|floatformat:2|intcomma }} {{ row.currency }} — {{ m.outstanding|floatformat:2|intcomma }} still due"{% endif %}>{{ m.label }}{% if m.status == 'partial' %} (partial){% endif %}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
                     </td>
-                    <td class="text-right num" style="color:#ef4444;">
+                    <td class="text-right num" style="color:#dc2626;">
                         {% if row.currency == 'AED' %}<span class="csym csym-aed">AED</span> {{ row.total_aed|floatformat:2|intcomma }}
                             {% if row.partial_aed %}<div class="up-part-note">incl. partial balance {{ row.partial_aed|floatformat:2|intcomma }}</div>{% endif %}
                         {% else %}<span class="muted">—</span>{% endif %}
@@ -64,7 +64,7 @@ partial portion is spelled out underneath so the two can always be told apart.
             <tfoot>
                 <tr>
                     <td colspan="6"><strong>Subtotal</strong></td>
-                    <td class="text-right num" style="color:#ef4444;">
+                    <td class="text-right num" style="color:#dc2626;">
                         {% if grp.total_aed %}<span class="csym csym-aed">AED</span> {{ grp.total_aed|floatformat:2|intcomma }}
                             {% if grp.partial_aed %}<div class="up-part-note">incl. partial balance {{ grp.partial_aed|floatformat:2|intcomma }}</div>{% endif %}
                         {% else %}<span class="muted">—</span>{% endif %}

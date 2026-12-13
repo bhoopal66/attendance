@@ -5,41 +5,41 @@
 <style>
 .pms-wrap { max-width:1250px; }
 .pms-flash { font-size:.78rem; padding:8px 12px; border-radius:8px; margin-bottom:12px; display:none; }
-.pms-flash.ok { display:block; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; }
+.pms-flash.ok { display:block; background:#ECFDF5; color:#15803D; border:1px solid #A7F3D0; }
 .pms-flash.err { display:block; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; }
 .pms-bar { display:flex; align-items:center; justify-content:space-between; gap:12px;
   flex-wrap:wrap; margin-bottom:14px; }
 .role-tabs { display:flex; gap:6px; }
 .role-tabs a { font-size:.78rem; font-weight:650; padding:6px 14px; border-radius:8px;
-  text-decoration:none; color:#64748B; background:#F1F5F9; }
+  text-decoration:none; color:#78716C; background:#F5F5F4; }
 .role-tabs a.on { background:var(--primary-color,#EA580C); color:#fff; }
 .pms-actions { display:flex; gap:8px; align-items:center; }
 .btn-pms { font-size:.76rem; font-weight:650; padding:6px 13px; border-radius:7px;
-  border:1px solid #E2E8F0; background:#fff; color:#334155; cursor:pointer; font-family:inherit; }
-.btn-pms:hover { background:#F1F5F9; }
+  border:1px solid #E7E5E4; background:#fff; color:#44403C; cursor:pointer; font-family:inherit; }
+.btn-pms:hover { background:#F5F5F4; }
 .btn-pms.primary { background:var(--primary-color,#EA580C); border-color:var(--primary-color,#EA580C); color:#fff; }
 .btn-pms.primary:hover { opacity:.9; }
 .locknote { font-size:.78rem; padding:9px 13px; border-radius:8px; margin-bottom:12px;
   background:#FFFBEB; border:1px solid #FDE68A; color:#92400E; }
-.grid-card { background:#fff; border:1px solid #E2E8F0; border-radius:10px; overflow-x:auto; }
+.grid-card { background:#fff; border:1px solid #E7E5E4; border-radius:10px; overflow-x:auto; }
 table.grid { width:100%; border-collapse:collapse; font-size:.8rem; }
 .grid th { text-align:left; font-size:.68rem; text-transform:uppercase; letter-spacing:.5px;
-  color:#94A3B8; padding:8px 10px; border-bottom:1px solid #E2E8F0; white-space:nowrap; }
+  color:#A8A29E; padding:8px 10px; border-bottom:1px solid #E7E5E4; white-space:nowrap; }
 .grid th.num, .grid td.cellwrap { text-align:right; }
-.grid td { padding:6px 10px; border-bottom:1px solid #F1F5F9; vertical-align:middle; }
+.grid td { padding:6px 10px; border-bottom:1px solid #F5F5F4; vertical-align:middle; }
 .grid td.who { white-space:nowrap; }
-.grid td.who .nm { font-weight:650; color:#0F172A; }
-.grid td.who .tm { font-size:.7rem; color:#94A3B8; }
+.grid td.who .nm { font-weight:650; color:#1C1917; }
+.grid td.who .tm { font-size:.7rem; color:#A8A29E; }
 .tcell { width:96px; padding:5px 8px; text-align:right; font-size:.8rem; font-family:inherit;
-  border:1px solid #E2E8F0; border-radius:6px; font-variant-numeric:tabular-nums; }
-.tcell:disabled { background:#F8FAFC; color:#94A3B8; }
+  border:1px solid #E7E5E4; border-radius:6px; font-variant-numeric:tabular-nums; }
+.tcell:disabled { background:#FAFAF9; color:#A8A29E; }
 .tcell.saved { border-color:#34D399; }
 .tcell.errcell { border-color:#F87171; }
 .varhint { display:block; font-size:.65rem; margin-top:2px; font-variant-numeric:tabular-nums; }
-.varhint.up { color:#047857; } .varhint.down { color:#B45309; }
-.approved-badge { font-size:.7rem; font-weight:650; color:#047857; background:#ECFDF5;
+.varhint.up { color:#15803D; } .varhint.down { color:#B45309; }
+.approved-badge { font-size:.7rem; font-weight:650; color:#15803D; background:#ECFDF5;
   padding:3px 10px; border-radius:99px; }
-.meta { font-size:.75rem; color:#64748B; }
+.meta { font-size:.75rem; color:#78716C; }
 </style>
 
 <div class="pms-wrap">
@@ -72,7 +72,7 @@ table.grid { width:100%; border-collapse:collapse; font-size:.8rem; }
     <table class="grid">
       <thead><tr>
         <th>Person</th>
-        {% for k in kpis %}<th class="num" title="weight {% widthratio k.weight 1 100 %}%">{{ k.label }} <span style="color:#CBD5E1;">&middot; {% widthratio k.weight 1 100 %}%</span></th>{% endfor %}
+        {% for k in kpis %}<th class="num" title="weight {% widthratio k.weight 1 100 %}%">{{ k.label }} <span style="color:#D6D3D1;">&middot; {% widthratio k.weight 1 100 %}%</span></th>{% endfor %}
         <th>Approved</th>
       </tr></thead>
       <tbody>
@@ -105,7 +105,7 @@ table.grid { width:100%; border-collapse:collapse; font-size:.8rem; }
           </td>
         </tr>
       {% empty %}
-        <tr><td colspan="99" style="color:#94A3B8; padding:18px;">Nobody active in this role — run <code>seed_pms</code> / add profiles first.</td></tr>
+        <tr><td colspan="99" style="color:#A8A29E; padding:18px;">Nobody active in this role — run <code>seed_pms</code> / add profiles first.</td></tr>
       {% endfor %}
       </tbody>
     </table>

@@ -2,46 +2,19 @@
 /* Base layout, sidebar, typography handled by base.css */
 
 /* ============================================
-   Employee Portal identity: blue.
-   The Administrator Console keeps base.css's orange, so the two are never
-   mistaken for each other. Matches employee_login.css.
+   Employee Portal colours: since 13 Dec 2026 (bhoopal) the portal uses the
+   same palette as the Administrator Console - charcoal sidebar, orange
+   accent, warm stone neutrals - all inherited from base.css. The two sides
+   are still told apart by their name and labels, and the portal still never
+   links to the admin login.
    ============================================ */
 
-body.portal-employee {
-    --primary-color: #1D4ED8;
-    --primary-rgb: 29, 78, 216;
-    --primary-hover: #1E40AF;
-    --primary-light: #DBEAFE;
-    --primary-gradient: linear-gradient(135deg, #1D4ED8 0%, #3B82F6 100%);
-    --shadow-primary: 0 4px 14px rgba(29, 78, 216, 0.25);
-    --chip-text: #1E40AF;
-    --sidebar-bg: #1E3A8A;
-    --sidebar-border: rgba(255, 255, 255, 0.12);
-    --sidebar-item-active-bg: rgba(255, 255, 255, 0.16);
-    --sidebar-accent: #BFDBFE;
-    --sidebar-active-text: #FFFFFF;
-}
+/* On the charcoal sidebar the active item is white-tinted. */
+body.portal-employee .sidebar .user-avatar { background: #FFFFFF; color: #9A3412; }
 
-/* On the blue sidebar a blue tint would vanish, so the active item is white-tinted. */
-body.portal-employee .sidebar-item.active { background: var(--sidebar-item-active-bg); }
-body.portal-employee .sidebar-item.active::before { background: #93C5FD; }
-body.portal-employee .sidebar .nav-section-label,
-body.portal-employee .sidebar .user-role { color: rgba(255, 255, 255, 0.7); }
-body.portal-employee .sidebar-item:not(.active) { color: rgba(255, 255, 255, 0.82); }
-body.portal-employee .sidebar .user-avatar { background: #FFFFFF; color: #1E3A8A; }
-
-/* Primary action sits on the blue banner, so it needs a darker navy to stand out. */
-body.portal-employee .p-hdr .p-action-primary { background: #172554; box-shadow: none; }
-body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
-
-[data-theme="dark"] body.portal-employee {
-    --primary-color: #3B82F6;
-    --primary-rgb: 59, 130, 246;
-    --primary-hover: #2563EB;
-    --primary-light: rgba(59, 130, 246, 0.18);
-    --chip-text: #93C5FD;
-    --sidebar-bg: #172554;
-}
+/* Primary action sits on the orange banner, so it is charcoal to stand out. */
+body.portal-employee .p-hdr .p-action-primary { background: #1C1917; box-shadow: none; }
+body.portal-employee .p-hdr .p-action-primary:hover { background: #292524; }
 
 /* ============================================
    Portal Header (gradient banner, metadata pills)
@@ -126,7 +99,7 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
 
 .p-hdr-right .filter-form select {
     background-color: rgba(255, 255, 255, 0.92);
-    color: #1e293b;
+    color: #292524;
     border-color: rgba(255, 255, 255, 0.5);
 }
 
@@ -238,8 +211,8 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
 .p-chip-yellow      { background: var(--warning-light); color: #92400e; }
 .p-chip-absent      { background: var(--danger-light);  color: #991b1b; }
 .p-chip-holiday     { background: var(--accent-purple-light); color: var(--accent-purple); }
-.p-chip-paid_leave  { background: var(--info-light);    color: #1e3a8a; }
-.p-chip-half_leave  { background: var(--info-light);    color: #1e3a8a; border: 1px dashed #93c5fd; }
+.p-chip-paid_leave  { background: var(--info-light);    color: #9a3412; }
+.p-chip-half_leave  { background: var(--info-light);    color: #9a3412; border: 1px dashed #fdba74; }
 .p-chip-partial     { background: #fdf2f8;              color: #9d174d; }
 .p-chip-training    { background: #ede9fe;              color: #5b21b6; }
 
@@ -328,7 +301,7 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
     font-size: 0.8rem;
     cursor: pointer;
     appearance: none;
-    background: #f8fafc url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e") right 0.5rem center no-repeat;
+    background: #fafaf9 url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e") right 0.5rem center no-repeat;
     background-size: 1.1em;
     color: var(--text-color);
     font-weight: 500;
@@ -367,9 +340,9 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
 }
 
 .p-action-primary:hover {
-    background: linear-gradient(135deg, #1e40af, #1d4ed8);
+    background: linear-gradient(135deg, #c2410c, #ea580c);
     transform: translateY(-1px);
-    box-shadow: 0 6px 16px rgba(29, 78, 216, 0.3);
+    box-shadow: 0 6px 16px rgba(249, 115, 22, 0.3);
 }
 
 .p-action-secondary {
@@ -396,7 +369,7 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
 .pstat {
     background: white;
     border: 1px solid var(--border-light);
-    border-top: 3px solid #e2e8f0;
+    border-top: 3px solid #e7e5e4;
     border-radius: var(--radius-md);
     padding: 0.875rem 0.875rem 0.75rem;
     display: flex;
@@ -410,11 +383,11 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
     transform: translateY(-1px);
 }
 
-.pstat-danger  { border-top-color: #ef4444; }
-.pstat-warning { border-top-color: #f59e0b; }
-.pstat-success { border-top-color: #10b981; }
-.pstat-info    { border-top-color: #3b82f6; }
-.pstat-neutral { border-top-color: #94a3b8; }
+.pstat-danger  { border-top-color: #dc2626; }
+.pstat-warning { border-top-color: #d97706; }
+.pstat-success { border-top-color: #16a34a; }
+.pstat-info    { border-top-color: #fb923c; }
+.pstat-neutral { border-top-color: #a8a29e; }
 
 .pstat-icon {
     width: 34px;
@@ -431,11 +404,11 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
     height: 18px;
 }
 
-.pstat-danger  .pstat-icon { background: #fef2f2; color: #ef4444; }
+.pstat-danger  .pstat-icon { background: #fef2f2; color: #dc2626; }
 .pstat-warning .pstat-icon { background: #fffbeb; color: #d97706; }
-.pstat-success .pstat-icon { background: #ecfdf5; color: #10b981; }
-.pstat-info    .pstat-icon { background: #eff6ff; color: #3b82f6; }
-.pstat-neutral .pstat-icon { background: #f8fafc; color: #94a3b8; }
+.pstat-success .pstat-icon { background: #ecfdf5; color: #16a34a; }
+.pstat-info    .pstat-icon { background: #fff7ed; color: #fb923c; }
+.pstat-neutral .pstat-icon { background: #fafaf9; color: #a8a29e; }
 
 .pstat-val {
     font-size: 1.625rem;
@@ -482,9 +455,9 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
     transform: translateY(-1px);
 }
 
-.request-card.status-pending  { border-left-color: #f59e0b; }
-.request-card.status-approved { border-left-color: #10b981; }
-.request-card.status-rejected { border-left-color: #ef4444; }
+.request-card.status-pending  { border-left-color: #d97706; }
+.request-card.status-approved { border-left-color: #16a34a; }
+.request-card.status-rejected { border-left-color: #dc2626; }
 
 .request-header {
     display: flex;
@@ -517,7 +490,7 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
 
 .request-details {
     font-size: 0.8rem;
-    color: #64748b;
+    color: #78716c;
     margin-bottom: 0.35rem;
 }
 
@@ -530,7 +503,7 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
 
 .request-reason {
     font-size: 0.75rem;
-    color: #94a3b8;
+    color: #a8a29e;
     font-style: italic;
 }
 
@@ -546,14 +519,14 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
 .empty-requests {
     text-align: center;
     padding: 2.5rem 1rem;
-    color: #94a3b8;
+    color: #a8a29e;
     font-size: 0.85rem;
 }
 
 .loading-placeholder {
     text-align: center;
     padding: 2.5rem 1rem;
-    color: #94a3b8;
+    color: #a8a29e;
     font-size: 0.85rem;
 }
 
@@ -562,7 +535,7 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
     width: 100%;
     padding: 0.625rem;
     margin-top: 0.375rem;
-    background: #f8fafc;
+    background: #fafaf9;
     border: 1px dashed var(--border-color);
     border-radius: 8px;
     color: var(--text-muted);
@@ -621,7 +594,7 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
     align-items: center;
     gap: 0.75rem;
     padding: 1.125rem 1.5rem;
-    background: #1D4ED8;
+    background: #EA580C;
     color: white;
     border-radius: 16px 16px 0 0;
     flex-shrink: 0;
@@ -700,7 +673,7 @@ body.portal-employee .p-hdr .p-action-primary:hover { background: #0F172A; }
 .form-input:focus {
     outline: none;
     border-color: var(--primary-color);
-    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.1);
+    box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.1);
 }
 
 textarea.form-input {
@@ -735,7 +708,7 @@ textarea.form-input {
     gap: 0.625rem;
     padding: 1rem 1.5rem;
     border-top: 1px solid var(--border-light);
-    background: linear-gradient(135deg, #F8FAFC, #F1F5F9);
+    background: linear-gradient(135deg, #FAFAF9, #F5F5F4);
     border-radius: 0 0 16px 16px;
 }
 
@@ -770,8 +743,8 @@ textarea.form-input {
 }
 
 .btn-submit:hover {
-    background: linear-gradient(135deg, #1E40AF, #1D4ED8);
-    box-shadow: 0 6px 18px rgba(29, 78, 216, 0.32);
+    background: linear-gradient(135deg, #C2410C, #EA580C);
+    box-shadow: 0 6px 18px rgba(249, 115, 22, 0.32);
     transform: translateY(-1px);
 }
 
@@ -901,8 +874,8 @@ textarea.form-input {
 [data-theme="dark"] .status-badge-display.pending { color: #fcd34d; }
 [data-theme="dark"] .p-chip-absent,
 [data-theme="dark"] .status-badge-display.rejected { color: #fca5a5; }
-[data-theme="dark"] .p-chip-paid_leave { color: #93c5fd; }
-[data-theme="dark"] .p-chip-half_leave { color: #93c5fd; border-color: rgba(147, 197, 253, 0.4); }
+[data-theme="dark"] .p-chip-paid_leave { color: #fdba74; }
+[data-theme="dark"] .p-chip-half_leave { color: #fdba74; border-color: rgba(147, 197, 253, 0.4); }
 [data-theme="dark"] .p-chip-partial { background: rgba(219, 39, 119, 0.2); color: #f9a8d4; }
 [data-theme="dark"] .p-chip-training { background: rgba(124, 58, 237, 0.22); color: #c4b5fd; }
 
@@ -924,7 +897,7 @@ textarea.form-input {
 /* Leave form: full / half day toggle */
 .duration-toggle {
     display: inline-flex;
-    border: 1px solid var(--border-color, #E2E8F0);
+    border: 1px solid var(--border-color, #E7E5E4);
     border-radius: 8px;
     overflow: hidden;
 }
@@ -935,10 +908,10 @@ textarea.form-input {
     padding: 0.45rem 1rem;
     font-size: 0.85rem;
     font-weight: 600;
-    color: var(--text-secondary, #475569);
+    color: var(--text-secondary, #57534E);
     transition: background 0.15s, color 0.15s;
 }
-.duration-opt + .duration-opt span { border-left: 1px solid var(--border-color, #E2E8F0); }
-.duration-opt input:checked + span { background: var(--primary-color, #4F46E5); color: #fff; }
-.duration-opt input:focus-visible + span { outline: 2px solid var(--primary-color, #4F46E5); outline-offset: -2px; }
+.duration-opt + .duration-opt span { border-left: 1px solid var(--border-color, #E7E5E4); }
+.duration-opt input:checked + span { background: var(--primary-color, #6D28D9); color: #fff; }
+.duration-opt input:focus-visible + span { outline: 2px solid var(--primary-color, #6D28D9); outline-offset: -2px; }
 #halfDayHint { display: block; margin: -0.25rem 0 0.75rem; }

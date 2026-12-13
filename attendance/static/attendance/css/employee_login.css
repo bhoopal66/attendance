@@ -1,8 +1,8 @@
-/* Employee Portal Login — blue identity (administrator login is dark + orange) */
+/* Employee Portal Login — same charcoal + orange palette as the admin console (13 Dec 2026) */
 
 :root {
-    --login-accent: #1D4ED8;
-    --login-accent-dark: #93C5FD;
+    --login-accent: #EA580C;
+    --login-accent-dark: #FDBA74;
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -11,14 +11,14 @@ body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     min-height: 100vh;
     display: flex;
-    background: #F1F5F9;
+    background: #F5F5F4;
 }
 
 /* ── Brand Panel ── */
 .brand-panel {
     width: 400px;
     min-height: 100vh;
-    background: linear-gradient(160deg, #1E3A8A 0%, #1D4ED8 100%);
+    background: linear-gradient(160deg, #9A3412 0%, #EA580C 100%);
     display: flex;
     flex-direction: column;
     padding: 36px 40px;
@@ -36,14 +36,14 @@ body {
 .brand-icon {
     width: 34px;
     height: 34px;
-    background: linear-gradient(135deg, #1D4ED8, #2563EB);
+    background: linear-gradient(135deg, #EA580C, #F97316);
     border-radius: 9px;
     display: flex;
     align-items: center;
     justify-content: center;
     color: white;
     flex-shrink: 0;
-    box-shadow: 0 4px 12px rgba(29, 78, 216, 0.35);
+    box-shadow: 0 4px 12px rgba(249, 115, 22, 0.35);
 }
 
 .brand-name {
@@ -81,7 +81,7 @@ body {
 .brand-badge-dot {
     width: 6px;
     height: 6px;
-    background: #BFDBFE;
+    background: #FED7AA;
     border-radius: 50%;
     flex-shrink: 0;
 }
@@ -96,7 +96,7 @@ body {
 }
 
 .brand-headline-accent {
-    background: linear-gradient(135deg, #DBEAFE, #93C5FD);
+    background: linear-gradient(135deg, #FFEDD5, #FDBA74);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
@@ -128,7 +128,7 @@ body {
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: #BFDBFE;
+    background: #FED7AA;
     flex-shrink: 0;
 }
 
@@ -146,7 +146,7 @@ body {
     align-items: center;
     justify-content: center;
     padding: 40px 24px;
-    background: #F1F5F9;
+    background: #F5F5F4;
 }
 
 .form-container {
@@ -163,28 +163,28 @@ body {
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.09em;
-    color: #1D4ED8;
+    color: #EA580C;
     margin-bottom: 0.5rem;
 }
 
 .form-title {
     font-size: 1.625rem;
     font-weight: 800;
-    color: #0F172A;
+    color: #1C1917;
     letter-spacing: -0.04em;
     margin-bottom: 0.4rem;
 }
 
 .form-subtitle {
     font-size: 0.875rem;
-    color: #64748B;
+    color: #78716C;
     line-height: 1.5;
 }
 
 .error-alert {
     background: #FEF2F2;
     border: 1px solid #FECACA;
-    border-left: 3px solid #EF4444;
+    border-left: 3px solid #DC2626;
     border-radius: 8px;
     padding: 0.875rem 1rem;
     margin-bottom: 1.5rem;
@@ -201,7 +201,7 @@ body {
     display: block;
     font-size: 0.8125rem;
     font-weight: 600;
-    color: #0F172A;
+    color: #1C1917;
     margin-bottom: 0.5rem;
 }
 
@@ -214,7 +214,7 @@ body {
     left: 12px;
     top: 50%;
     transform: translateY(-50%);
-    color: #94A3B8;
+    color: #A8A29E;
     display: flex;
     align-items: center;
     pointer-events: none;
@@ -233,28 +233,28 @@ body {
     background: transparent;
     border: none;
     border-radius: 6px;
-    color: #94A3B8;
+    color: #A8A29E;
     cursor: pointer;
     padding: 0;
     transition: background 0.15s ease, color 0.15s ease;
 }
 
 .password-toggle-btn:hover {
-    background: #F1F5F9;
-    color: #475569;
+    background: #F5F5F4;
+    color: #57534E;
 }
 
 .password-toggle-btn.active {
-    color: #1D4ED8;
+    color: #EA580C;
 }
 
 .form-field input {
     width: 100%;
     padding: 0.75rem 0.875rem 0.75rem 2.625rem;
-    border: 1.5px solid #E2E8F0;
+    border: 1.5px solid #E7E5E4;
     border-radius: 10px;
     font-size: 0.9375rem;
-    color: #0F172A;
+    color: #1C1917;
     background: white;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
     font-family: inherit;
@@ -266,18 +266,18 @@ body {
 
 .form-field input:focus {
     outline: none;
-    border-color: #1D4ED8;
-    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.1);
+    border-color: #EA580C;
+    box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.1);
 }
 
 .form-field input::placeholder {
-    color: #CBD5E1;
+    color: #D6D3D1;
 }
 
 .submit-btn {
     width: 100%;
     padding: 0.875rem;
-    background: linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%);
+    background: linear-gradient(135deg, #EA580C 0%, #F97316 100%);
     color: white;
     border: none;
     border-radius: 10px;
@@ -290,13 +290,13 @@ body {
     align-items: center;
     justify-content: center;
     gap: 8px;
-    box-shadow: 0 4px 14px rgba(29, 78, 216, 0.28);
+    box-shadow: 0 4px 14px rgba(249, 115, 22, 0.28);
     margin-top: 0.625rem;
 }
 
 .submit-btn:hover {
-    background: linear-gradient(135deg, #1E40AF 0%, #1D4ED8 100%);
-    box-shadow: 0 6px 20px rgba(29, 78, 216, 0.38);
+    background: linear-gradient(135deg, #C2410C 0%, #EA580C 100%);
+    box-shadow: 0 6px 20px rgba(249, 115, 22, 0.38);
     transform: translateY(-1px);
 }
 
@@ -313,15 +313,15 @@ body {
     position: absolute;
     left: 0; top: 50%;
     width: 100%; height: 1px;
-    background: #E2E8F0;
+    background: #E7E5E4;
 }
 
 .divider-text {
     position: relative;
-    background: #F1F5F9;
+    background: #F5F5F4;
     padding: 0 12px;
     font-size: 0.75rem;
-    color: #94A3B8;
+    color: #A8A29E;
     font-weight: 500;
 }
 
@@ -345,13 +345,13 @@ body {
     padding: 0;
     border: none;
     border-radius: 9999px;
-    background: #E2E8F0;
+    background: #E7E5E4;
     cursor: pointer;
     transition: background 0.2s ease;
 }
 
 .theme-switch:hover {
-    background: #CBD5E1;
+    background: #D6D3D1;
 }
 
 .theme-switch-thumb {
@@ -381,16 +381,16 @@ body {
 }
 
 [data-theme="dark"] .theme-switch {
-    background: #1D4ED8;
+    background: #EA580C;
 }
 
 [data-theme="dark"] .theme-switch:hover {
-    background: #2563EB;
+    background: #F97316;
 }
 
 [data-theme="dark"] .theme-switch-thumb {
     transform: translateX(18px);
-    color: #1e293b;
+    color: #292524;
 }
 
 [data-theme="dark"] .form-title,
@@ -423,7 +423,7 @@ body {
 }
 
 [data-theme="dark"] .password-toggle-btn.active {
-    color: #60A5FA;
+    color: #FDBA74;
 }
 
 [data-theme="dark"] .divider::before {
