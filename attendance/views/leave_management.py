@@ -82,6 +82,15 @@ def approve_leave(request, leave_id):
     current_duration = (leave_request.end_date - leave_request.start_date).days + 1
     approved_days = max(1, min(approved_days, current_duration))
 
+    from ..services_leave_overlap import clash
+    person = leave_request.employee or leave_request.remote_employee
+    why = clash(person, leave_request.employee_id is not None,
+                leave_request.start_date, leave_request.end_date, ignore_leave_request=leave_request.pk)
+    if why:
+        return JsonResponse({'success': False,
+                             'error': f'{why} One day can carry one leave only: reject this request '
+                                      f'or remove the other leave first.'})
+
     leave_request.status = 'approved'
     leave_request.approved_days = approved_days
     leave_request.admin_notes = admin_notes

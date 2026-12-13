@@ -97,9 +97,16 @@ class PaidLeaveApprovalTests(TestCase):
 
     def test_approval_refuses_overlap(self):
         self._add_leave(self.boss)
-        self._add_leave(self.hr, start='2026-11-04', end='2026-11-06')
+        # Since 13 Dec 2026 an overlapping entry is refused when it is typed,
+        # and again at approval for a request raised before the other leave.
+        r = self._add_leave(self.hr, start='2026-11-04', end='2026-11-06')
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(AnnualLeaveRequest.objects.exists())
+        al = AnnualLeave.objects.get()
+        req = leaves.request_leave({'employee': al.employee}, al.start_date, al.end_date,
+                                   True, 100, 'x', '', 'hr')
         with self.assertRaises(ValueError):
-            leaves.approve(AnnualLeaveRequest.objects.get(), 'boss')
+            leaves.approve(req, 'boss')
 
     def test_only_super_admin_deletes_annual_leave(self):
         self._add_leave(self.boss)

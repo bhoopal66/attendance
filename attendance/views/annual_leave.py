@@ -126,6 +126,11 @@ def add_annual_leave(request):
     # permission (bhoopal, 6 Dec 2026): anyone else's entry waits for approval.
     from .. import services_leave_approval as leaves
     person = {'employee': employee} if employee else {'remote_employee': remote_employee}
+    from ..services_leave_overlap import clash
+    why = clash(employee or remote_employee, bool(employee), start_date, end_date)
+    if why:
+        return JsonResponse({'success': False, 'error': f'{why} One day can carry one leave only.'},
+                            status=400)
     if not can_approve(request.user):
         req = leaves.request_leave(person, start_date, end_date, is_paid, pct, reason,
                                    admin_notes, request.user.username)

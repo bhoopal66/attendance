@@ -152,6 +152,12 @@ def update_attendance(request):
         old_out = existing.last_out if existing else None
         punch_changed = (first_in_time, last_out_time) != (old_in, old_out)
         pending_mark = None
+        if wanted_mark == marks.Req.MARK_PAID_LEAVE and stored_mark != wanted_mark:
+            from ..services_leave_overlap import clash
+            why = clash(employee, True, record_date, record_date)
+            if why:
+                return JsonResponse({'success': False,
+                                     'error': f'{why} One day can carry one leave only.'}, status=400)
         if (wanted_mark != stored_mark or punch_changed) and marks.needs_approval(request.user):
             pending_mark = marks.request_mark(
                 employee, True, record_date, stored_mark, wanted_mark, request.user.username,

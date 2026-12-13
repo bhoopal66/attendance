@@ -136,6 +136,11 @@ def approve(req, actor):
             and remote_day_unmarkable(req.remote_employee, req.date)):
         raise ValueError('This day is now a Sunday, holiday or leave day, so it cannot be marked. '
                          'Reject the request instead.')
+    if req.is_inhouse and req.requested_mark == Req.MARK_PAID_LEAVE and req.previous_mark != req.requested_mark:
+        from .services_leave_overlap import clash
+        why = clash(req.employee, True, req.date, req.date)
+        if why:
+            raise ValueError(f'{why} One day can carry one leave only. Reject the request instead.')
     from payroll.services_corrections import apply_with_correction
     holder = {}
 
