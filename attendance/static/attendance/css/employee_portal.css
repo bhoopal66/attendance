@@ -20,6 +20,18 @@ body.portal-employee {
     --sidebar-item-active-bg: rgba(255, 255, 255, 0.16);
     --sidebar-accent: #BFDBFE;
     --sidebar-active-text: #FFFFFF;
+    /* The admin console moved to warm stone neutrals (13 Dec 2026); the
+       portal keeps its cool slate ones so the two sides still look apart. */
+    --bg-color: #F1F5F9;
+    --bg-light: #F8FAFC;
+    --text-color: #0F172A;
+    --text-muted: #64748B;
+    --text-light: #94A3B8;
+    --text-secondary: #475569;
+    --border-color: #E2E8F0;
+    --border-light: #F1F5F9;
+    --text-primary: #0F172A;
+    --hover-color: #F1F5F9;
 }
 
 /* On the blue sidebar a blue tint would vanish, so the active item is white-tinted. */

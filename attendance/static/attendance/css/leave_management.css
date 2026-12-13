@@ -313,26 +313,26 @@
     align-items: center;
     margin-left: 0.35rem;
     padding: 0.1rem 0.4rem;
-    background: var(--info-light, #EFF6FF);
-    color: #1E40AF;
+    background: var(--info-light, #FFF7ED);
+    color: #C2410C;
     border-radius: 4px;
     font-size: 0.625rem;
     font-weight: 600;
-    border: 1px solid #BFDBFE;
+    border: 1px solid #FED7AA;
 }
 
 .half-day-note {
     margin: 0 0 0.75rem;
     padding: 0.5rem 0.65rem;
-    background: var(--info-light, #EFF6FF);
-    color: #1E40AF;
+    background: var(--info-light, #FFF7ED);
+    color: #C2410C;
     border-radius: 6px;
     font-size: 0.78rem;
     line-height: 1.4;
 }
 
 [data-theme="dark"] .half-day-badge,
-[data-theme="dark"] .half-day-note { background: #11243b; color: #93c5fd; border-color: rgba(147, 197, 253, 0.3); }
+[data-theme="dark"] .half-day-note { background: #11243b; color: #fdba74; border-color: rgba(147, 197, 253, 0.3); }
 
 /* Actions cell */
 .td-actions { white-space: nowrap; }
@@ -367,7 +367,7 @@
     background: var(--primary-light);
 }
 
-.action-doc:hover { background: #E0E7FF; }
+.action-doc:hover { background: #EDE9FE; }
 
 .action-notes {
     color: var(--text-muted);
@@ -376,13 +376,13 @@
 }
 
 .action-approve {
-    color: #059669;
+    color: #15803D;
     border-color: #A7F3D0;
 }
 
 .action-approve:hover {
     background: var(--success-light);
-    border-color: #059669;
+    border-color: #15803D;
 }
 
 .action-reject {
@@ -411,9 +411,9 @@
 }
 
 .leave-type-badge.sick    { background: #FEF2F2; color: #DC2626; border: 1px solid #FECACA; }
-.leave-type-badge.medical { background: #EFF6FF; color: #2563EB; border: 1px solid #BFDBFE; }
-.leave-type-badge.annual  { background: #ECFDF5; color: #059669; border: 1px solid #A7F3D0; }
-.leave-type-badge.casual  { background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; }
+.leave-type-badge.medical { background: #FFF7ED; color: #F97316; border: 1px solid #FED7AA; }
+.leave-type-badge.annual  { background: #ECFDF5; color: #15803D; border: 1px solid #A7F3D0; }
+.leave-type-badge.casual  { background: #FFF7ED; color: #EA580C; border: 1px solid #FED7AA; }
 
 .status-dot {
     display: inline-block;
@@ -661,7 +661,7 @@ textarea.form-input {
 }
 
 .btn-modal-approve:hover {
-    background: linear-gradient(135deg, #059669, #047857);
+    background: linear-gradient(135deg, #15803D, #15803D);
     box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35);
 }
 

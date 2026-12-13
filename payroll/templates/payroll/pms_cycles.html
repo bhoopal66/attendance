@@ -4,26 +4,26 @@
 {% block content %}
 <style>
 .pms-wrap { max-width:1100px; }
-.pms-card { background:#fff; border:1px solid #E2E8F0; border-radius:10px; margin-bottom:16px; }
+.pms-card { background:#fff; border:1px solid #E7E5E4; border-radius:10px; margin-bottom:16px; }
 .pms-card .hd { display:flex; align-items:center; justify-content:space-between;
-  padding:12px 18px; border-bottom:1px solid #F1F5F9; font-weight:650; font-size:.85rem; }
+  padding:12px 18px; border-bottom:1px solid #F5F5F4; font-weight:650; font-size:.85rem; }
 .pms-card .bd { padding:14px 18px; }
-.pms-facts { display:flex; gap:24px; font-size:.8rem; color:#64748B; }
-.pms-facts b { color:#0F172A; font-variant-numeric:tabular-nums; }
+.pms-facts { display:flex; gap:24px; font-size:.8rem; color:#78716C; }
+.pms-facts b { color:#1C1917; font-variant-numeric:tabular-nums; }
 .stepper { display:flex; gap:4px; align-items:center; flex-wrap:wrap; }
 .step { font-size:.68rem; font-weight:650; padding:3px 9px; border-radius:99px;
-  background:#F1F5F9; color:#94A3B8; letter-spacing:.2px; }
-.step.done { background:#ECFDF5; color:#047857; }
+  background:#F5F5F4; color:#A8A29E; letter-spacing:.2px; }
+.step.done { background:#ECFDF5; color:#15803D; }
 .step.now { background:var(--primary-color,#EA580C); color:#fff; }
-.step-sep { color:#CBD5E1; font-size:.7rem; }
+.step-sep { color:#D6D3D1; font-size:.7rem; }
 table.pms-t { width:100%; border-collapse:collapse; font-size:.83rem; }
 .pms-t th { text-align:left; font-size:.7rem; text-transform:uppercase; letter-spacing:.5px;
-  color:#94A3B8; padding:8px 10px; border-bottom:1px solid #E2E8F0; }
-.pms-t td { padding:10px; border-bottom:1px solid #F1F5F9; vertical-align:middle; }
+  color:#A8A29E; padding:8px 10px; border-bottom:1px solid #E7E5E4; }
+.pms-t td { padding:10px; border-bottom:1px solid #F5F5F4; vertical-align:middle; }
 .pms-t td.num { font-variant-numeric:tabular-nums; text-align:right; }
 .btn-pms { font-size:.76rem; font-weight:650; padding:6px 13px; border-radius:7px;
-  border:1px solid #E2E8F0; background:#fff; color:#334155; cursor:pointer; font-family:inherit; }
-.btn-pms:hover { background:#F1F5F9; }
+  border:1px solid #E7E5E4; background:#fff; color:#44403C; cursor:pointer; font-family:inherit; }
+.btn-pms:hover { background:#F5F5F4; }
 .btn-pms.primary { background:var(--primary-color,#EA580C); border-color:var(--primary-color,#EA580C); color:#fff; }
 .btn-pms.primary:hover { opacity:.9; }
 .btn-pms:disabled { opacity:.5; cursor:default; }
@@ -31,10 +31,10 @@ table.pms-t { width:100%; border-collapse:collapse; font-size:.83rem; }
   text-decoration:none; font-weight:600; }
 .pms-links a:hover { text-decoration:underline; }
 .pms-flash { font-size:.78rem; padding:8px 12px; border-radius:8px; margin-bottom:12px; display:none; }
-.pms-flash.ok { display:block; background:#ECFDF5; color:#047857; border:1px solid #A7F3D0; }
+.pms-flash.ok { display:block; background:#ECFDF5; color:#15803D; border:1px solid #A7F3D0; }
 .pms-flash.err { display:block; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; }
 .newcycle { display:flex; gap:8px; align-items:center; }
-.newcycle input { padding:6px 10px; border:1px solid #E2E8F0; border-radius:7px;
+.newcycle input { padding:6px 10px; border:1px solid #E7E5E4; border-radius:7px;
   font-size:.8rem; font-family:inherit; }
 </style>
 
@@ -103,7 +103,7 @@ table.pms-t { width:100%; border-collapse:collapse; font-size:.83rem; }
             </td>
           </tr>
         {% empty %}
-          <tr><td colspan="7" style="color:#94A3B8; padding:18px;">No cycles yet.</td></tr>
+          <tr><td colspan="7" style="color:#A8A29E; padding:18px;">No cycles yet.</td></tr>
         {% endfor %}
         </tbody>
       </table>
@@ -113,7 +113,7 @@ table.pms-t { width:100%; border-collapse:collapse; font-size:.83rem; }
   {% if may_manage %}
   <div class="pms-card">
     <div class="hd">Team Leader portal access
-      <span style="font-weight:400; font-size:.72rem; color:#94A3B8;">
+      <span style="font-weight:400; font-size:.72rem; color:#A8A29E;">
         the linked login sees exactly one team — its own. TL accounts only this phase.</span></div>
     <div class="bd" style="padding:0;">
       <table class="pms-t">
@@ -126,7 +126,7 @@ table.pms-t { width:100%; border-collapse:collapse; font-size:.83rem; }
             <td>
               {% if p.portal_user %}<code>{{ p.portal_user.username }}</code>
               {% else %}<input id="lnk{{ p.id }}" placeholder="username"
-                style="padding:5px 8px; border:1px solid #E2E8F0; border-radius:6px; font-size:.76rem;">{% endif %}
+                style="padding:5px 8px; border:1px solid #E7E5E4; border-radius:6px; font-size:.76rem;">{% endif %}
             </td>
             <td style="text-align:right;">
               {% if p.portal_user %}
@@ -137,7 +137,7 @@ table.pms-t { width:100%; border-collapse:collapse; font-size:.83rem; }
             </td>
           </tr>
         {% empty %}
-          <tr><td colspan="4" style="color:#94A3B8; padding:16px;">No Team Leader profiles yet.</td></tr>
+          <tr><td colspan="4" style="color:#A8A29E; padding:16px;">No Team Leader profiles yet.</td></tr>
         {% endfor %}
         </tbody>
       </table>
