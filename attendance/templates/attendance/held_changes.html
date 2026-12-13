@@ -1,0 +1,64 @@
+{% extends 'attendance/base.html' %}
+{% block title %}Held changes · Taamul People{% endblock %}
+{% block page_title %}Held changes{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">Settings changes waiting for a second person{% if waiting %} ({{ waiting|length }}){% endif %}</h1>
+    <p class="tp-sub">Exchange rates, pay cycle defaults, report targets, bank names and staff deactivation change only when a second person approves. A super admin, or an admin with the Approvals section, who did not ask for the change may approve it. Times are Dubai time, and every step is kept in the audit log.</p>
+
+    {% if messages %}{% for m in messages %}<div class="tp-card"><div class="tp-body {% if m.tags == 'error' %}tp-bad{% endif %}">{{ m }}</div></div>{% endfor %}{% endif %}
+
+    <div class="tp-card">
+        <div class="tp-head">Waiting</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>What</th><th>Change</th><th>Reason</th><th>Asked by</th><th>Asked at</th><th>Decide</th></tr>
+                {% for c in waiting %}
+                <tr id="held-{{ c.pk }}">
+                    <td>{{ c.label }}</td>
+                    <td>{{ c.summary }}</td>
+                    <td>{{ c.reason|default:"—" }}</td>
+                    <td>{{ c.requested_by }}</td>
+                    <td class="tp-muted">{{ c.requested_at|date:"d M Y H:i" }}</td>
+                    <td>
+                        {% if c.refusal %}<span class="tp-muted">{{ c.refusal }}</span>{% else %}
+                        <form method="post" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                            {% csrf_token %}
+                            <input type="hidden" name="id" value="{{ c.pk }}">
+                            <input type="text" name="note" placeholder="Note (needed to reject)" style="min-width:160px;">
+                            <button class="tp-btn" name="action" value="approve">Approve</button>
+                            <button class="tp-btn" name="action" value="reject">Reject</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="tp-muted">Nothing is waiting.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Recent decisions</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>What</th><th>Change</th><th>Status</th><th>Asked</th><th>Decided</th><th>Note</th></tr>
+                {% for c in recent %}
+                <tr>
+                    <td>{{ c.label }}</td>
+                    <td>{{ c.summary }}</td>
+                    <td>{{ c.get_status_display }}{% if c.apply_error %}: {{ c.apply_error }}{% endif %}</td>
+                    <td class="tp-muted">{{ c.requested_by }}, {{ c.requested_at|date:"d M Y H:i" }}</td>
+                    <td class="tp-muted">{% if c.decided_by %}{{ c.decided_by }}, {{ c.decided_at|date:"d M Y H:i" }}{% else %}—{% endif %}</td>
+                    <td>{{ c.decision_note|default:"—" }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="tp-muted">No decisions yet.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

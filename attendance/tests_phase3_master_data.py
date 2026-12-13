@@ -108,16 +108,27 @@ class RateTests(TestCase):
             {'currency': 'INR', 'year': 2026, 'month': month, 'rate': rate}),
             content_type='application/json')
 
+    def _approve_all(self):
+        # Standing rule (bhoopal, 13 Dec 2026): a rate waits for a second person.
+        from attendance import services_held_changes as held
+        boss = User.objects.get_or_create(username='rate_checker', defaults={
+            'is_superuser': True, 'is_staff': True})[0]
+        for c in held.pending():
+            held.decide(c, boss, True)
+
     def test_rate_of_approved_month_is_fixed(self):
         self.assertEqual(self._rate(11, '23.5').status_code, 200)
+        self._approve_all()
         PayrollRun.objects.create(year=2026, month=11, status=PayrollRun.STATUS_APPROVED)
         self.assertEqual(self._rate(11, '24').status_code, 409)
         self.assertEqual(ExchangeRate.objects.get().rate, Decimal('23.5'))
 
     def test_rate_changes_are_audited(self):
         self._rate(12, '23.5')
+        self._approve_all()
         self._rate(12, '24')
-        self.assertEqual(AuditLog.objects.filter(note='Exchange rate INR 12/2026').count(), 2)
+        self._approve_all()
+        self.assertEqual(AuditLog.objects.filter(note__startswith='Exchange rate INR 12/2026').count(), 2)
 
     def test_bank_rate_edit_refused_name_change_allowed(self):
         # Spec change, 13 Dec 2026 (bhoopal): rates per account are set on

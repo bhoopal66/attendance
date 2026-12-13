@@ -53,3 +53,34 @@ def check_findings(request):
         'can_run': is_super_admin(request.user) or can_approve(request.user),
         'can_dismiss': is_super_admin(request.user),
     })
+
+
+@login_required
+def held_changes(request):
+    """Settings changes waiting for a second person (bhoopal, 13 Dec 2026).
+
+    Everyone signed in sees what is waiting and the recent decisions, with the
+    who/when trail; only an approver who did not ask may decide.
+    """
+    from django.contrib import messages
+    from django.core.exceptions import ValidationError
+    from django.shortcuts import get_object_or_404, redirect
+    from .. import services_held_changes as held
+    from ..models import HeldChange
+    if request.method == 'POST':
+        change = get_object_or_404(HeldChange, pk=request.POST.get('id'))
+        approve = request.POST.get('action') == 'approve'
+        try:
+            held.decide(change, request.user, approve, request.POST.get('note', ''))
+            messages.success(request, ('Approved and applied: ' if approve else 'Rejected: ') + change.summary)
+        except ValidationError as exc:
+            messages.error(request, '; '.join(exc.messages))
+        return redirect('held_changes')
+    waiting = list(held.pending())
+    for c in waiting:
+        c.refusal = held.refusal(c, request.user)
+        c.label = held.LABELS.get(c.kind, c.kind)
+    recent = list(HeldChange.objects.exclude(status=HeldChange.STATUS_PENDING).order_by('-requested_at')[:50])
+    for c in recent:
+        c.label = held.LABELS.get(c.kind, c.kind)
+    return render(request, 'attendance/held_changes.html', {'waiting': waiting, 'recent': recent})

@@ -3959,22 +3959,29 @@ def save_exchange_rate(request):
     except (ValueError, Exception):
         return JsonResponse({'success': False, 'error': 'Rate must be a positive number'}, status=400)
 
-    # Phase 3 (12 Dec 2026): a signed-off month's rate is fixed; changes audited.
+    # Phase 3 (12 Dec 2026): a signed-off month's rate is fixed.
+    # Standing rule (13 Dec 2026): a new or changed rate waits for a second
+    # person (Held changes); the applier re-checks the month and audits.
     from payroll.services_contests import month_closed
+    from attendance import services_held_changes as held
+    from payroll.services_held_settings import KIND_EXCHANGE_RATE, exchange_rate_target
     _prev = ExchangeRate.objects.filter(currency=currency, year=int(year), month=int(month)).first()
-    if _prev is not None and _prev.rate != rate_val and month_closed(int(year), int(month)):
+    if _prev is not None and _prev.rate == rate_val:
+        return JsonResponse({'success': True, 'currency': currency, 'rate': float(_prev.rate),
+                             'created': False, 'unchanged': True})
+    if _prev is not None and month_closed(int(year), int(month)):
         return JsonResponse({'success': False, 'error': (
             'This month is approved or frozen, so its exchange rate can no longer change.')}, status=409)
-    obj, created = ExchangeRate.objects.update_or_create(
-        currency=currency, year=int(year), month=int(month),
-        defaults={'rate': rate_val},
-    )
-    if created or _prev.rate != rate_val:
-        from attendance.audit import log_audit
-        log_audit(request.user.username, 'create' if created else 'update', obj,
-                  changes={'rate': [str(_prev.rate) if _prev else None, str(rate_val)]},
-                  note=f'Exchange rate {currency} {int(month):02d}/{year}')
-    return JsonResponse({'success': True, 'currency': currency, 'rate': float(obj.rate), 'created': created})
+    change = held.request(
+        KIND_EXCHANGE_RATE, exchange_rate_target(currency, year, month),
+        {'currency': currency, 'year': int(year), 'month': int(month), 'rate': str(rate_val)},
+        request.user,
+        f"1 AED = {rate_val} {currency} for {int(month):02d}/{year}"
+        + (f" (was {_prev.rate})" if _prev else ''),
+        previous={'rate': str(_prev.rate)} if _prev else {},
+        reason=(data.get('reason') or '').strip())
+    return JsonResponse({'success': True, 'held': True, 'held_id': change.pk,
+                         'currency': currency, 'message': held.HELD_MESSAGE})
 
 
 # ============================================
