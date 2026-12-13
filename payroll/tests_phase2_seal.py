@@ -178,7 +178,13 @@ class PaidRecordProtectionTests(_Base):
         self._paid(other, month=10)
         r = self._post(self.boss, '/employees/merge/',
                        {'keep_id': self.e.id, 'drop_id': other.id, 'type': 'inhouse'})
-        self.assertTrue(r.json().get('success'), r.content)
+        self.assertTrue(r.json().get('pending_approval'), r.content)
+        # A merge waits for a second approver (bhoopal, 14 Dec 2026).
+        from attendance import services_record_requests as rr
+        from attendance.models import RecordChangeRequest
+        second = User.objects.create_superuser('boss2', 'b2@x.com', 'pw')
+        req = rr.approve(RecordChangeRequest.objects.get(pk=r.json()['request_id']), second)
+        self.assertEqual(req.status, 'applied', req.result)
         self.assertEqual(PaidSalaryRecord.objects.get().employee_id, self.e.id)
 
         third = Employee.objects.create(person_id='3', name='Asha J', department='Admin',

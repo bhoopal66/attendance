@@ -3823,3 +3823,43 @@ class CheckFinding(models.Model):
     def get_check_display_name(self):
         from .services_checks import CHECK_LABELS
         return CHECK_LABELS.get(self.check_code, self.check_code)
+
+
+class RecordChangeRequest(models.Model):
+    """A held change to who an employee record is (bhoopal, 14 Dec 2026:
+    every input and edit needs a second person's check and a dated audit).
+
+    Merging two records, or linking / unlinking an in-house and a remote
+    record by TCR ID, decides whose attendance and payments sit where and
+    which payroll section pays the person. So the Employees page only asks;
+    another approver (not the asker) applies it from /employees/record-requests/.
+    The applier re-checks everything at that moment, so a request approved
+    after the records changed fails visibly rather than doing half a job."""
+    KIND_MERGE = 'merge'
+    KIND_LINK = 'link'
+    KIND_UNLINK = 'unlink'
+    KIND_CHOICES = [(KIND_MERGE, 'Merge two records'), (KIND_LINK, 'Link in-house and remote'),
+                    (KIND_UNLINK, 'Unlink in-house and remote')]
+    STATUS_PENDING, STATUS_APPLIED, STATUS_REJECTED, STATUS_FAILED = (
+        'pending', 'applied', 'rejected', 'failed')
+    STATUS_CHOICES = [(STATUS_PENDING, 'Waiting for approval'), (STATUS_APPLIED, 'Approved and applied'),
+                      (STATUS_REJECTED, 'Rejected'), (STATUS_FAILED, 'Approved but could not apply')]
+
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    payload = models.JSONField(default=dict)
+    summary = models.CharField(max_length=300)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_PENDING,
+                              db_index=True)
+    requested_by = models.CharField(max_length=150)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    reason = models.CharField(max_length=255, blank=True)
+    decided_by = models.CharField(max_length=150, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=255, blank=True)
+    result = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ['-requested_at']
+
+    def __str__(self):
+        return f'{self.get_kind_display()}: {self.summary} ({self.status})'

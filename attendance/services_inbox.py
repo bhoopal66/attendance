@@ -67,6 +67,17 @@ def _marks(user):
                   lambda r: r.requested_at)
 
 
+def _record_changes(user):
+    from .models import RecordChangeRequest as R
+    from .views.utils import can_approve
+    if not can_approve(user):
+        return None
+    qs = (R.objects.filter(status=R.STATUS_PENDING).exclude(requested_by=user.username)
+          .order_by('requested_at'))
+    return _group('record_changes', 'Employee record merges and links', 'Approver',
+                  reverse('record_requests'), qs, lambda r: r.summary, lambda r: r.requested_at)
+
+
 def _annual_leave(user):
     from .models import AnnualLeaveRequest as A
     from .views.utils import can_approve
@@ -255,7 +266,7 @@ def _findings(user):
                   lambda f: f.summary, lambda f: f.first_seen_at)
 
 
-KINDS = [_findings, _runs, _marks, _annual_leave, _bank_counts, _pay_terms, _hr_changes, _settlements,
+KINDS = [_findings, _runs, _marks, _record_changes, _annual_leave, _bank_counts, _pay_terms, _hr_changes, _settlements,
          _hand_entries, _loans, _payments, _leave_requests, _on_duty]
 
 

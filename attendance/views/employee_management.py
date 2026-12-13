@@ -791,63 +791,88 @@ def _merge_remote_employees(keep, drop):
     drop.delete()
 
 
-@login_required
-@user_passes_test(section_required('employees'), login_url='/report/')
-def merge_employees(request):
-    """
-    Merge two employee records of the same type.
-    All data from the dropped record is transferred to the kept record,
-    then the dropped record is deleted.
-    """
-    if request.method != 'POST':
-        return JsonResponse({'success': False, 'error': 'POST required'}, status=405)
+def _paid_clash(keep, drop, fk):
+    """The same check _move_paid_records makes, without moving anything."""
+    from payroll.models import PaidSalaryRecord
+    keep_months = set(PaidSalaryRecord.objects.filter(**{fk: keep}).values_list('year', 'month'))
+    clash = sorted(set(PaidSalaryRecord.objects.filter(**{fk: drop})
+                       .values_list('year', 'month')) & keep_months)
+    if clash:
+        y, m = clash[0]
+        return (f'Both records were paid for {m:02d}/{y}. Unmark one of those payments '
+                'before merging.')
+    return None
 
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
 
+def _merge_work(data, apply):
+    """Check a merge and, when apply is true, do it. Returns (status, body).
+
+    The Employees page calls this with apply=False and files a held
+    request; the approver's decision calls it with apply=True, so every
+    check runs again against the records as they are at that moment."""
     keep_id = data.get('keep_id')
     drop_id = data.get('drop_id')
     emp_type = data.get('type')
 
     if not all([keep_id, drop_id, emp_type]):
-        return JsonResponse({'success': False, 'error': 'Missing required fields'}, status=400)
-
-    if keep_id == drop_id:
-        return JsonResponse({'success': False, 'error': 'Cannot merge an employee with themselves'}, status=400)
-
+        return 400, {'success': False, 'error': 'Missing required fields'}
+    if str(keep_id) == str(drop_id):
+        return 400, {'success': False, 'error': 'Cannot merge an employee with themselves'}
     if emp_type not in ('inhouse', 'remote'):
-        return JsonResponse({'success': False, 'error': 'Invalid employee type'}, status=400)
+        return 400, {'success': False, 'error': 'Invalid employee type'}
 
+    model, fk = (Employee, 'employee') if emp_type == 'inhouse' else (RemoteEmployee, 'remote_employee')
     try:
-        if emp_type == 'inhouse':
-            keep = Employee.objects.get(id=keep_id)
-            drop = Employee.objects.get(id=drop_id)
-            drop_name = drop.name
-            _clash = _move_paid_records(keep, drop, 'employee')
-            if _clash:
-                return JsonResponse({'success': False, 'error': _clash}, status=409)
-            _merge_inhouse_employees(keep, drop)
-        else:
-            keep = RemoteEmployee.objects.get(id=keep_id)
-            drop = RemoteEmployee.objects.get(id=drop_id)
-            drop_name = drop.name
-            _clash = _move_paid_records(keep, drop, 'remote_employee')
-            if _clash:
-                return JsonResponse({'success': False, 'error': _clash}, status=409)
-            _merge_remote_employees(keep, drop)
-    except (Employee.DoesNotExist, RemoteEmployee.DoesNotExist):
-        return JsonResponse({'success': False, 'error': 'Employee not found'}, status=404)
-    except Exception:
-        logger.exception("Error merging employees keep=%s drop=%s type=%s", keep_id, drop_id, emp_type)
-        return JsonResponse({'success': False, 'error': 'Merge failed due to an unexpected error'}, status=500)
+        keep = model.objects.get(id=keep_id)
+        drop = model.objects.get(id=drop_id)
+    except model.DoesNotExist:
+        return 404, {'success': False, 'error': 'Employee not found'}
+    drop_name = drop.name
+    clash = _paid_clash(keep, drop, fk)
+    if clash:
+        return 409, {'success': False, 'error': clash}
+    summary = f'Merge {drop_name} (id {drop.id}) into {keep.name} (id {keep.id}), {emp_type}'
+    if not apply:
+        return 200, {'success': True, 'summary': summary}
+    _move_paid_records(keep, drop, fk)
+    if emp_type == 'inhouse':
+        _merge_inhouse_employees(keep, drop)
+    else:
+        _merge_remote_employees(keep, drop)
+    return 200, {'success': True, 'message': f'Merged {drop_name} into {keep.name} successfully',
+                 'summary': summary}
 
-    logger.info(
-        "Merged employee '%s' (id=%s) into '%s' (id=%s) [%s] by %s",
-        drop_name, drop_id, keep.name, keep_id, emp_type, request.user.username
-    )
-    return JsonResponse({'success': True, 'message': f'Merged {drop_name} into {keep.name} successfully'})
+
+def _ask(request, kind, work):
+    """File a held request for kind after checking it with work(apply=False)."""
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
+    status, body = work(data, apply=False)
+    if status != 200:
+        return JsonResponse(body, status=status)
+    from .. import services_record_requests as rr
+    req = rr.submit(kind, data, request.user.username, body['summary'],
+                    reason=(data.get('reason') or '').strip())
+    return JsonResponse({
+        'success': True, 'pending_approval': True, 'request_id': req.pk,
+        'message': ('Sent for approval: %s. Another approver applies it on the '
+                    'Record changes page.' % body['summary'])})
+
+
+@login_required
+@user_passes_test(section_required('employees'), login_url='/report/')
+def merge_employees(request):
+    """
+    Ask to merge two employee records of the same type. Since 14 Dec 2026
+    (bhoopal) nothing moves until another approver accepts the request; the
+    dropped record's data then moves to the kept one and the dropped record
+    is deleted (see _merge_work).
+    """
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'POST required'}, status=405)
+    return _ask(request, 'merge', _merge_work)
 
 
 @login_required
@@ -904,121 +929,99 @@ def delete_employee(request):
     return JsonResponse({'success': True, 'message': f'{emp_name} has been permanently deleted'})
 
 
-@login_required
-@user_passes_test(section_required('employees'), login_url='/report/')
-def link_employees(request):
-    """
-    Link an in-house employee and a remote employee as the same person by
-    assigning the same TCR ID to both records.
-    """
-    if request.method != 'POST':
-        return JsonResponse({'success': False, 'error': 'POST required'}, status=405)
-
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
-
+def _link_work(data, apply):
+    """Check a link and, when apply is true, set the shared TCR ID."""
     inhouse_id = data.get('inhouse_id')
     remote_id = data.get('remote_id')
     tcr_id = (data.get('tcr_id') or '').strip() or None
 
     if not inhouse_id or not remote_id:
-        return JsonResponse({'success': False, 'error': 'Missing inhouse_id or remote_id'}, status=400)
-
+        return 400, {'success': False, 'error': 'Missing inhouse_id or remote_id'}
     if not tcr_id:
-        return JsonResponse({'success': False, 'error': 'TCR ID is required to link employees'}, status=400)
-
+        return 400, {'success': False, 'error': 'TCR ID is required to link employees'}
     try:
         inhouse = Employee.objects.get(id=inhouse_id)
     except Employee.DoesNotExist:
-        return JsonResponse({'success': False, 'error': 'In-house employee not found'}, status=404)
-
+        return 404, {'success': False, 'error': 'In-house employee not found'}
     try:
         remote = RemoteEmployee.objects.get(id=remote_id)
     except RemoteEmployee.DoesNotExist:
-        return JsonResponse({'success': False, 'error': 'Remote employee not found'}, status=404)
+        return 404, {'success': False, 'error': 'Remote employee not found'}
 
     # Check if either employee is already linked to someone else via a different tcr_id
     if inhouse.tcr_id and inhouse.tcr_id != tcr_id:
         other = RemoteEmployee.objects.filter(tcr_id=inhouse.tcr_id).first()
         if other:
-            return JsonResponse(
-                {'success': False, 'error': f'{inhouse.name} is already linked to {other.name}'},
-                status=400
-            )
-
+            return 400, {'success': False, 'error': f'{inhouse.name} is already linked to {other.name}'}
     if remote.tcr_id and remote.tcr_id != tcr_id:
         other = Employee.objects.filter(tcr_id=remote.tcr_id).first()
         if other:
-            return JsonResponse(
-                {'success': False, 'error': f'{remote.name} is already linked to {other.name}'},
-                status=400
-            )
+            return 400, {'success': False, 'error': f'{remote.name} is already linked to {other.name}'}
 
     # Check tcr_id not used by a completely different employee
-    for model, exclude_id, label in [
-        (Employee, inhouse.id, 'in-house'),
-        (RemoteEmployee, remote.id, 'remote'),
-    ]:
+    for model, exclude_id in [(Employee, inhouse.id), (RemoteEmployee, remote.id)]:
         conflict = model.objects.filter(tcr_id=tcr_id).exclude(id=exclude_id).first()
         if conflict:
-            return JsonResponse(
-                {'success': False, 'error': f'TCR ID {tcr_id} is already assigned to {conflict.name}'},
-                status=400
-            )
+            return 400, {'success': False, 'error': f'TCR ID {tcr_id} is already assigned to {conflict.name}'}
 
+    summary = f'Link {inhouse.name} (in-house) with {remote.name} (remote) as {tcr_id}'
+    if not apply:
+        return 200, {'success': True, 'summary': summary}
     inhouse.tcr_id = tcr_id
     inhouse.save(update_fields=['tcr_id'])
     remote.tcr_id = tcr_id
     remote.save(update_fields=['tcr_id'])
-
-    logger.info(
-        "Linked in-house '%s' (id=%s) with remote '%s' (id=%s) via TCR ID %s by %s",
-        inhouse.name, inhouse.id, remote.name, remote.id, tcr_id, request.user.username
-    )
-    return JsonResponse({'success': True, 'message': f'Linked {inhouse.name} (In-House) with {remote.name} (Remote) as {tcr_id}'})
+    return 200, {'success': True, 'summary': summary,
+                 'message': f'Linked {inhouse.name} (In-House) with {remote.name} (Remote) as {tcr_id}'}
 
 
-@login_required
-@user_passes_test(section_required('employees'), login_url='/report/')
-def unlink_employees(request):
-    """Remove the TCR ID link between an in-house and remote employee."""
-    if request.method != 'POST':
-        return JsonResponse({'success': False, 'error': 'POST required'}, status=405)
-
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
-
+def _unlink_work(data, apply):
+    """Check an unlink and, when apply is true, clear the shared TCR ID."""
     remote_id = data.get('remote_id')
     if not remote_id:
-        return JsonResponse({'success': False, 'error': 'Missing remote_id'}, status=400)
-
+        return 400, {'success': False, 'error': 'Missing remote_id'}
     try:
         remote = RemoteEmployee.objects.get(id=remote_id)
     except RemoteEmployee.DoesNotExist:
-        return JsonResponse({'success': False, 'error': 'Remote employee not found'}, status=404)
-
+        return 404, {'success': False, 'error': 'Remote employee not found'}
     if not remote.tcr_id:
-        return JsonResponse({'success': False, 'error': 'Employee is not linked'}, status=400)
+        return 400, {'success': False, 'error': 'Employee is not linked'}
 
     tcr_id = remote.tcr_id
     inhouse = Employee.objects.filter(tcr_id=tcr_id).first()
     inhouse_name = inhouse.name if inhouse else tcr_id
-
+    summary = f'Unlink {remote.name} (remote) from {inhouse_name} ({tcr_id})'
+    if not apply:
+        return 200, {'success': True, 'summary': summary}
     remote.tcr_id = None
     remote.save(update_fields=['tcr_id'])
     if inhouse:
         inhouse.tcr_id = None
         inhouse.save(update_fields=['tcr_id'])
+    return 200, {'success': True, 'summary': summary,
+                 'message': f'Unlinked {remote.name} from {inhouse_name}'}
 
-    logger.info(
-        "Unlinked remote '%s' (id=%s) from in-house '%s' (TCR ID %s) by %s",
-        remote.name, remote.id, inhouse_name, tcr_id, request.user.username
-    )
-    return JsonResponse({'success': True, 'message': f'Unlinked {remote.name} from {inhouse_name}'})
+
+@login_required
+@user_passes_test(section_required('employees'), login_url='/report/')
+def link_employees(request):
+    """
+    Ask to link an in-house and a remote employee as the same person (same
+    TCR ID). The link decides who payroll pays in which section, so it waits
+    for another approver (bhoopal, 14 Dec 2026).
+    """
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'POST required'}, status=405)
+    return _ask(request, 'link', _link_work)
+
+
+@login_required
+@user_passes_test(section_required('employees'), login_url='/report/')
+def unlink_employees(request):
+    """Ask to remove the TCR ID link between an in-house and remote employee."""
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'POST required'}, status=405)
+    return _ask(request, 'unlink', _unlink_work)
 
 
 def _serialize_cycle_row(row):
