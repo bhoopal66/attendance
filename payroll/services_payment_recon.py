@@ -80,32 +80,125 @@ def month_payments(year, month):
     }
 
 
-def parse_statement(file_obj):
-    """[(reference, amount)] from a CSV with 'reference' and 'amount' columns
-    (header names matched loosely: ref/reference/description, amount/debit)."""
+# Header names seen on UAE bank statement exports, matched after lower-casing
+# and dropping punctuation and a currency suffix. Earlier names win, so a
+# real reference column is preferred over a free-text description.
+REF_HEADERS = ('reference', 'ref', 'ref no', 'reference no', 'reference number',
+               'customer reference', 'transaction reference', 'cheque ref no', 'chq ref no',
+               'description', 'narration', 'transaction details', 'details',
+               'particulars', 'remarks')
+AMOUNT_HEADERS = ('amount', 'debit', 'debit amount', 'withdrawal', 'withdrawals',
+                  'withdrawal amount', 'dr', 'value', 'transaction amount')
+HEADER_SCAN_ROWS = 40   # banks print account details above the table
+
+
+def _norm_header(h):
+    import re
+    h = str(h if h is not None else '').strip().lower()
+    h = re.sub(r'\((aed|inr|npr|usd)\)|\b(aed|inr|npr|usd)\b', '', h)
+    h = re.sub(r'[^a-z0-9 ]+', ' ', h)
+    return ' '.join(h.split())
+
+
+def _pick(low, names):
+    for name in names:
+        if name in low:
+            return low.index(name)
+    return None
+
+
+def _cell_text(v):
+    if v is None:
+        return ''
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return str(v).strip()
+
+
+def _amount(v):
+    if v is None or v == '':
+        return None
+    if isinstance(v, (int, float, Decimal)) and not isinstance(v, bool):
+        return abs(Decimal(str(v)))
+    txt = str(v).replace(',', '').replace('AED', '').strip()
+    if txt.startswith('(') and txt.endswith(')'):
+        txt = txt[1:-1]
+    try:
+        return abs(Decimal(txt))
+    except InvalidOperation:
+        return None
+
+
+def _rows_from_file(file_obj):
+    """Every row of the first sheet as a list of cell values, for CSV, .xlsx,
+    .xls and the HTML tables some banks save with an .xls name."""
+    name = (getattr(file_obj, 'name', '') or '').lower()
     raw = file_obj.read()
-    text = raw.decode('utf-8-sig', errors='replace') if isinstance(raw, bytes) else raw
-    reader = csv.reader(io.StringIO(text))
+    if hasattr(file_obj, 'seek'):
+        file_obj.seek(0)
+    if isinstance(raw, str):
+        raw = raw.encode('utf-8')
+    if raw[:2] == b'PK' or name.endswith(('.xlsx', '.xlsm')):
+        import openpyxl
+        try:
+            wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        except Exception:
+            raise ValueError('That Excel file could not be read. Save it again as .xlsx or CSV.')
+        ws = wb.worksheets[0]
+        rows = [list(r) for r in ws.iter_rows(values_only=True)]
+        wb.close()
+        return rows
+    if raw[:8] == b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1':
+        import xlrd
+        try:
+            book = xlrd.open_workbook(file_contents=raw)
+        except Exception:
+            raise ValueError('That Excel file could not be read. Save it again as .xlsx or CSV.')
+        sh = book.sheet_by_index(0)
+        return [sh.row_values(i) for i in range(sh.nrows)]
+    text = raw.decode('utf-8-sig', errors='replace')
+    if '<table' in text[:5000].lower() or '<html' in text[:500].lower():
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(text, 'html.parser')
+        return [[c.get_text(' ', strip=True) for c in tr.find_all(['td', 'th'])]
+                for tr in soup.find_all('tr')]
+    if name.endswith(('.xls', '.xlsx')):
+        raise ValueError('That Excel file could not be read. Save it again as .xlsx or CSV.')
+    return list(csv.reader(io.StringIO(text)))
+
+
+def parse_statement(file_obj):
+    """[(reference, amount)] from a bank statement in CSV or Excel (.xlsx,
+    .xls) with a reference column and an amount column. Header names are
+    matched loosely (see REF_HEADERS / AMOUNT_HEADERS), and the header row
+    may sit below the bank's account details."""
+    rows = _rows_from_file(file_obj)
     header = None
     out = []
-    for row in reader:
-        if not any(c.strip() for c in row):
+    for n, row in enumerate(rows):
+        cells = list(row or [])
+        if not any(_cell_text(c) for c in cells):
             continue
         if header is None:
-            low = [c.strip().lower() for c in row]
-            ref_i = next((i for i, h in enumerate(low) if h in ('reference', 'ref', 'description', 'narration')), None)
-            amt_i = next((i for i, h in enumerate(low) if h in ('amount', 'debit', 'value')), None)
-            if ref_i is None or amt_i is None:
-                raise ValueError('The statement needs a "reference" column and an "amount" column.')
-            header = (ref_i, amt_i)
+            low = [_norm_header(c) for c in cells]
+            ref_i, amt_i = _pick(low, REF_HEADERS), _pick(low, AMOUNT_HEADERS)
+            if ref_i is not None and amt_i is not None:
+                header = (ref_i, amt_i)
+            elif n >= HEADER_SCAN_ROWS:
+                break
             continue
         try:
-            amt = abs(Decimal(row[header[1]].replace(',', '').strip()))
-        except (InvalidOperation, IndexError):
+            ref, amt = _cell_text(cells[header[0]]), _amount(cells[header[1]])
+        except IndexError:
             continue
-        out.append((row[header[0]].strip(), amt))
+        if amt is None or not ref:
+            continue
+        out.append((ref, amt))
     if header is None:
-        raise ValueError('The statement file is empty.')
+        if not any(any(_cell_text(c) for c in (r or [])) for r in rows):
+            raise ValueError('The statement file is empty.')
+        raise ValueError('The statement needs a reference column (Reference, Description or '
+                         'Narration) and an amount column (Amount, Debit or Withdrawal).')
     return out
 
 

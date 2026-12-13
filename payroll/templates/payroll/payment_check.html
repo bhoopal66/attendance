@@ -19,9 +19,9 @@
         <div class="tp-body">
             {% if error %}<div class="tp-msg err">{{ error }}</div>{% endif %}
             <form method="post" enctype="multipart/form-data">{% csrf_token %}
-                <input type="file" name="statement" accept=".csv" required aria-label="Bank statement CSV">
+                <input type="file" name="statement" accept=".csv,.xlsx,.xls" required aria-label="Bank statement (Excel or CSV)">
                 <button class="tp-btn" type="submit">Check against statement</button>
-                <span class="tp-muted">CSV with a "reference" column and an "amount" column. The file is kept in the upload register, not stored.</span>
+                <span class="tp-muted">The bank's Excel export (.xlsx or .xls) or a CSV, with a reference column (Reference, Description or Narration) and an amount column (Amount, Debit or Withdrawal). The account details above the table are skipped. Each check is kept in the upload register with its result; the file itself is not stored.</span>
             </form>
             {% if statement %}
             <table class="tp-table" style="margin-top:10px;">

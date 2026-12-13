@@ -22,7 +22,11 @@ def payment_check(request, year, month):
             statement = recon.match_statement(data['refs'], lines)
             register(request.user, UploadRecord.KIND_BANK_STATEMENT, f, period=f'{year}-{month:02d}',
                      rows_saved=len(lines),
-                     note=f"{sum(1 for s in statement if s['status'] != 'Matched')} references not matched")
+                     note=(f"{len(lines)} statement lines; "
+                           f"{sum(1 for s in statement if s['status'] == 'Matched')} references matched, "
+                           f"{sum(1 for s in statement if s['status'] != 'Matched')} not matched: "
+                           + ', '.join(f"{s['ref']} ({s['status']})" for s in statement
+                                       if s['status'] != 'Matched')))
         except ValueError as e:
             error = str(e)
             register(request.user, UploadRecord.KIND_BANK_STATEMENT, f, period=f'{year}-{month:02d}',

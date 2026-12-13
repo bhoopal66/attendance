@@ -50,7 +50,49 @@ class PaymentCheckTests(TestCase):
     def test_statement_without_columns_is_refused(self):
         page = self.client.post('/payroll/payments/2026/11/',
                                 {'statement': SimpleUploadedFile('s.csv', b'a,b\n1,2\n', content_type='text/csv')})
-        self.assertContains(page, 'needs a &quot;reference&quot; column')
+        self.assertContains(page, 'needs a reference column')
+
+    def _xlsx(self, rows):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        for r in rows:
+            wb.active.append(r)
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def test_excel_statement_with_bank_header_rows(self):
+        # 13 Dec 2026 (bhoopal): bank statements come as Excel. The bank's
+        # account details sit above the table, and the columns are named
+        # "Narration" / "Debit (AED)"; amounts are numeric cells.
+        data = self._xlsx([
+            ['Account Statement'], ['Account No', '1012345678'], ['Period', 'Dec 2026'], [],
+            ['Txn Date', 'Value Date', 'Narration', 'Debit (AED)', 'Credit (AED)', 'Balance'],
+            ['01/12/2026', '01/12/2026', 'SIF-11', 5000.0, None, 100000],
+            ['02/12/2026', '02/12/2026', 'Opening interest', None, 12.5, 100012.5],
+        ])
+        page = self.client.post('/payroll/payments/2026/11/', {'statement': SimpleUploadedFile(
+            'stmt.xlsx', data,
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')})
+        self.assertNotContains(page, 'tp-msg err')
+        self.assertContains(page, 'Matched')
+        reg = UploadRecord.objects.get()
+        self.assertEqual((reg.kind, reg.rows_saved, reg.status), ('bank_statement', 1, UploadRecord.STATUS_OK))
+        # The check is kept as a record of what matched and what didn't.
+        self.assertIn('1 references matched', reg.note)
+
+    def test_html_saved_as_xls_statement(self):
+        html = (b'<html><body><table><tr><td>Reference</td><td>Amount</td></tr>'
+                b'<tr><td>SIF-11</td><td>5,000.00</td></tr></table></body></html>')
+        page = self.client.post('/payroll/payments/2026/11/', {'statement': SimpleUploadedFile(
+            'stmt.xls', html, content_type='application/vnd.ms-excel')})
+        self.assertContains(page, 'Matched')
+
+    def test_unreadable_excel_is_refused(self):
+        page = self.client.post('/payroll/payments/2026/11/', {'statement': SimpleUploadedFile(
+            'stmt.xlsx', b'PK\x03\x04 not really a workbook', content_type='application/octet-stream')})
+        self.assertContains(page, 'could not be read')
+        self.assertEqual(UploadRecord.objects.get().status, UploadRecord.STATUS_FAILED)
 
 
 class ReferenceRequiredTests(TestCase):
