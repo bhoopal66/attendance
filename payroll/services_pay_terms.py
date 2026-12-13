@@ -116,13 +116,32 @@ def default_commission_eligible(person):
     return not _NO_COMMISSION_DESIGNATIONS.search(person.designation or '')
 
 
-def commission_eligible(person, year, month):
-    """Whether this person is paid commission on their sales in this
-    payroll month: the switch on the pay terms in force, else the default."""
+def commission_share(person, year, month):
+    """Fraction of the normal sales commission this person is paid on their
+    sales in this payroll month: from the pay terms in force (switch, start
+    and stop month, percentage), else 1 or 0 by the default."""
     terms = current_terms(person, year, month)
     if terms is not None:
-        return terms.commission_eligible
-    return default_commission_eligible(person)
+        return terms.commission_share(year, month)
+    return 1.0 if default_commission_eligible(person) else 0.0
+
+
+def commission_eligible(person, year, month):
+    """Whether this person is paid any commission in this payroll month."""
+    return commission_share(person, year, month) > 0
+
+
+def _month_field(v, field):
+    """'YYYY-MM' (or blank) -> (year, month) or (None, None)."""
+    v = (str(v or '')).strip()
+    if not v:
+        return None, None
+    try:
+        y, m = (int(x) for x in v.split('-')[:2])
+        datetime.date(y, m, 1)
+    except (TypeError, ValueError):
+        raise ValueError(f'{field} must be a month like 2027-03.')
+    return y, m
 
 
 def _dec(v, field):
@@ -172,6 +191,7 @@ def request_change(person, data, user):
         regular_salary=regular, agreed_amount=_dec(data.get('agreed_amount'), 'Agreed amount'),
         commission_eligible=_bool(data.get('commission_eligible'), default_commission_eligible(person)),
         mohre_salary=_dec(data.get('mohre_salary'), 'MOHRE salary'),
+        commission_percent=_dec(data.get('commission_percent'), 'Commission percentage') or Decimal('100'),
         currency=person.currency or 'AED', reason=reason[:255],
         requested_by=user.username, **_scope(person))
     if terms.region not in dict(PayTerms.REGION_CHOICES) or terms.pay_type not in dict(PayTerms.PAY_CHOICES):
@@ -180,6 +200,15 @@ def request_change(person, data, user):
         terms.remote_rule, terms.agreed_amount = '', None
     if terms.region != PayTerms.REGION_UAE:
         terms.mohre_salary = None
+    terms.commission_from_year, terms.commission_from_month = _month_field(
+        data.get('commission_from'), 'Commission start month')
+    terms.commission_until_year, terms.commission_until_month = _month_field(
+        data.get('commission_until'), 'Commission last month')
+    if terms.commission_percent > 200:
+        raise ValueError('Commission percentage can be at most 200.')
+    first, last = terms.commission_window()
+    if last is not None and last < first:
+        raise ValueError('The last commission month is before the first.')
     try:
         terms.full_clean()
     except ValidationError as exc:

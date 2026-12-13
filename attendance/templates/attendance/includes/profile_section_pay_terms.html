@@ -39,6 +39,12 @@
             </div>
             <label style="display:flex;gap:6px;align-items:center;margin-top:10px;"><input type="checkbox" name="commission_eligible" {% if pay_terms_commission_default %}checked{% endif %}> Paid commission on top of the salary when they make a sale</label>
             <div style="font-size:0.78rem;color:#78716c;">Sales department staff earn it; sales operations coordinators and analysts don't until this is ticked.</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:8px;">
+                <label>Commission from (month)<input name="commission_from" type="month" value="{% if pay_terms_current.commission_from_year %}{{ pay_terms_current.commission_from_year }}-{{ pay_terms_current.commission_from_month|stringformat:'02d' }}{% endif %}"></label>
+                <label>Last commission month (blank = no end)<input name="commission_until" type="month" value="{% if pay_terms_current.commission_until_year %}{{ pay_terms_current.commission_until_year }}-{{ pay_terms_current.commission_until_month|stringformat:'02d' }}{% endif %}"></label>
+                <label>% of the sales commission rate<input name="commission_percent" type="number" step="0.01" min="0" max="200" value="{{ pay_terms_current.commission_percent|default:'100' }}"></label>
+            </div>
+            <div style="font-size:0.78rem;color:#78716c;">Leave the start blank to begin with these terms. To stop commission later, save new terms with a last month; to restart, save new terms with a new start.</div>
             <label style="display:block;margin-top:10px;">Reason<input name="reason" required maxlength="255" style="width:100%;"></label>
             <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
                 <button class="btn-save" type="submit">Save</button>
@@ -76,7 +82,7 @@ async function savePayTerms(e) {
     const body = {emp_type: '{{ pay_terms_emp_type }}', employee_id: {{ employee.pk }},
         region: f.region.value, pay_type: f.pay_type.value, work_mode: f.work_mode.value,
         remote_rule: f.remote_rule.value, regular_salary: f.regular_salary.value,
-        agreed_amount: f.agreed_amount.value, commission_eligible: f.commission_eligible.checked, mohre_salary: f.mohre_salary.value, effective_year: +y, effective_month: +m, reason: f.reason.value};
+        agreed_amount: f.agreed_amount.value, commission_eligible: f.commission_eligible.checked, mohre_salary: f.mohre_salary.value, commission_from: f.commission_from.value, commission_until: f.commission_until.value, commission_percent: f.commission_percent.value, effective_year: +y, effective_month: +m, reason: f.reason.value};
     const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';
     const r = await fetch('{% url "pay_terms_save" %}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf}, body: JSON.stringify(body)});
     const d = await r.json().catch(() => ({}));

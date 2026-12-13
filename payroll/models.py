@@ -3078,6 +3078,14 @@ class PayTerms(models.Model):
     # (bhoopal, 13 Dec 2026). Off for sales operations coordinators and
     # analysts today; switch on per person when they become eligible.
     commission_eligible = models.BooleanField(default=True)
+    # When commission runs and at what rate (bhoopal, 13 Dec 2026): from a
+    # start month (blank = when these terms start) to an optional last
+    # month, at a percentage of the normal sales commission (100 = same).
+    commission_from_year = models.IntegerField(null=True, blank=True)
+    commission_from_month = models.IntegerField(null=True, blank=True)
+    commission_until_year = models.IntegerField(null=True, blank=True)
+    commission_until_month = models.IntegerField(null=True, blank=True)
+    commission_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('100'))
     # The salary registered with MOHRE (UAE staff only). When a month's pay
     # comes out below it, this is paid and the difference is recovered from
     # later months (payroll.services_mohre_floor).
@@ -3128,6 +3136,37 @@ class PayTerms(models.Model):
             return (self.regular_salary / 2).quantize(Decimal('0.01'))
         return self.regular_salary
 
+    def commission_window(self):
+        """(first, last) month indexes commission is paid in; last None = open."""
+        first = (self.commission_from_year * 12 + self.commission_from_month - 1
+                 if self.commission_from_year and self.commission_from_month else self.effective_index)
+        last = (self.commission_until_year * 12 + self.commission_until_month - 1
+                if self.commission_until_year and self.commission_until_month else None)
+        return first, last
+
+    def commission_share(self, year, month):
+        """Fraction of the normal sales commission paid for (year, month)."""
+        if not self.commission_eligible:
+            return 0.0
+        first, last = self.commission_window()
+        idx = year * 12 + month - 1
+        if idx < first or (last is not None and idx > last):
+            return 0.0
+        return float(self.commission_percent) / 100
+
+    def commission_summary(self):
+        if not self.commission_eligible:
+            return 'no commission'
+        bits = ['commission on sales']
+        if self.commission_percent != Decimal('100'):
+            bits.append(f'at {self.commission_percent.normalize():f}% of the sales rate')
+        first, last = self.commission_window()
+        if first != self.effective_index:
+            bits.append(f'from {first % 12 + 1:02d}/{first // 12}')
+        if last is not None:
+            bits.append(f'until {last % 12 + 1:02d}/{last // 12}')
+        return ' '.join(bits)
+
     def summary(self):
         bits = [self.get_region_display(), self.get_pay_type_display()]
         if self.uae_remote:
@@ -3136,7 +3175,7 @@ class PayTerms(models.Model):
         elif self.work_mode == self.MODE_REMOTE:
             bits.append('remote')
         bits.append(f'{self.currency} {self.monthly_salary:,.2f} a month')
-        bits.append('commission on sales' if self.commission_eligible else 'no commission')
+        bits.append(self.commission_summary())
         if self.region == self.REGION_UAE and self.mohre_salary:
             bits.append(f'MOHRE salary {self.mohre_salary:,.2f}')
         return ', '.join(bits)
