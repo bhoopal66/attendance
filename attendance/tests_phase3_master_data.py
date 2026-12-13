@@ -57,14 +57,18 @@ class BankDetailsTests(TestCase):
         log = AuditLog.objects.filter(note__startswith='Bank details changed (approved').get()
         self.assertEqual(log.changes['bank_account_number'], ['••••3333', '••••7777'])
 
-    def test_super_admin_change_applies_and_is_audited(self):
+    def test_super_admin_change_waits_for_a_second_person_and_is_audited(self):
+        # Standing rule (bhoopal, 13 Dec 2026): a super admin's own edit waits too.
+        from attendance.helpers_for_tests import second_person_approves
         r = self._save(self.boss, 'AE999988887777')
         self.assertTrue(r['ok'], r)
-        self.assertFalse(r.get('pending_approval'))
+        self.assertTrue(r.get('pending_approval'))
+        self.emp.refresh_from_db()
+        self.assertEqual(self.emp.bank_account_number, 'AE000111122223333')
+        second_person_approves()
         self.emp.refresh_from_db()
         self.assertEqual(self.emp.bank_account_number, 'AE999988887777')
-        self.assertFalse(ApprovalRequest.objects.exists())
-        self.assertTrue(AuditLog.objects.filter(note='Bank details changed by a super admin').exists())
+        self.assertTrue(AuditLog.objects.filter(note__startswith='Bank details changed (approved').exists())
 
     def test_unchanged_bank_opens_nothing(self):
         self._save(self.clerk, 'AE000111122223333')

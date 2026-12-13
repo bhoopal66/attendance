@@ -15,7 +15,9 @@ def checker():
 
 
 def second_person_approves():
-    """Approve every pending hand mark, typed change and bank-count request."""
+    """Approve every pending hand mark, typed change, bank-count request,
+    held settings change and HR request (each step, standing in for HR and
+    the Director as a super admin may)."""
     from attendance import services_mark_approval as marks
     from attendance.models import AttendanceMarkRequest
     from payroll import services_submission_approval as subs
@@ -28,5 +30,16 @@ def second_person_approves():
     for req in BankSubmissionChangeRequest.objects.filter(
             status=BankSubmissionChangeRequest.STATUS_PENDING).order_by('pk'):
         subs.approve(req, CHECKER)
+        n += 1
+    from attendance import services_held_changes as held
+    for change in held.pending():
+        held.decide(change, checker(), True)
+        n += 1
+    from attendance import services_hr_requests as hr
+    from attendance.models import ApprovalRequest
+    for req in ApprovalRequest.objects.filter(status=ApprovalRequest.STATUS_PENDING).order_by('pk'):
+        while req.status == ApprovalRequest.STATUS_PENDING:
+            hr.decide(checker(), req, True, 'second person (test)')
+            req.refresh_from_db()
         n += 1
     return n

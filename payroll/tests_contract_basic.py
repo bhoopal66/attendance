@@ -76,5 +76,8 @@ class ContractBasicTests(TestCase):
         self.assertIn('Pay terms card', r['error'])
         r = self.client.post(url, split).json()
         self.assertTrue(r['ok'], r)
+        # Standing rule (13 Dec 2026): the split waits for a second person.
+        from attendance.helpers_for_tests import second_person_approves
+        second_person_approves()
         new = SalaryStructure.objects.filter(status='approved').get()
         self.assertEqual((new.basic, new.contract_salary), (Decimal('2200'), Decimal('1800')))
