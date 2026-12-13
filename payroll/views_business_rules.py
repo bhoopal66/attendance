@@ -38,7 +38,7 @@ CONTROL_MATRIX = [
      'save_contest_rule / calculate_contest / approve_contest'),
     ('Post contest awards to payroll', 'Accounts, not the approver', '-', '(approved before)',
      'post_refusal; awards land under Additions'),
-    ('Import cases (tracker or file)', 'Accounts', '-', 'Approver, not the importer',
+    ('Import cases (Submission Tracker; a file only until it is connected)', 'Accounts', '-', 'Approver, not the importer',
      'upload_cases / decide_upload; changes to counted cases wait too'),
     ('Calculate commission statements', 'Accounts', 'HR (not the preparer)', 'Super admin (signed no earlier step)',
      'prepare_month / check / approve'),
@@ -130,6 +130,9 @@ def _post(request, tab, y, m):
                               action == 'approve_target', p.get('note') or '')
         return 'Target approved.' if action == 'approve_target' else 'Target rejected.'
     if action == 'upload_cases':
+        if not sc.file_upload_allowed():
+            raise sc.CommissionError('The Submission Tracker is connected, so cases come from it only; '
+                                     'file upload is switched off.')
         f = request.FILES.get('file')
         if not f:
             raise sc.CommissionError('Choose a file.')
@@ -241,12 +244,21 @@ def business_rules(request):
     elif tab == 'cases':
         ctx['uploads'] = list(CaseUpload.objects.all()[:50])
         ctx['tracker'] = sc.tracker_configured()
+        ctx['file_upload'] = sc.file_upload_allowed()
         ctx['columns'] = ', '.join(sc.CASE_COLUMNS)
-        first = datetime.date(y, m, 1)
-        nxt = datetime.date(y + (m == 12), m % 12 + 1, 1)
-        ctx['cases'] = list(CommissionCase.objects.filter(
-            approved_on__gte=first, approved_on__lt=nxt)
-            .select_related('bank', 'employee', 'remote_employee', 'upload').order_by('approved_on')[:500])
+        every = sc.month_cases(y, m)
+        ctx['ro_choices'] = sorted({(r['token'], r['ro']) for r in every}, key=lambda t: t[1].lower())
+        ctx['bank_choices'] = sorted({(r['case'].bank_id, r['case'].bank.name) for r in every},
+                                     key=lambda t: t[1].lower())
+        ctx['f_ro'] = request.GET.get('ro', '')
+        try:
+            ctx['f_bank'] = int(request.GET.get('bank') or 0)
+        except ValueError:
+            ctx['f_bank'] = 0
+        rows = [r for r in every if (not ctx['f_ro'] or r['token'] == ctx['f_ro'])
+                and (not ctx['f_bank'] or r['case'].bank_id == ctx['f_bank'])]
+        ctx['case_rows'] = rows
+        ctx['summary'] = sc.ro_bank_summary(rows)
     elif tab == 'statements':
         rows = list(CommissionStatement.objects.filter(year=y, month=m)
                     .select_related('employee', 'remote_employee'))
@@ -270,17 +282,3 @@ def statement_detail(request, statement_id):
         'target_json': json.dumps(stmt.target or {}, indent=1, default=str),
     })
 
-
-@login_required
-@user_passes_test(section_required('payroll'), login_url='/report/')
-def sample_cases(request):
-    """A CSV with the case columns and two example rows, to fill in and upload."""
-    from django.http import HttpResponse
-    import csv
-    resp = HttpResponse(content_type='text/csv')
-    resp['Content-Disposition'] = 'attachment; filename="cases-sample.csv"'
-    w = csv.writer(resp)
-    w.writerow(sc.CASE_COLUMNS)
-    w.writerow(['SUB-10021', 'TCR1000224', 'Aisha Khan', 'Bank Alpha', 'account', '2027-03-04', '', '', 'Customer A'])
-    w.writerow(['SUB-10022', 'TCR1000311', 'Ravi Kumar', 'Bank Bravo', 'loan', '2027-03-09', '2027-03-15', '150000', 'Customer B'])
-    return resp

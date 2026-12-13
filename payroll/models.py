@@ -3163,6 +3163,13 @@ class PayTerms(models.Model):
     commission_until_year = models.IntegerField(null=True, blank=True)
     commission_until_month = models.IntegerField(null=True, blank=True)
     commission_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('100'))
+    # Which date a case counts on for this person (bhoopal, 13 Dec 2026):
+    # its approval date or its funded date. Blank = the bank's payout rate
+    # decides, as before.
+    BASIS_APPROVED = 'approved'
+    BASIS_FUNDED = 'funded'
+    BASIS_CHOICES = [(BASIS_APPROVED, 'Paid on approval'), (BASIS_FUNDED, 'Paid when funded')]
+    commission_basis = models.CharField(max_length=10, choices=BASIS_CHOICES, blank=True)
     # The salary registered with MOHRE (UAE staff only). When a month's pay
     # comes out below it, this is paid and the difference is recovered from
     # later months (payroll.services_mohre_floor).
@@ -3242,6 +3249,8 @@ class PayTerms(models.Model):
             bits.append(f'from {first % 12 + 1:02d}/{first // 12}')
         if last is not None:
             bits.append(f'until {last % 12 + 1:02d}/{last // 12}')
+        if self.commission_basis:
+            bits.append('(' + self.get_commission_basis_display().lower() + ')')
         return ' '.join(bits)
 
     def summary(self):

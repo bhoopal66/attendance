@@ -486,10 +486,8 @@ class InlineFormTests(Base):
     def test_forms_render_and_sample_file(self):
         self.client.force_login(self.accounts)
         for tab, marker in (('rates', 'Add a bank'), ('targets', 'Propose a target'),
-                            ('contests', 'Add a contest, award or incentive'), ('cases', 'sample file')):
+                            ('contests', 'Add a contest, award or incentive'), ('cases', 'Cases come from the Submission Tracker')):
             self.assertContains(self.client.get(f'{self.URL}?tab={tab}'), marker)
-        r = self.client.get('/payroll/business-rules/sample-cases.csv')
-        self.assertTrue(r.content.decode().startswith(','.join(sc.CASE_COLUMNS)))
 
 
 class StampTests(Base):
@@ -549,3 +547,61 @@ class StampTests(Base):
         self.assertContains(r, 'Who and when')
         self.assertContains(r, when)
         self.assertContains(r, 'Dubai time')
+
+
+class CaseListTests(Base):
+    """bhoopal (13 Dec 2026): cases from the tracker only; each person paid
+    on approval or on funding as set on their profile; a case list filtered
+    by RO and bank, and an RO x bank summary."""
+    URL = '/payroll/business-rules/'
+
+    def setUp(self):
+        super().setUp()
+        self.ann, self.ben = self.remote('Ann'), self.remote('Ben')
+        # Ann: account approved in Mar, funded in Apr; Ben: two accounts in Mar.
+        self.cases([('C1', 'Ann', 'Alpha', 'account', '2027-03-10', '2027-04-05', ''),
+                    ('C2', 'Ben', 'Alpha', 'account', '2027-03-11', '', ''),
+                    ('C3', 'Ben', 'Bravo', 'account', '2027-03-12', '', '')])
+
+    def terms(self, person, basis):
+        return PayTerms.objects.create(remote_employee=person, effective_year=2027, effective_month=1,
+                                       region='outside_uae', pay_type='variable', regular_salary=Decimal('0'),
+                                       status='approved', requested_by='x', commission_basis=basis)
+
+    def test_person_paid_on_funding_counts_the_funded_month(self):
+        self.assertEqual(sc.compute(self.ann, 2027, 3)['commission'], Decimal('500.00'))
+        self.terms(self.ann, 'funded')
+        self.assertEqual(sc.compute(self.ann, 2027, 3)['commission'], Decimal('0'))
+        self.assertEqual(sc.compute(self.ann, 2027, 4)['commission'], Decimal('500.00'))
+
+    def test_list_summary_and_filters(self):
+        rows = sc.month_cases(2027, 3)
+        self.assertEqual([(r['ro'], r['case'].case_ref) for r in rows],
+                         [('Ann', 'C1'), ('Ben', 'C2'), ('Ben', 'C3')])
+        s = sc.ro_bank_summary(rows)
+        self.assertEqual(s['banks'], ['Alpha', 'Bravo'])
+        self.assertEqual([(r['ro'], r['cells'], r['total']) for r in s['rows']],
+                         [('Ann', [1, 0], 1), ('Ben', [1, 1], 2)])
+        self.assertEqual((s['col_totals'], s['total']), ([2, 1], 3))
+        self.terms(self.ann, 'funded')
+        self.assertEqual([r['case'].case_ref for r in sc.month_cases(2027, 3)], ['C2', 'C3'])
+        self.assertEqual([(r['case'].case_ref, r['basis']) for r in sc.month_cases(2027, 4)], [('C1', 'Funded')])
+        self.client.force_login(self.accounts)
+        r = self.client.get(f'{self.URL}?tab=cases&year=2027&month=3&bank={self.bravo.id}')
+        self.assertEqual([x['case'].case_ref for x in r.context['case_rows']], ['C3'])
+        r = self.client.get(f'{self.URL}?tab=cases&year=2027&month=3&ro=remote:{self.ben.pk}')
+        self.assertEqual(r.context['summary']['total'], 2)
+
+    def test_file_upload_only_until_the_tracker_is_connected(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        self.client.force_login(self.accounts)
+        f = SimpleUploadedFile('c.csv', _csv([('C9', 'Ann', 'Alpha', 'account', '2027-03-20', '', '')]))
+        with override_settings(SUBMISSION_TRACKER_URL='https://t.example/', SUBMISSION_TRACKER_API_KEY='k'):
+            r = self.client.post(self.URL, {'tab': 'cases', 'action': 'upload_cases', 'file': f})
+            self.assertContains(r, 'file upload is switched off')
+            self.assertNotContains(self.client.get(f'{self.URL}?tab=cases'), 'Upload a file')
+        self.assertContains(self.client.get(f'{self.URL}?tab=cases'), 'Upload a file')
+        f.seek(0)
+        r = self.client.post(self.URL, {'tab': 'cases', 'action': 'upload_cases', 'file': f})
+        self.assertEqual(r.status_code, 302)

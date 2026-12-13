@@ -271,18 +271,64 @@
 
     {% if tab == 'cases' %}
     <div class="tp-card">
-        <div class="tp-head">Bring in cases</div>
+        <div class="tp-head">Bring in cases from the Submission Tracker</div>
         <div class="tp-body">
             <form method="post" class="br-inline">{% csrf_token %}<input type="hidden" name="tab" value="cases"><input type="hidden" name="action" value="tracker_import">
                 <input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ month }}">
                 <button class="tp-btn" type="submit"{% if not tracker %} disabled{% endif %}>Import {{ month_name }} {{ year }} from the Submission Tracker</button>
                 {% if not tracker %}<span class="tp-muted">Not connected yet: needs the tracker's address and key in the server .env.</span>{% endif %}</form>
+            {% if file_upload %}
             <form method="post" enctype="multipart/form-data" style="margin-top:14px;" class="br-inline">{% csrf_token %}<input type="hidden" name="tab" value="cases"><input type="hidden" name="action" value="upload_cases">
                 <input type="file" name="file" accept=".csv,.xlsx" required>
                 <button class="tp-btn secondary" type="submit">Upload a file</button></form>
-            <p class="tp-muted" style="margin-top:8px;"><a href="/payroll/business-rules/sample-cases.csv">Download a sample file</a> to fill in. Columns: {{ columns }}. Product is account or loan; loan_amount is the AED amount disbursed. Every import waits until an approver who didn't import it accepts it. A changed case that already counts keeps its old values until then.</p>
+            {% endif %}
+            {% if file_upload %}<p class="tp-muted" style="margin-top:8px;">Until the tracker is connected, upload its export as a file (columns: {{ columns }}). The upload switches off once the tracker is connected.</p>{% endif %}
+            <p class="tp-muted" style="margin-top:8px;">Cases come from the Submission Tracker. Each import waits until an approver who didn't import it accepts it. A case counts on its approval date or its funded date, as set for each person on their profile's Pay terms card ("Commission paid on").</p>
         </div>
     </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Summary: cases by RO and bank, {{ month_name }} {{ year }}</div>
+        <div class="tp-body" style="padding:0;overflow-x:auto;">
+            {% if summary.rows %}
+            <table class="tp-table">
+                <tr><th>RO</th>{% for b in summary.banks %}<th class="num">{{ b }}</th>{% endfor %}<th class="num">Total</th></tr>
+                {% for r in summary.rows %}
+                <tr><td>{{ r.ro }}</td>{% for n in r.cells %}<td class="num">{% if n %}{{ n }}{% else %}<span class="tp-muted">-</span>{% endif %}</td>{% endfor %}<td class="num"><strong>{{ r.total }}</strong></td></tr>
+                {% endfor %}
+                <tr><td><strong>Total</strong></td>{% for n in summary.col_totals %}<td class="num"><strong>{{ n }}</strong></td>{% endfor %}<td class="num"><strong>{{ summary.total }}</strong></td></tr>
+            </table>
+            {% else %}<p class="tp-muted" style="padding:14px;">No cases for this month.</p>{% endif %}
+        </div>
+    </div>
+
+    <div class="tp-card">
+        <div class="tp-head">Cases for {{ month_name }} {{ year }} commission</div>
+        <div class="tp-body">
+            <form method="get" class="br-inline">
+                <input type="hidden" name="tab" value="cases"><input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ month }}">
+                <label class="tp-muted">RO <select name="ro"><option value="">All ROs</option>{% for t, n in ro_choices %}<option value="{{ t }}"{% if t == f_ro %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+                <label class="tp-muted">Bank <select name="bank"><option value="">All banks</option>{% for i, n in bank_choices %}<option value="{{ i }}"{% if i == f_bank %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+                <button class="tp-btn secondary" type="submit">Filter</button>
+                {% if f_ro or f_bank %}<a class="tp-muted" href="?tab=cases&year={{ year }}&month={{ month }}">Clear</a>{% endif %}
+            </form>
+        </div>
+        <div class="tp-body" style="padding:0;overflow-x:auto;">
+            <table class="tp-table">
+                <tr><th class="num">S.No.</th><th>Date</th><th>Name of RO</th><th>Customer / company</th><th>Bank</th><th>Product</th><th>Counted on</th><th class="num">Loan AED</th><th>Case ID</th><th>Counts</th></tr>
+                {% for r in case_rows %}
+                <tr><td class="num">{{ forloop.counter }}</td><td>{{ r.date|date:"d M Y" }}</td><td>{{ r.ro }}</td>
+                    <td>{{ r.case.customer|default:"-" }}</td><td>{{ r.case.bank.name }}</td><td>{{ r.case.get_product_display }}</td>
+                    <td>{{ r.basis }}</td>
+                    <td class="num">{% if r.case.loan_amount %}{{ r.case.loan_amount|floatformat:2|intcomma }}{% endif %}</td>
+                    <td class="tp-muted">{{ r.case.case_ref }}</td>
+                    <td>{% if r.counts %}Yes{% else %}<span class="tp-muted">Waiting for approval</span>{% endif %}</td></tr>
+                {% empty %}<tr><td colspan="10" class="tp-muted">No cases.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+
     <div class="tp-card">
         <div class="tp-head">Imports</div>
         <div class="tp-body" style="padding:0;">
@@ -300,22 +346,6 @@
                             <button class="tp-btn danger" name="action" value="reject_upload">Reject</button></form>
                         {% else %}<span class="tp-muted">Another approver decides</span>{% endif %}{% endif %}</td></tr>
                 {% empty %}<tr><td colspan="5" class="tp-muted">No imports yet.</td></tr>
-                {% endfor %}
-            </table>
-        </div>
-    </div>
-    <div class="tp-card">
-        <div class="tp-head">Cases approved in {{ month_name }} {{ year }}</div>
-        <div class="tp-body" style="padding:0;">
-            <table class="tp-table">
-                <tr><th>Case</th><th>Employee</th><th>Bank</th><th>Product</th><th>Approved</th><th>Funded</th><th class="num">Loan AED</th><th>Counts</th><th>Imported / last changed</th></tr>
-                {% for c in cases %}
-                <tr><td>{{ c.case_ref }}</td><td>{{ c.person.name }}</td><td>{{ c.bank.name }}</td><td>{{ c.get_product_display }}</td>
-                    <td>{{ c.approved_on|date:"d M" }}</td><td>{{ c.funded_on|date:"d M"|default:"-" }}</td>
-                    <td class="num">{% if c.loan_amount %}{{ c.loan_amount|floatformat:2|intcomma }}{% endif %}</td>
-                    <td>{% if c.counts %}Yes{% else %}<span class="tp-muted">Waiting</span>{% endif %}</td>
-                    <td class="tp-muted">{{ c.imported_by }} · {{ c.imported_at|date:"d M Y, H:i" }}{% if c.updated_at|date:"YmdHi" != c.imported_at|date:"YmdHi" %}<br>changed {{ c.updated_at|date:"d M Y, H:i" }}{% endif %}</td></tr>
-                {% empty %}<tr><td colspan="9" class="tp-muted">No cases for this month.</td></tr>
                 {% endfor %}
             </table>
         </div>

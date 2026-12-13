@@ -126,6 +126,14 @@ def commission_share(person, year, month):
     return 1.0 if default_commission_eligible(person) else 0.0
 
 
+def commission_basis(person, year, month):
+    """'approved' or 'funded': which date this person's cases count on in
+    this payroll month, from the pay terms in force. '' = the bank's payout
+    rate decides."""
+    terms = current_terms(person, year, month)
+    return terms.commission_basis if terms is not None else ''
+
+
 def commission_eligible(person, year, month):
     """Whether this person is paid any commission in this payroll month."""
     return commission_share(person, year, month) > 0
@@ -192,6 +200,7 @@ def request_change(person, data, user):
         commission_eligible=_bool(data.get('commission_eligible'), default_commission_eligible(person)),
         mohre_salary=_dec(data.get('mohre_salary'), 'MOHRE salary'),
         commission_percent=_dec(data.get('commission_percent'), 'Commission percentage') or Decimal('100'),
+        commission_basis=(data.get('commission_basis') or '').strip(),
         currency=person.currency or 'AED', reason=reason[:255],
         requested_by=user.username, **_scope(person))
     if terms.region not in dict(PayTerms.REGION_CHOICES) or terms.pay_type not in dict(PayTerms.PAY_CHOICES):

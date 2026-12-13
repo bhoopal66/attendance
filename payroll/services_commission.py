@@ -287,7 +287,8 @@ def normalise_row(row, banks):
         raise ValueError('funded loan with no disbursed amount')
     return dict(case_ref=ref[:80], person=person, bank=bank, product=product,
                 approved_on=approved_on, funded_on=funded_on, loan_amount=loan_amount,
-                customer=str(row.get('customer') or '')[:150],
+                customer=str(row.get('customer') or row.get('customer_name') or row.get('company')
+                             or row.get('company_name') or '')[:150],
                 raw={k: (str(v) if v is not None else None) for k, v in row.items()})
 
 
@@ -480,6 +481,13 @@ def _register(name, data, digest, stats, actor):
         logger.exception('Case upload register write failed')
 
 
+def file_upload_allowed():
+    """Cases come from the Submission Tracker (bhoopal, 13 Dec 2026); a
+    file upload stands in only until the tracker is connected, or when
+    COMMISSION_CASE_FILE_UPLOAD=1 forces it on."""
+    return bool(getattr(settings, 'COMMISSION_CASE_FILE_UPLOAD', False)) or not tracker_configured()
+
+
 def tracker_configured():
     return bool(getattr(settings, 'SUBMISSION_TRACKER_URL', '') and
                 getattr(settings, 'SUBMISSION_TRACKER_API_KEY', ''))
@@ -522,9 +530,15 @@ def import_from_tracker(year, month, user, body=None):
 
 # ── Pricing ──────────────────────────────────────────────────────────────────
 
-def case_date(case, rate):
-    """The date a case counts on: funded date when its rate pays on funding,
-    else the approval date. None = not payable yet."""
+def case_date(case, rate, basis=''):
+    """The date a case counts on. The person's pay terms decide first
+    (basis 'approved' or 'funded', bhoopal 13 Dec 2026); with none set, the
+    funded date when the bank's rate pays on funding, else the approval date.
+    None = not payable yet."""
+    if basis == 'funded':
+        return case.funded_on
+    if basis == 'approved':
+        return case.approved_on
     if rate is not None and rate.pay_on == PayoutRate.PAY_ON_FUNDED:
         return case.funded_on
     return case.approved_on or case.funded_on
@@ -612,6 +626,8 @@ def compute(person, year, month):
     start, end, _d1, _h = get_employee_pay_period(person, year, month)
     fx = fx_rate(currency, year, month)
     kind = commission_kind(person, year, month)
+    from .services_pay_terms import commission_basis
+    basis = commission_basis(person, year, month)
     cache = {}
     warnings = []
     priced = []
@@ -624,7 +640,7 @@ def compute(person, year, month):
             continue
         ref_date = case.approved_on or case.funded_on
         rate = rate_for(case.bank_id, case.product, ref_date.year, ref_date.month, cache)
-        d = case_date(case, rate)
+        d = case_date(case, rate, basis)
         if d is None or not (start <= d <= end):
             continue
         amount, note = price_case(case, rate, currency, fx)
@@ -880,6 +896,7 @@ def _contest_cases(contest, person=None):
     if person is not None:
         qs = qs.filter(**_fk(person))
     cache = {}
+    bases = {}
     out = []
     allowed = set(contest.rule_people or ())
     for c in qs:
@@ -889,7 +906,11 @@ def _contest_cases(contest, person=None):
             continue
         ref = c.approved_on or c.funded_on
         rate = rate_for(c.bank_id, c.product, ref.year, ref.month, cache)
-        d = case_date(c, rate)
+        tok = person_token(c.person)
+        if tok not in bases:
+            from .services_pay_terms import commission_basis
+            bases[tok] = commission_basis(c.person, contest.end_date.year, contest.end_date.month)
+        d = case_date(c, rate, bases[tok])
         if d and contest.start_date <= d <= contest.end_date:
             out.append((c, rate))
     return out
@@ -1129,3 +1150,51 @@ def create_contest(user, *, name, kind, description, start_date, end_date, **rul
                   note=f'Contest created: {contest.name}'[:255])
         save_contest_rule(contest, user, **rule)
     return contest
+
+
+def month_cases(year, month, person_token_filter='', bank_id=None):
+    """The cases that feed this payroll month's statements, each on the date
+    it counts on for its person (approval or funding, from their pay terms),
+    inside that person's own pay period. Returns a list of dicts sorted by
+    date, then RO name."""
+    import calendar
+    from attendance.services_salary_cycle import get_employee_pay_period
+    from .services_pay_terms import commission_basis
+    first = datetime.date(year, month, 1) - datetime.timedelta(days=31)
+    last = datetime.date(year, month, calendar.monthrange(year, month)[1])
+    qs = (CommissionCase.objects.filter(Q(approved_on__range=(first, last)) | Q(funded_on__range=(first, last)))
+          .select_related('bank', 'upload', 'employee', 'remote_employee'))
+    if bank_id:
+        qs = qs.filter(bank_id=bank_id)
+    people, cache, rows = {}, {}, []
+    for c in qs:
+        tok = person_token(c.person)
+        if person_token_filter and tok != person_token_filter:
+            continue
+        if tok not in people:
+            start, end, _d, _h = get_employee_pay_period(c.person, year, month)
+            people[tok] = (start, end, commission_basis(c.person, year, month))
+        start, end, basis = people[tok]
+        ref = c.approved_on or c.funded_on
+        rate = rate_for(c.bank_id, c.product, ref.year, ref.month, cache)
+        d = case_date(c, rate, basis)
+        if d is None or not (start <= d <= end):
+            continue
+        on = basis or ('funded' if rate is not None and rate.pay_on == PayoutRate.PAY_ON_FUNDED else 'approved')
+        rows.append({'case': c, 'date': d, 'ro': c.person.name, 'token': tok,
+                     'basis': 'Funded' if on == 'funded' else 'Approved', 'counts': c.counts})
+    rows.sort(key=lambda r: (r['date'], r['ro'].lower(), r['case'].case_ref))
+    return rows
+
+
+def ro_bank_summary(rows):
+    """RO (rows) x bank (columns) case counts with totals, from month_cases."""
+    banks = sorted({r['case'].bank.name for r in rows}, key=str.lower)
+    by_ro = {}
+    for r in rows:
+        by_ro.setdefault(r['ro'], {}).setdefault(r['case'].bank.name, 0)
+        by_ro[r['ro']][r['case'].bank.name] += 1
+    table = [{'ro': ro, 'cells': [counts.get(b, 0) for b in banks], 'total': sum(counts.values())}
+             for ro, counts in sorted(by_ro.items(), key=lambda kv: kv[0].lower())]
+    col_totals = [sum(t['cells'][i] for t in table) for i in range(len(banks))]
+    return {'banks': banks, 'rows': table, 'col_totals': col_totals, 'total': sum(col_totals)}

@@ -152,6 +152,10 @@ SUBMISSION_TRACKER_API_KEY = os.environ.get('SUBMISSION_TRACKER_API_KEY', '')
 SUBMISSION_TRACKER_COUNTS_PATH = os.environ.get('SUBMISSION_TRACKER_COUNTS_PATH', 'api/bank-counts')
 # Approved / funded cases for the commission engine (13 Dec 2026).
 SUBMISSION_TRACKER_CASES_PATH = os.environ.get('SUBMISSION_TRACKER_CASES_PATH', 'api/cases')
+# Commission cases come from the Submission Tracker API (bhoopal, 13 Dec
+# 2026). A CSV/XLSX upload of cases is offered only until the tracker is
+# connected, unless this is set to 1.
+COMMISSION_CASE_FILE_UPLOAD = os.environ.get('COMMISSION_CASE_FILE_UPLOAD', '') in ('1', 'true', 'yes')
 
 # WPS salary file (payroll/services_wps_sif.py). The employer's 13-digit MOHRE
 # establishment ID (used when neither the employee nor their company has one)
