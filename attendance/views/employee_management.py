@@ -1145,23 +1145,16 @@ def deactivate_employee(request):
     if emp.joining_date and last_day < emp.joining_date:
         return JsonResponse({'success': False, 'error': 'Last working day is before the joining date'}, status=400)
 
-    before = {'is_active': emp.is_active, 'leaving_date': emp.leaving_date,
-              'employment_status': emp.employment_status}
-    emp.is_active = False
-    emp.leaving_date = last_day
-    emp.employment_status = 'relieved'
-    emp.save(update_fields=['is_active', 'leaving_date', 'employment_status'])
-
-    log_audit(
-        request.user.username, AuditLog.ACTION_TRANSITION, emp,
-        changes={k: [str(v) if v is not None else None, str(getattr(emp, k))] for k, v in before.items()},
-        note=f'Deactivated: {DEACTIVATE_REASONS[reason]}' + (f' - {note}' if note else ''),
-    )
-    logger.info("Employee deactivated: '%s' (id=%s, type=%s) reason=%s by %s",
+    # Standing rule (bhoopal, 13 Dec 2026): deactivation waits for a second
+    # person (Held changes); the applier makes the change and audits it.
+    from .. import services_held_changes as held
+    from ..services_held_people import hold_deactivate
+    hold_deactivate(emp, employee_type, last_day, reason, note, request.user)
+    logger.info("Employee deactivation requested: '%s' (id=%s, type=%s) reason=%s by %s",
                 emp.name, emp.id, employee_type, reason, request.user.username)
     return JsonResponse({
-        'success': True,
-        'message': f'{emp.name} deactivated. Records kept.',
+        'success': True, 'held': True,
+        'message': f'Deactivation of {emp.name} saved as a request. ' + held.HELD_MESSAGE.split('. ', 1)[1],
         'open_items': _open_exit_items(emp, employee_type),
     })
 
@@ -1183,15 +1176,9 @@ def reactivate_employee(request):
     if emp.is_active:
         return JsonResponse({'success': False, 'error': f'{emp.name} is already active'}, status=400)
 
-    before = {'is_active': emp.is_active, 'leaving_date': emp.leaving_date,
-              'employment_status': emp.employment_status}
-    emp.is_active = True
-    emp.leaving_date = None
-    emp.employment_status = 'active'
-    emp.save(update_fields=['is_active', 'leaving_date', 'employment_status'])
-    log_audit(
-        request.user.username, AuditLog.ACTION_TRANSITION, emp,
-        changes={k: [str(v) if v is not None else None, str(getattr(emp, k))] for k, v in before.items()},
-        note='Reactivated',
-    )
-    return JsonResponse({'success': True, 'message': f'{emp.name} is active again.'})
+    from .. import services_held_changes as held
+    from ..services_held_people import hold_reactivate
+    hold_reactivate(emp, employee_type, request.user)
+    return JsonResponse({'success': True, 'held': True,
+                         'message': f'Reactivation of {emp.name} saved as a request. '
+                                    + held.HELD_MESSAGE.split('. ', 1)[1]})

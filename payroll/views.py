@@ -2337,41 +2337,25 @@ def bank_detail_api(request, bank_id):
                 return JsonResponse({'success': False, 'error': 'AED charge cannot be negative'}, status=400)
         except (ArithmeticError, ValueError, TypeError):
             return JsonResponse({'success': False, 'error': 'Invalid AED charge'}, status=400)
+        # Standing rule (bhoopal, 13 Dec 2026): a name change waits for a
+        # second person (Held changes); an unchanged name is an echo.
+        if name == bank.name:
+            return JsonResponse({'success': True, 'unchanged': True})
+        from attendance import services_held_changes as held
+        from payroll.services_held_settings import hold_bank_change
         try:
-            _rates_before = {'name': bank.name, 'per_account_charge': bank.per_account_charge,
-                             'inr_per_account_charge': bank.inr_per_account_charge,
-                             'npr_per_account_charge': bank.npr_per_account_charge}
-            bank.name = name
-            bank.per_account_charge = Decimal(str(per_account_charge))
-            bank.inr_per_account_charge = (
-                Decimal(str(inr_per_account_charge))
-                if inr_per_account_charge not in (None, '', 0, '0')
-                else None
-            )
-            bank.npr_per_account_charge = (
-                Decimal(str(npr_per_account_charge))
-                if npr_per_account_charge not in (None, '', 0, '0')
-                else None
-            )
-            bank.save()
-        except (ValueError, TypeError) as e:
-            return JsonResponse({'success': False, 'error': f'Invalid data: {e}'}, status=400)
-        from attendance.audit import audit_fields_changed
-        audit_fields_changed(request.user.username, bank, _rates_before, 'Bank rates edited')
-        logger.info("Bank updated: %s by %s", bank.name, request.user.username)
-        return JsonResponse({'success': True, 'bank': {
-            'id': bank.id, 'name': bank.name,
-            'per_account_charge': float(bank.per_account_charge),
-            'inr_per_account_charge': float(bank.inr_per_account_charge) if bank.inr_per_account_charge else None,
-            'npr_per_account_charge': float(bank.npr_per_account_charge) if bank.npr_per_account_charge else None,
-            'is_active': bank.is_active,
-        }})
+            hold_bank_change(bank, {'name': name}, request.user)
+        except ValidationError as e:
+            return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
+        return JsonResponse({'success': True, 'held': True, 'message': held.HELD_MESSAGE})
 
     elif action == 'toggle':
-        bank.is_active = not bank.is_active
-        bank.save()
-        logger.info("Bank %s: %s by %s", 'activated' if bank.is_active else 'deactivated', bank.name, request.user.username)
-        return JsonResponse({'success': True, 'is_active': bank.is_active})
+        # Held for a second person like any other edit (13 Dec 2026).
+        from attendance import services_held_changes as held
+        from payroll.services_held_settings import hold_bank_change
+        hold_bank_change(bank, {'is_active': not bank.is_active}, request.user)
+        return JsonResponse({'success': True, 'held': True, 'is_active': bank.is_active,
+                             'message': held.HELD_MESSAGE})
 
     return JsonResponse({'success': False, 'error': 'Unknown action'}, status=400)
 
@@ -3959,22 +3943,29 @@ def save_exchange_rate(request):
     except (ValueError, Exception):
         return JsonResponse({'success': False, 'error': 'Rate must be a positive number'}, status=400)
 
-    # Phase 3 (12 Dec 2026): a signed-off month's rate is fixed; changes audited.
+    # Phase 3 (12 Dec 2026): a signed-off month's rate is fixed.
+    # Standing rule (13 Dec 2026): a new or changed rate waits for a second
+    # person (Held changes); the applier re-checks the month and audits.
     from payroll.services_contests import month_closed
+    from attendance import services_held_changes as held
+    from payroll.services_held_settings import KIND_EXCHANGE_RATE, exchange_rate_target
     _prev = ExchangeRate.objects.filter(currency=currency, year=int(year), month=int(month)).first()
-    if _prev is not None and _prev.rate != rate_val and month_closed(int(year), int(month)):
+    if _prev is not None and _prev.rate == rate_val:
+        return JsonResponse({'success': True, 'currency': currency, 'rate': float(_prev.rate),
+                             'created': False, 'unchanged': True})
+    if _prev is not None and month_closed(int(year), int(month)):
         return JsonResponse({'success': False, 'error': (
             'This month is approved or frozen, so its exchange rate can no longer change.')}, status=409)
-    obj, created = ExchangeRate.objects.update_or_create(
-        currency=currency, year=int(year), month=int(month),
-        defaults={'rate': rate_val},
-    )
-    if created or _prev.rate != rate_val:
-        from attendance.audit import log_audit
-        log_audit(request.user.username, 'create' if created else 'update', obj,
-                  changes={'rate': [str(_prev.rate) if _prev else None, str(rate_val)]},
-                  note=f'Exchange rate {currency} {int(month):02d}/{year}')
-    return JsonResponse({'success': True, 'currency': currency, 'rate': float(obj.rate), 'created': created})
+    change = held.request(
+        KIND_EXCHANGE_RATE, exchange_rate_target(currency, year, month),
+        {'currency': currency, 'year': int(year), 'month': int(month), 'rate': str(rate_val)},
+        request.user,
+        f"1 AED = {rate_val} {currency} for {int(month):02d}/{year}"
+        + (f" (was {_prev.rate})" if _prev else ''),
+        previous={'rate': str(_prev.rate)} if _prev else {},
+        reason=(data.get('reason') or '').strip())
+    return JsonResponse({'success': True, 'held': True, 'held_id': change.pk,
+                         'currency': currency, 'message': held.HELD_MESSAGE})
 
 
 # ============================================

@@ -699,7 +699,10 @@
             });
             const data = await res.json();
 
-            if (data.success) {
+            if (data.success && data.held) {
+                showToast(data.message);
+                closeModal();
+            } else if (data.success) {
                 showToast(editingId ? 'Bank updated.' : 'Bank added successfully.');
                 closeModal();
                 setTimeout(() => location.reload(), 600);
@@ -722,7 +725,9 @@
                 body: JSON.stringify({ action: 'toggle' }),
             });
             const data = await res.json();
-            if (data.success) {
+            if (data.success && data.held) {
+                showToast(data.message);
+            } else if (data.success) {
                 const statusEl = document.getElementById(`status-${bankId}`);
                 if (data.is_active) {
                     statusEl.textContent = 'Active';

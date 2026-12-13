@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("attendance", "0094_record_change_request"),
+        ("attendance", "0095_record_change_request"),
     ]
 
     operations = [

@@ -77,21 +77,10 @@ def save_or_request(user, bank, year, month, fk_kwargs, count, approved, source)
     if locked and source not in LATE_CORRECTION_SOURCES:
         return LOCKED
     actor = user.username
-    if can_approve(user):
-        # An approver's own entry: save now. Anyone else's, a first count
-        # included, waits for an approver (12 Dec 2026).
-        if locked:
-            _apply_late(bank, year, month, fk_kwargs, count, approved, actor, source)
-        else:
-            _upsert_bank_submission(bank, year, month, fk_kwargs, count, approved)
-        if existing is not None:
-            _pending(bank, year, month, fk_kwargs).update(
-                status=Req.STATUS_SUPERSEDED, decided_by=actor, decided_at=timezone.now(),
-                decision_reason='Changed directly by an approver')
-            log_audit(actor, AuditLog.ACTION_UPDATE, existing,
-                      changes={'submission_count': [old_sub, count], 'approved_count': [old_appr, new_appr]},
-                      note=f'Bank count changed directly ({source})')
-        return CORRECTED if locked else APPLIED
+    # Every typed or uploaded count waits for a second person, an approver's
+    # own included (bhoopal's standing rule, 13 Dec 2026; before that an
+    # approver's entry applied at once). Tracker imports are the source and
+    # go through services_tracker_import instead.
     with transaction.atomic():
         _pending(bank, year, month, fk_kwargs).update(
             status=Req.STATUS_SUPERSEDED, decided_by=actor, decided_at=timezone.now(),

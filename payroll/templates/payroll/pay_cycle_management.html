@@ -487,7 +487,7 @@
             });
             const data = await res.json();
             if (data.success) {
-                toast(data.warning || 'Group pay cycle updated.', data.warning ? 'error' : 'success');
+                toast(data.message || data.warning || 'Group pay cycle updated.', data.warning ? 'error' : 'success');
                 document.getElementById(`groupNote-${key}`).value = '';
                 loadGroups();
             } else {
@@ -507,7 +507,7 @@
             });
             const data = await res.json();
             if (data.success) {
-                toast('Entry removed.');
+                toast(data.message || 'Entry removed.');
                 loadGroups();
             } else {
                 toast(data.error || 'Delete failed.', 'error');
@@ -563,7 +563,7 @@
             });
             const data = await res.json();
             if (data.success) {
-                toast(data.warning || 'Default pay cycle updated.', data.warning ? 'error' : 'success');
+                toast(data.message || data.warning || 'Default pay cycle updated.', data.warning ? 'error' : 'success');
                 document.getElementById('defCycleNote').value = '';
                 loadDefaultCycle();
             } else {
@@ -583,7 +583,7 @@
             });
             const data = await res.json();
             if (data.success) {
-                toast('Entry removed.');
+                toast(data.message || 'Entry removed.');
                 loadDefaultCycle();
             } else {
                 toast(data.error || 'Delete failed.', 'error');

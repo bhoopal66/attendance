@@ -5540,7 +5540,10 @@ async function saveExchangeRate() {
         body: JSON.stringify({ year: SELECTED_YEAR, month: SELECTED_MONTH, rate: parseFloat(rate), currency: currency }),
     });
     const data = await r.json();
-    if (data.success) { closeModal('exchangeRateModal'); location.reload(); }
+    if (data.success) {
+        closeModal('exchangeRateModal');
+        if (data.held) { alert(data.message); } else { location.reload(); }
+    }
     else { alert(data.error || 'Failed to save rate.'); }
 }
 

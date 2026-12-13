@@ -326,6 +326,11 @@ function saveTarget(input) {
             input.value = input.dataset.original;
             return;
         }
+        if (data.held) {
+            alert(data.message);
+            input.value = input.dataset.original;
+            return;
+        }
         input.dataset.original = String(data.target);
         input.classList.add('saved');
         setTimeout(() => input.classList.remove('saved'), 1600);
