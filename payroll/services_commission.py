@@ -637,8 +637,15 @@ def compute(person, year, month):
             line['why'] = 'Salaried, no target model: no commission'
     elif currency != 'AED':
         threshold, overflow = _get_tier_settings(currency)
-        for i, line in enumerate(priced):
+        # The tier counts account openings only; a loan is always its % of
+        # the amount disbursed.
+        i = -1
+        for line in priced:
             line['paid'] = True
+            if line['product'] == PayoutRate.PRODUCT_LOAN:
+                line['why'] = 'Loan: % of amount disbursed'
+                continue
+            i += 1
             if i >= threshold:
                 line['rate_amount'] = str(_d(overflow))
                 line['note'] = f'Above {threshold} accounts: flat {currency} {overflow:,.2f}'

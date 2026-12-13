@@ -101,8 +101,9 @@ class PricingTests(Base):
                     ('R5', 'Ravi', 'Bravo', 'account', '2027-03-03', '', ''),
                     ('R6', 'Ravi', 'Charlie', 'loan', '2027-03-04', '2027-03-04', '100000')])
         d = sc.compute(p, Y, M)
-        # Alpha 2 x 10,000 + Bravo 2 x 6,000 at bank rate; 2 more at 3,000 overflow.
-        self.assertEqual(d['commission'], Decimal('38000.00'))
+        # Alpha 2 x 10,000 + Bravo 2 x 6,000 at bank rate; 1 more account at
+        # 3,000 overflow; the loan stays 1% of 100,000 AED x 22.5, outside the tier.
+        self.assertEqual(d['commission'], Decimal('57500.00'))
         self.assertEqual([l['case'] for l in d['lines'][:4]], ['R3', 'R4', 'R1', 'R2'])
 
     def test_loan_paid_when_funded_waits_for_funding(self):
