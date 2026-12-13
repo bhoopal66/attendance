@@ -91,3 +91,61 @@ class CommissionEligibleTests(TestCase):
                                           submission_count=1)
         self.assertEqual(calculate_employee_payroll(e, 'inhouse', 2026, 11)['commission'], 150.0)
         self.assertEqual(calculate_employee_payroll(e, 'inhouse', 2026, 12)['commission'], 0.0)
+
+
+class CommissionScheduleTests(TestCase):
+    """Management sets when commission starts and stops and at what share of
+    the sales rate, on the pay terms (bhoopal, 13 Dec 2026)."""
+
+    def setUp(self):
+        self.bank = Bank.objects.create(name='NBF', per_account_charge=Decimal('150'))
+        self.e = Employee.objects.create(
+            person_id='51', name='Ops', department='Admin', designation='Operations Executive',
+            salary=Decimal('5000'), currency='AED', payroll_type='attendance',
+            salary_cycle_start_day=1, joining_date=datetime.date(2025, 1, 1), is_active=True)
+        for y, m in ((2026, 12), (2027, 1), (2027, 2), (2027, 3)):
+            BankSubmission.objects.create(employee=self.e, bank=self.bank, year=y, month=m,
+                                          submission_count=2)
+
+    def _terms(self, **kw):
+        from payroll.models import PayTerms
+        data = dict(employee=self.e, effective_year=2026, effective_month=12, region='uae',
+                    pay_type='fixed', regular_salary=Decimal('5000'), reason='x',
+                    requested_by='boss', status='approved')
+        data.update(kw)
+        return PayTerms.objects.create(**data)
+
+    def _commission(self, y, m):
+        return calculate_employee_payroll(self.e, 'inhouse', y, m)['commission']
+
+    def test_start_and_stop_months(self):
+        self._terms(commission_from_year=2027, commission_from_month=1,
+                    commission_until_year=2027, commission_until_month=2)
+        self.assertEqual([self._commission(2026, 12), self._commission(2027, 1),
+                          self._commission(2027, 2), self._commission(2027, 3)],
+                         [0.0, 300.0, 300.0, 0.0])
+
+    def test_percentage_of_the_sales_rate(self):
+        self._terms(commission_percent=Decimal('50'))
+        self.assertEqual(self._commission(2027, 1), 150.0)
+
+    def test_fixed_salary_payslip_figure_follows_the_percentage(self):
+        self.e.department, self.e.is_fixed_salary = 'Sales', True
+        self.e.save()
+        self._terms(commission_percent=Decimal('50'))
+        row = calculate_employee_payroll(self.e, 'inhouse', 2027, 1)
+        self.assertEqual((row['fixed_commission_amount'], row['commission_earned']), (150.0, 300.0))
+
+    def test_card_checks_months(self):
+        from django.contrib.auth.models import User
+        from payroll.services_pay_terms import request_change
+        boss = User.objects.create_superuser('boss', 'b@x.com', 'pw')
+        today = datetime.date.today()
+        base = dict(region='uae', pay_type='fixed', regular_salary='5000', reason='ops commission',
+                    effective_year=today.year, effective_month=today.month)
+        t, _ = request_change(self.e, dict(base, commission_from='2027-04', commission_until='2027-09',
+                                           commission_percent='75'), boss)
+        self.assertEqual((t.commission_from_month, t.commission_until_month, t.commission_percent),
+                         (4, 9, Decimal('75.00')))
+        with self.assertRaises(ValueError):
+            request_change(self.e, dict(base, commission_from='2027-09', commission_until='2027-04'), boss)
