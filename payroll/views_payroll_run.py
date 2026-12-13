@@ -347,6 +347,16 @@ def _build_exception_report(year, month):
             'detail':   'Payments go to the old account until these are approved.',
             'items':    [str(r) for r in _pending_bank],
         })
+    from . import services_target_watch as _watch
+    _flagged = [r for r in _watch.watch_list(year, month) if r['status']]
+    if _flagged:
+        warnings.append({
+            'check':    'Sales targets missed months in a row',
+            'severity': 'warning',
+            'detail':   ('3 missed months in a row: warning due this month. 4 or more: termination review. '
+                         'Pay already follows attendance; HR decides the action.'),
+            'items':    ['%s: %s (%d missed)' % (r['employee'].name, r['label'], r['misses']) for r in _flagged],
+        })
     _no_ref = [r for r in _PSR.objects.filter(year=year, month=month, payment_method__in=('wps', 'bank_transfer'),
                                                 payment_reference='').select_related('employee', 'remote_employee')]
     if _no_ref:

@@ -355,3 +355,61 @@ class ContestTests(TestCase):
         c = self._create()
         r = self.client.post(f'/payroll/contests/{c.pk}/', {'action': 'add', 'person': f'remote:{self.rem.pk}', 'amount': '0'})
         self.assertContains(r, 'more than zero')
+
+
+class TargetWatchTests(TestCase):
+    """bhoopal, 13 Dec 2026: 3 misses in a row -> warning in the 4th month,
+    a 4th miss -> termination review in the 5th; a met month resets."""
+
+    def setUp(self):
+        self.banks = {n: Bank.objects.create(name=n, per_account_charge=Decimal('0')) for n in
+                      ('NBF', 'WIO', 'MASHREQ', 'RAK')}
+
+    def _meet(self, emp, y, m):
+        for bank, n in (('NBF', 1), ('WIO', 3), ('RAK', 1)):
+            BankSubmission.objects.create(remote_employee=emp, bank=self.banks[bank], year=y, month=m,
+                                          submission_count=n, approved_count=n)
+
+    def test_warning_then_termination(self):
+        from payroll import services_target_watch as watch
+        e = _emp('40', datetime.date(2026, 9, 1))
+        # Jan-Apr 2027 all missed (no approvals); Dec 2026 is before the target rule.
+        self.assertEqual(watch.standing(e, 2027, 1)['misses'], 0)
+        self.assertEqual(watch.standing(e, 2027, 3)['status'], '')
+        st = watch.standing(e, 2027, 4)
+        self.assertEqual((st['misses'], st['status']), (3, watch.STATUS_WARNING))
+        self.assertEqual(st['months'], [(2027, 1), (2027, 2), (2027, 3)])
+        self.assertEqual(watch.standing(e, 2027, 5)['status'], watch.STATUS_TERMINATION)
+        rows = watch.watch_list(2027, 5)
+        self.assertEqual([r['employee'] for r in rows], [e])
+
+    def test_met_month_resets(self):
+        from payroll import services_target_watch as watch
+        e = _emp('41', datetime.date(2026, 9, 1))
+        self._meet(e, 2027, 2)
+        self.assertEqual(watch.standing(e, 2027, 5)['misses'], 2)   # Mar, Apr
+        self.assertEqual(watch.standing(e, 2027, 5)['status'], '')
+        self._meet(e, 2027, 4)
+        self.assertEqual(watch.standing(e, 2027, 5)['misses'], 0)
+
+    def test_aed_staff_never_flagged(self):
+        from payroll import services_target_watch as watch
+        e = _emp('42', datetime.date(2026, 9, 1))
+        e.currency = 'AED'
+        e.save()
+        self.assertEqual(watch.standing(e, 2027, 6)['misses'], 0)
+        self.assertEqual(watch.watch_list(2027, 6), [])
+
+    def test_shown_on_business_rules_and_payroll_run(self):
+        from payroll.views_payroll_run import _build_exception_report
+        e = _emp('43', datetime.date(2026, 9, 1))
+        report = _build_exception_report(2027, 5)
+        flagged = [w for w in report['warnings'] if w['check'] == 'Sales targets missed months in a row']
+        self.assertEqual(len(flagged), 1)
+        self.assertIn('Termination review', flagged[0]['items'][0])
+        admin = User.objects.create_superuser('watchadmin', 'w@example.com', 'x')
+        self.client.force_login(admin)
+        r = self.client.get('/payroll/business-rules/?tab=targets&year=2027&month=4')
+        self.assertContains(r, 'Target watch')
+        self.assertContains(r, e.name)
+        self.assertContains(r, 'Warning due')

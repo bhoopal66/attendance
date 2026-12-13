@@ -225,6 +225,8 @@ def business_rules(request):
         ctx['banks'] = list(Bank.objects.filter(is_active=True).order_by('name'))
         ctx['rule_rows'] = _rule_rows(current, ctx['banks'])
         ctx['max_rules'] = MAX_RULES
+        from . import services_target_watch as watch
+        ctx['watch_rows'] = watch.watch_list(y, m)
     elif tab == 'contests':
         from attendance.models import Employee, RemoteEmployee
         contests = list(Contest.objects.prefetch_related('awards'))

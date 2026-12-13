@@ -214,6 +214,21 @@
             </table>
         </div>
     </div>
+    <div class="tp-card">
+        <div class="tp-head">Target watch for {{ month_name }} {{ year }}</div>
+        <div class="tp-body" style="padding:0;">
+            <p class="tp-muted" style="padding:10px 14px;margin:0;">A missed target is paid by attendance. 3 missed months in a row: warning in the 4th month. A 4th miss in a row: termination review in the 5th month. One met month resets the count. The app only flags; HR issues the warning and decides.</p>
+            <table class="tp-table">
+                <tr><th>Name</th><th>Missed in a row</th><th>Months missed</th><th>Status</th></tr>
+                {% for r in watch_rows %}
+                <tr><td>{{ r.employee.name }}</td><td>{{ r.misses }}</td>
+                    <td>{% for y, mo in r.months %}{{ mo|stringformat:"02d" }}/{{ y }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+                    <td><span class="tp-pill {% if r.status == 'termination' %}rejected{% elif r.status == 'warning' %}pending{% else %}draft{% endif %}">{{ r.label }}</span></td></tr>
+                {% empty %}<tr><td colspan="4" class="tp-muted">No one has missed the month before this one.</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
     {% endif %}
 
     {% if tab == 'contests' %}

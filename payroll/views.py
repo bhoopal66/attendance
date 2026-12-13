@@ -1571,23 +1571,10 @@ def _get_sales_performance_test_row(emp, period_start, period_end, days_in_perio
         # month of service and counts bank APPROVALS. See
         # services_target_ramp.py for the rule itself.
         _threshold, _overflow_rate = _get_tier_settings(emp.currency)
-        _counts = {}
-        for _bank_name, _subs, _appr in BankSubmission.objects.filter(
-                remote_employee=emp, year=year, month=month,
-        ).values_list('bank__name', 'submission_count', 'approved_count'):
-            _counts[_bank_name] = (_subs, _appr)
         _plan = services_target_ramp.plan_for(year, month)
         if _plan.extra_account_rate is not None:
             _overflow_rate = _plan.extra_account_rate
-        _svc, _ratio = services_target_ramp.service_month_for(emp, year, month)
-        if _svc == 0:
-            _res = services_target_ramp.TargetResult(
-                service_month=0, achieved=False, required_approvals=0,
-                rule='Joined after this pay period')
-        else:
-            _res = services_target_ramp.evaluate(_svc or 3, _counts, _ratio, _plan)
-            if _svc is None:
-                _res.notes.append('No joining date: month 3+ rule used')
+        _res = services_target_ramp.result_for(emp, year, month, _plan)
         target_detail = _res.as_dict()
         total_submissions = _res.submissions
         if _res.achieved:
