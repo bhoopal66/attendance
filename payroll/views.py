@@ -2777,7 +2777,7 @@ def upload_submissions(request):
     bank_map = {b.name.lower(): b for b in Bank.objects.filter(is_active=True)}
 
     from . import services_submission_approval as subs_approval
-    matched = saved = held = locked = 0
+    matched = saved = held = locked = corrected = 0
     unmatched_agents = set()
     unmatched_banks = set()
 
@@ -2832,6 +2832,11 @@ def upload_submissions(request):
                 held += 1
             elif outcome == subs_approval.LOCKED:
                 locked += 1
+            elif outcome == subs_approval.CORRECTED:
+                # A closed month: saved, and the pay difference posted to the
+                # next open month as a correction (13 Dec 2026).
+                saved += 1
+                corrected += 1
             elif outcome == subs_approval.APPLIED:
                 saved += 1
             matched += 1
@@ -2857,6 +2862,7 @@ def upload_submissions(request):
             # A non-approver's counts wait for an approver (12 Dec 2026).
             'held_for_approval': held,
             'locked': locked,
+            'corrected': corrected,
             'unmatched_agents': sorted(unmatched_agents),
             'unmatched_banks': sorted(unmatched_banks),
         },

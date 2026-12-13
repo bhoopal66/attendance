@@ -523,6 +523,30 @@ def _register(request, kind, files, period, rows=0, ok=True, note=''):
 
 
 
+
+def LateUploadBatch(actor, reason):
+    # Imported here: payroll imports attendance at module level.
+    from payroll.services_corrections import LateUploadBatch as _Batch
+    return _Batch(actor, reason)
+
+
+def _report_late(request, late):
+    """Post the corrections for rows that landed in a closed pay month and
+    say so (bhoopal, 13 Dec 2026)."""
+    posted = late.finish()
+    if late.closed_months_touched:
+        if posted:
+            total = sum(c.amount for c in posted)
+            messages.warning(
+                request,
+                f'Some rows were for a pay month that is already approved or paid. That month keeps '
+                f'its approved figure; {len(posted)} correction(s) totalling {total:,.2f} were posted '
+                f'to the next open month, waiting for HR\'s check.')
+        else:
+            messages.info(request, 'Some rows were for a pay month that is already approved or paid; '
+                                   'they did not change anyone\'s pay, so no correction was needed.')
+
+
 @login_required
 @user_passes_test(section_required('upload'), login_url='/report/')
 def upload_file(request):
@@ -590,6 +614,7 @@ def upload_file(request):
         processed_count = 0
         new_employees = []
 
+        late = LateUploadBatch(request.user.username, f'Fingerprint upload for {selected_date_str}')
         with transaction.atomic():
             for (person_id, name), group in grouped:
                 employee, created = _lookup_or_create_employee(person_id, name)
@@ -605,7 +630,7 @@ def upload_file(request):
                 fi_time, lo_time = _merge_with_approved_times(employee, date_val, fi_time, lo_time)
                 duration = _calculate_work_duration(fi_time, lo_time)
 
-                AttendanceRecord.objects.update_or_create(
+                late.write(employee, True, date_val, lambda: AttendanceRecord.objects.update_or_create(
                     employee=employee,
                     date=date_val,
                     defaults={
@@ -613,7 +638,7 @@ def upload_file(request):
                         'last_out': lo_time,
                         'work_duration': duration
                     }
-                )
+                ))
                 processed_count += 1
 
         call_command('recalculate_summaries', date_val.year, date_val.month, verbosity=0)
@@ -622,6 +647,7 @@ def upload_file(request):
             "Attendance upload completed: %d employees for %s by %s",
             processed_count, selected_date_str, request.user.username
         )
+        _report_late(request, late)
         _register(request, UploadRecord.KIND_FINGERPRINT, excel_file, selected_date_str, processed_count)
         messages.success(
             request,
@@ -677,6 +703,7 @@ def upload_remote_call_stats(request):
         processed_count = 0
         new_employees = []
 
+        late = LateUploadBatch(request.user.username, f'Call figures upload for {selected_date_str}')
         with transaction.atomic():
             for _, row in df.iterrows():
                 extension_col = row.get('Extension', '')
@@ -709,7 +736,7 @@ def upload_remote_call_stats(request):
                 ring_duration = parse_duration(row.get('Total Ring Duration', ''))
                 talk_duration = parse_duration(row.get('Total Talk Duration', ''))
 
-                RemoteCallRecord.objects.update_or_create(
+                late.write(employee, False, selected_date, lambda: RemoteCallRecord.objects.update_or_create(
                     employee=employee,
                     date=selected_date,
                     defaults={
@@ -721,7 +748,7 @@ def upload_remote_call_stats(request):
                         'total_ring_duration': ring_duration,
                         'total_talk_duration': talk_duration,
                     }
-                )
+                ))
                 processed_count += 1
 
         call_command('recalculate_summaries', selected_date.year, selected_date.month, remote=True, verbosity=0)
@@ -730,6 +757,7 @@ def upload_remote_call_stats(request):
             "Remote upload completed: %d employees for %s by %s",
             processed_count, selected_date_str, request.user.username
         )
+        _report_late(request, late)
         _register(request, UploadRecord.KIND_CALLS_DAILY, csv_file, selected_date_str, processed_count)
         messages.success(
             request,
@@ -921,6 +949,7 @@ def upload_remote_monthly(request):
         new_employees = []
         dates_processed = set()
 
+        late = LateUploadBatch(request.user.username, f'Monthly call figures upload for {selected_month_str}')
         with transaction.atomic():
             for (extension_id, record_date), stats in sorted(
                     combined.items(), key=lambda kv: (kv[0][1], kv[0][0])):
@@ -930,11 +959,11 @@ def upload_remote_monthly(request):
                 if created:
                     new_employees.append(stats['name'])
 
-                RemoteCallRecord.objects.update_or_create(
+                late.write(employee, False, record_date, lambda: RemoteCallRecord.objects.update_or_create(
                     employee=employee,
                     date=record_date,
                     defaults={f: stats[f] for f in REMOTE_STAT_COUNT_FIELDS + REMOTE_STAT_DURATION_FIELDS},
-                )
+                ))
                 processed_count += 1
 
         # Recalculate summaries for all months that had data
@@ -948,6 +977,7 @@ def upload_remote_monthly(request):
             processed_count, len(dates_processed), selected_month_str, request.user.username,
             len(inbound_rows), len(outbound_rows),
         )
+        _report_late(request, late)
         _register(request, UploadRecord.KIND_CALLS_MONTHLY, [inbound_file, outbound_file], selected_month_str, processed_count)
         messages.success(
             request,
@@ -1028,6 +1058,7 @@ def upload_remote_monthly_single(request):
         new_employees = []
         dates_processed = set()
 
+        late = LateUploadBatch(request.user.username, f'Monthly call figures upload for {selected_month_str}')
         with transaction.atomic():
             for (extension_id, record_date), stats in sorted(
                     rows.items(), key=lambda kv: (kv[0][1], kv[0][0])):
@@ -1037,11 +1068,11 @@ def upload_remote_monthly_single(request):
                 if created:
                     new_employees.append(stats['name'])
 
-                RemoteCallRecord.objects.update_or_create(
+                late.write(employee, False, record_date, lambda: RemoteCallRecord.objects.update_or_create(
                     employee=employee,
                     date=record_date,
                     defaults={f: stats[f] for f in REMOTE_STAT_COUNT_FIELDS + REMOTE_STAT_DURATION_FIELDS},
-                )
+                ))
                 processed_count += 1
 
         for year, month in {(d.year, d.month) for d in dates_processed}:
@@ -1051,6 +1082,7 @@ def upload_remote_monthly_single(request):
             "Monthly remote single-report upload completed: %d records across %d days for %s by %s",
             processed_count, len(dates_processed), selected_month_str, request.user.username,
         )
+        _report_late(request, late)
         _register(request, UploadRecord.KIND_CALLS_MONTHLY, csv_file, selected_month_str, processed_count)
         messages.success(
             request,
@@ -1149,6 +1181,7 @@ def upload_file_multiday(request):
 
         grouped = df.groupby(['Person ID', 'Name', 'date_val'], dropna=False)
 
+        late = LateUploadBatch(request.user.username, 'Multi-day fingerprint upload')
         with transaction.atomic():
             for (person_id, name, date_val), group in grouped:
                 fi_dt = group['fi_dt'].min()
@@ -1164,7 +1197,7 @@ def upload_file_multiday(request):
                 fi_time, lo_time = _merge_with_approved_times(employee, date_val, fi_time, lo_time)
                 duration = _calculate_work_duration(fi_time, lo_time)
 
-                AttendanceRecord.objects.update_or_create(
+                late.write(employee, True, date_val, lambda: AttendanceRecord.objects.update_or_create(
                     employee=employee,
                     date=date_val,
                     defaults={
@@ -1172,7 +1205,7 @@ def upload_file_multiday(request):
                         'last_out': lo_time,
                         'work_duration': duration,
                     }
-                )
+                ))
                 dates_processed.add(date_val)
                 processed_count += 1
 
@@ -1185,6 +1218,7 @@ def upload_file_multiday(request):
             "Multi-day attendance upload: %d records across %d days by %s",
             processed_count, days_count, request.user.username
         )
+        _report_late(request, late)
         _register(request, UploadRecord.KIND_FINGERPRINT_MULTIDAY, excel_file, 'several days', processed_count)
         messages.success(
             request,
