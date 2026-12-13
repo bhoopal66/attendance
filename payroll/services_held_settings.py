@@ -34,3 +34,96 @@ def apply_exchange_rate(change, actor):
               changes={'rate': [str(prev.rate) if prev else None, str(rate)]},
               note=f'Exchange rate {currency} {month:02d}/{year} (asked by {change.requested_by}, '
                    f'held change #{change.pk})')
+
+
+# ── Pay cycle group and company defaults (Pay Cycle page) ──
+
+KIND_GROUP_CYCLE = 'group_cycle'
+KIND_DEFAULT_CYCLE = 'default_cycle'
+
+
+def _note(payload, change):
+    suffix = f' (asked by {change.requested_by})'
+    return (payload.get('note') or '')[:255 - len(suffix)] + suffix
+
+
+def _cycle_words(day):
+    return 'full month (1st)' if int(day) == 1 else f'{int(day)}th of the month'
+
+
+def hold_group_cycle(group_key, day, effective_date, actor, note=''):
+    from attendance import services_held_changes as held
+    from attendance.models import SalaryCycleGroupDefault
+    from attendance.services_salary_cycle import _validate_cycle_day, _validate_date
+    groups = dict(SalaryCycleGroupDefault.GROUP_CHOICES)
+    if group_key not in groups:
+        raise ValidationError('Unknown payroll group: %s' % group_key)
+    day, eff = _validate_cycle_day(day), _validate_date(effective_date)
+    return held.request(
+        KIND_GROUP_CYCLE, f'{group_key} {eff.isoformat()}',
+        {'action': 'set', 'group': group_key, 'day': day, 'effective_date': eff.isoformat(), 'note': note or ''},
+        actor, f'{groups[group_key]}: pay cycle from {eff:%d %b %Y} = {_cycle_words(day)}', reason=note or '')
+
+
+def hold_group_cycle_delete(group_key, entry_id, actor):
+    from attendance import services_held_changes as held
+    from attendance.models import SalaryCycleGroupDefault
+    from attendance.services_salary_cycle import group_cycle_timeline
+    timeline = group_cycle_timeline(group_key)
+    if not timeline or timeline[0].pk != int(entry_id):
+        raise ValidationError('Only the most recent entry can be removed — correct an older '
+                              'entry by adding a new one instead of rewriting history.')
+    row = timeline[0]
+    label = dict(SalaryCycleGroupDefault.GROUP_CHOICES).get(group_key, group_key)
+    return held.request(
+        KIND_GROUP_CYCLE, f'{group_key} remove {row.pk}',
+        {'action': 'delete', 'group': group_key, 'entry_id': row.pk}, actor,
+        f'{label}: remove the entry from {row.effective_date:%d %b %Y} ({_cycle_words(row.cycle_start_day)})',
+        previous={'day': row.cycle_start_day, 'effective_date': row.effective_date.isoformat()})
+
+
+@register(KIND_GROUP_CYCLE, 'Pay cycle, group default')
+def apply_group_cycle(change, actor):
+    from attendance.services_salary_cycle import delete_latest_group_default, set_group_cycle
+    p = change.payload
+    if p['action'] == 'delete':
+        delete_latest_group_default(p['group'], p['entry_id'], actor=actor)
+    else:
+        set_group_cycle(p['group'], p['day'], p['effective_date'], actor=actor,
+                        note=_note(p, change))
+
+
+def hold_default_cycle(day, effective_date, actor, note=''):
+    from attendance import services_held_changes as held
+    from attendance.services_salary_cycle import _validate_cycle_day, _validate_date
+    day, eff = _validate_cycle_day(day), _validate_date(effective_date)
+    return held.request(
+        KIND_DEFAULT_CYCLE, f'company {eff.isoformat()}',
+        {'action': 'set', 'day': day, 'effective_date': eff.isoformat(), 'note': note or ''},
+        actor, f'Company default: pay cycle from {eff:%d %b %Y} = {_cycle_words(day)}', reason=note or '')
+
+
+def hold_default_cycle_delete(default_id, actor):
+    from attendance import services_held_changes as held
+    from attendance.services_salary_cycle import default_cycle_timeline
+    timeline = default_cycle_timeline()
+    if not timeline or timeline[0].pk != int(default_id):
+        raise ValidationError('Only the most recent entry can be removed — correct an older '
+                              'entry by adding a new one instead of rewriting history.')
+    row = timeline[0]
+    return held.request(
+        KIND_DEFAULT_CYCLE, f'company remove {row.pk}',
+        {'action': 'delete', 'entry_id': row.pk}, actor,
+        f'Company default: remove the entry from {row.effective_date:%d %b %Y} ({_cycle_words(row.cycle_start_day)})',
+        previous={'day': row.cycle_start_day, 'effective_date': row.effective_date.isoformat()})
+
+
+@register(KIND_DEFAULT_CYCLE, 'Pay cycle, company default')
+def apply_default_cycle(change, actor):
+    from attendance.services_salary_cycle import delete_latest_default, set_default_cycle
+    p = change.payload
+    if p['action'] == 'delete':
+        delete_latest_default(p['entry_id'], actor=actor)
+    else:
+        set_default_cycle(p['day'], p['effective_date'], actor=actor,
+                          note=_note(p, change))

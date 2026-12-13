@@ -88,3 +88,46 @@ class ExchangeRateHeldTests(TestCase):
         self.assertIn('held_changes', keys(self.boss2))
         self.client.force_login(self.boss2)
         self.assertContains(self.client.get('/held-changes/'), '1 AED = 23.5 INR')
+
+
+class PayCycleDefaultsHeldTests(TestCase):
+    def setUp(self):
+        self.boss = User.objects.create_superuser('boss', 'b@x.com', 'pw')
+        self.boss2 = User.objects.create_superuser('boss2', 'b2@x.com', 'pw')
+
+    def _post(self, user, url, body=None):
+        self.client.force_login(user)
+        return self.client.post(url, json.dumps(body or {}), content_type='application/json').json()
+
+    def _approve(self):
+        from attendance import services_held_changes as held
+        for c in held.pending():
+            held.decide(c, self.boss2, True)
+
+    def test_group_cycle_waits_then_applies_and_removal_waits_too(self):
+        from attendance.models import SalaryCycleGroupDefault as G
+        r = self._post(self.boss, '/payroll/api/pay-cycle-groups/admin_remote/add/',
+                       {'cycle_start_day': 1, 'effective_date': '2026-12-01', 'note': 'Remote on calendar month'})
+        self.assertTrue(r['held'], r)
+        self.assertFalse(G.objects.exists())
+        self._approve()
+        row = G.objects.get()
+        self.assertEqual((row.group, row.cycle_start_day), ('admin_remote', 1))
+        self.assertIn('asked by boss', row.note)
+        r = self._post(self.boss, f'/payroll/api/pay-cycle-groups/admin_remote/{row.pk}/delete/')
+        self.assertTrue(r['held'], r)
+        self.assertTrue(G.objects.exists())
+        self._approve()
+        self.assertFalse(G.objects.exists())
+
+    def test_company_default_waits_and_bad_input_is_refused_up_front(self):
+        from attendance.models import SalaryCycleDefault as D
+        r = self._post(self.boss, '/payroll/api/salary-cycle-default/add/',
+                       {'cycle_start_day': 40, 'effective_date': '2026-12-21'})
+        self.assertFalse(r['success'])
+        self.assertFalse(HeldChange.objects.exists())
+        self._post(self.boss, '/payroll/api/salary-cycle-default/add/',
+                   {'cycle_start_day': 21, 'effective_date': '2026-12-21'})
+        self.assertFalse(D.objects.exists())
+        self._approve()
+        self.assertEqual(D.objects.get().cycle_start_day, 21)

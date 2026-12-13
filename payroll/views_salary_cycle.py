@@ -26,6 +26,8 @@ from django.views.decorators.http import require_http_methods
 
 from attendance.views.employee_management import CYCLE_ON_PROFILE_ONLY
 from attendance.views.utils import section_required
+from attendance.services_held_changes import HELD_MESSAGE
+from payroll import services_held_settings as held_settings
 
 logger = logging.getLogger('payroll')
 
@@ -120,7 +122,7 @@ def salary_cycle_default_list(request):
 @require_http_methods(["POST"])
 def salary_cycle_default_add(request):
     """Add (or correct) one dated entry on the company-wide default timeline."""
-    from attendance.services_salary_cycle import default_cycle_timeline, set_default_cycle
+    from attendance.services_salary_cycle import default_cycle_timeline
 
     try:
         data = json.loads(request.body)
@@ -129,18 +131,13 @@ def salary_cycle_default_add(request):
 
     eff_date = data.get('effective_date') or datetime.date.today().isoformat()
     try:
-        obj = set_default_cycle(
-            data.get('cycle_start_day'),
-            eff_date,
-            actor=request.user.username,
-            note=data.get('note', ''),
-        )
+        change = held_settings.hold_default_cycle(
+            data.get('cycle_start_day'), eff_date, request.user, data.get('note', ''))
     except ValidationError as e:
         return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
 
     return JsonResponse({
-        'success': True,
-        'warning': getattr(obj, 'warning', None),
+        'success': True, 'held': True, 'held_id': change.pk, 'message': HELD_MESSAGE,
         'defaults': [_serialize_cycle_row(r) for r in default_cycle_timeline()],
     })
 
@@ -150,15 +147,15 @@ def salary_cycle_default_add(request):
 @require_http_methods(["POST"])
 def salary_cycle_default_delete(request, default_id):
     """Undo the most recent company-wide default entry only."""
-    from attendance.services_salary_cycle import default_cycle_timeline, delete_latest_default
+    from attendance.services_salary_cycle import default_cycle_timeline
 
     try:
-        delete_latest_default(default_id, actor=request.user.username)
+        change = held_settings.hold_default_cycle_delete(default_id, request.user)
     except ValidationError as e:
         return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
 
     return JsonResponse({
-        'success': True,
+        'success': True, 'held': True, 'held_id': change.pk, 'message': HELD_MESSAGE,
         'defaults': [_serialize_cycle_row(r) for r in default_cycle_timeline()],
     })
 
@@ -298,7 +295,7 @@ def salary_cycle_groups_list(request):
 @require_http_methods(["POST"])
 def salary_cycle_group_add(request, group_key):
     """Add (or correct) one dated entry on one payroll group's timeline."""
-    from attendance.services_salary_cycle import group_cycle_timeline, set_group_cycle
+    from attendance.services_salary_cycle import group_cycle_timeline
 
     try:
         data = json.loads(request.body)
@@ -307,19 +304,13 @@ def salary_cycle_group_add(request, group_key):
 
     eff_date = data.get('effective_date') or datetime.date.today().isoformat()
     try:
-        obj = set_group_cycle(
-            group_key,
-            data.get('cycle_start_day'),
-            eff_date,
-            actor=request.user.username,
-            note=data.get('note', ''),
-        )
+        change = held_settings.hold_group_cycle(
+            group_key, data.get('cycle_start_day'), eff_date, request.user, data.get('note', ''))
     except ValidationError as e:
         return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
 
     return JsonResponse({
-        'success': True,
-        'warning': getattr(obj, 'warning', None),
+        'success': True, 'held': True, 'held_id': change.pk, 'message': HELD_MESSAGE,
         'timeline': [_serialize_cycle_row(r) for r in group_cycle_timeline(group_key)],
     })
 
@@ -329,14 +320,14 @@ def salary_cycle_group_add(request, group_key):
 @require_http_methods(["POST"])
 def salary_cycle_group_delete(request, group_key, entry_id):
     """Undo the most recent entry for one payroll group only."""
-    from attendance.services_salary_cycle import delete_latest_group_default, group_cycle_timeline
+    from attendance.services_salary_cycle import group_cycle_timeline
 
     try:
-        delete_latest_group_default(group_key, entry_id, actor=request.user.username)
+        change = held_settings.hold_group_cycle_delete(group_key, entry_id, request.user)
     except ValidationError as e:
         return JsonResponse({'success': False, 'error': '; '.join(e.messages)}, status=400)
 
     return JsonResponse({
-        'success': True,
+        'success': True, 'held': True, 'held_id': change.pk, 'message': HELD_MESSAGE,
         'timeline': [_serialize_cycle_row(r) for r in group_cycle_timeline(group_key)],
     })
