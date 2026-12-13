@@ -2927,7 +2927,27 @@ class PmsOneOnOne(models.Model):
         return f'{self.tl.display_name} x {self.staff.display_name} {self.held_at}'
 
 
-class TargetPlan(models.Model):
+class StepHistory(models.Model):
+    """Who did each step to a business-rule record, and when (bhoopal,
+    13 Dec 2026: "date and time stamp for every entry or edit"). An
+    append-only list of {step, by, at (ISO, UTC), note}; written through
+    services_commission.stamp()."""
+    history = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        abstract = True
+
+    @property
+    def steps(self):
+        from django.utils.dateparse import parse_datetime
+        out = []
+        for h in self.history or []:
+            out.append({'step': h.get('step', ''), 'by': h.get('by', ''),
+                        'at': parse_datetime(h.get('at') or ''), 'note': h.get('note', '')})
+        return out
+
+
+class TargetPlan(StepHistory):
     """The new-joiner target numbers, effective from one payroll month on.
 
     bhoopal (6 Dec 2026): targets must be resettable monthly or whenever
@@ -2984,7 +3004,7 @@ class TargetPlan(models.Model):
         return f'Target plan from {self.effective_month:02d}/{self.effective_year}'
 
 
-class Contest(models.Model):
+class Contest(StepHistory):
     """An extra incentive, award or contest for a date range (bhoopal, 6 Dec 2026).
 
     Awards are entered per employee. Posting writes each award as an
@@ -3032,12 +3052,16 @@ class Contest(models.Model):
                                      help_text='Banks counted; empty = every bank')
     rule_product = models.CharField(max_length=10, blank=True,
                                     help_text='account / loan; blank = both')
+    # Who can win: 'inhouse:<pk>' / 'remote:<pk>' tokens; empty = everyone.
+    rule_people = models.JSONField(default=list, blank=True,
+                                   help_text='Eligible staff; empty = everyone')
     # Approval before posting: an admin with the Approvals section or a
     # super admin who didn't create it. Contests posted before this existed
     # have none.
     # Last person who changed the awards or the rule; neither they nor the
     # creator may approve it.
     prepared_by = models.CharField(max_length=150, blank=True)
+    prepared_at = models.DateTimeField(null=True, blank=True)
     approved_by = models.CharField(max_length=150, blank=True)
     approved_at = models.DateTimeField(null=True, blank=True)
 
@@ -3065,6 +3089,9 @@ class ContestAward(models.Model):
                                         null=True, blank=True, related_name='contest_awards')
     payroll_year = models.IntegerField(null=True, blank=True)
     payroll_month = models.IntegerField(null=True, blank=True)
+    # Blank on awards made before 13 Dec 2026.
+    created_by = models.CharField(max_length=150, blank=True)
+    created_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['id']
@@ -3297,7 +3324,7 @@ class PayCorrection(models.Model):
 # an approved statement reaches payroll, in the Commission columns that are
 # already there. See services_commission.py.
 
-class RuleApprovalMixin(models.Model):
+class RuleApprovalMixin(StepHistory):
     """Maker and approver fields shared by Business Rules rows. A row from
     anyone who can't approve stays pending until an admin with the
     Approvals section or a super admin (not the maker) approves it."""
@@ -3378,7 +3405,7 @@ class PayoutRate(RuleApprovalMixin):
                 f'{self.effective_month:02d}/{self.effective_year}: {self.summary()}')
 
 
-class CaseUpload(models.Model):
+class CaseUpload(StepHistory):
     """One batch of cases: a file uploaded by hand or one Submission Tracker
     import. Its new cases count, and its changes to cases already counted
     are applied, only once an approver other than the importer accepts it
@@ -3459,7 +3486,7 @@ class CommissionCase(models.Model):
         return f'{self.case_ref} {self.bank.name} {self.get_product_display()}'
 
 
-class CommissionStatement(models.Model):
+class CommissionStatement(StepHistory):
     """One person's commission for one payroll month: Accounts prepares it,
     HR checks it, Management approves it. Payroll uses `commission` only
     once the statement is approved; until then today's calculation stands."""

@@ -93,6 +93,17 @@ def _ym_le(y, m):
 
 # ── Rule approval ────────────────────────────────────────────────────────────
 
+def stamp(obj, step, actor, note=''):
+    """Add one step (who, when) to a record's history. The caller saves,
+    with 'history' among the fields."""
+    actor = actor if isinstance(actor, str) else actor.get_username()
+    # Start from the stored trail, so a stale copy never drops a step.
+    stored = (type(obj).objects.filter(pk=obj.pk).values_list('history', flat=True).first()
+              if obj.pk else None)
+    obj.history = list(stored if stored is not None else (obj.history or [])) + [{
+        'step': step, 'by': actor, 'at': timezone.now().isoformat(), 'note': (note or '')[:255]}]
+
+
 def can_approve_rules(user):
     from attendance.views.utils import can_approve
     return can_approve(user)
@@ -125,7 +136,8 @@ def _decide(row, user, approve, note=''):
     row.decided_by = user.get_username()
     row.decided_at = timezone.now()
     row.decision_note = (note or '')[:255]
-    row.save(update_fields=['status', 'decided_by', 'decided_at', 'decision_note'])
+    stamp(row, 'Approved' if approve else 'Rejected', user, note)
+    row.save(update_fields=['status', 'decided_by', 'decided_at', 'decision_note', 'history'])
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, row,
               changes={'status': ['pending', row.status]},
               note=f"Business rule {'approved' if approve else 'rejected'}: {row}"[:255])
@@ -146,9 +158,12 @@ def decide_target_plan(plan, user, approve, note=''):
                               'the target must start from an open month.')
     with transaction.atomic():
         if approve and rule_refusal(user, plan) is None:
-            TargetPlan.objects.filter(
-                effective_year=plan.effective_year, effective_month=plan.effective_month,
-                status=TargetPlan.STATUS_APPROVED).update(status=TargetPlan.STATUS_SUPERSEDED)
+            for old in TargetPlan.objects.filter(
+                    effective_year=plan.effective_year, effective_month=plan.effective_month,
+                    status=TargetPlan.STATUS_APPROVED):
+                old.status = TargetPlan.STATUS_SUPERSEDED
+                stamp(old, 'Superseded', user, f'Replaced by the plan proposed by {plan.created_by}')
+                old.save(update_fields=['status', 'history'])
         return _decide(plan, user, approve, note)
 
 
@@ -174,6 +189,7 @@ def add_rate(user, *, bank, product, pay_on, year, month, amounts=None, percent=
     else:
         rate.percent = None
     rate.full_clean()
+    stamp(rate, 'Proposed', user, reason)
     rate.save()
     log_audit(user.get_username(), AuditLog.ACTION_CREATE, rate,
               note=f'Payout rate {"set" if rate.status == "approved" else "requested"}: {rate}'[:255])
@@ -411,6 +427,8 @@ def upload_cases(user, name, data, source=None):
         stats = apply_case_rows(rows, user.get_username(), source, upload)
         upload.rows = stats['created'] + stats['updated']
         upload.problems = stats['problems'][:200]
+        stamp(upload, 'Imported from the Submission Tracker' if source == CommissionCase.SOURCE_TRACKER
+              else 'Uploaded', user, f'{upload.rows} case(s)')
         upload.save()
     _register(name, data, digest, stats, user.get_username())
     log_audit(user.get_username(), AuditLog.ACTION_CREATE, upload,
@@ -438,8 +456,9 @@ def decide_upload(upload, user, accept, note=''):
     upload.decided_by = user.get_username()
     upload.decided_at = timezone.now()
     upload.decision_note = (note or '')[:255]
+    stamp(upload, 'Accepted' if accept else 'Rejected', user, note)
     with transaction.atomic():
-        upload.save(update_fields=['status', 'decided_by', 'decided_at', 'decision_note'])
+        upload.save(update_fields=['status', 'decided_by', 'decided_at', 'decision_note', 'history'])
         if accept:
             _apply_staged(upload, user.get_username())
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, upload,
@@ -741,6 +760,9 @@ def prepare_month(year, month, user):
             defaults=dict(data, status=CommissionStatement.STATUS_DRAFT,
                           prepared_by=actor, prepared_at=timezone.now(),
                           checked_by='', checked_at=None, approved_by='', approved_at=None))
+        stamp(stmt, 'Recalculated' if existing else 'Calculated', actor,
+              f"{stmt.currency} {stmt.commission:,.2f}, {stmt.cases_paid} case(s) paid")
+        stmt.save(update_fields=['history'])
         stats['prepared'] += 1
     log_audit(actor, AuditLog.ACTION_UPDATE, _month_anchor(year, month),
               note=f'Commission statements prepared for {month:02d}/{year}: {stats}'[:255])
@@ -788,7 +810,8 @@ def check(stmt, user):
         raise CommissionError(refusal)
     stmt.status = CommissionStatement.STATUS_CHECKED
     stmt.checked_by, stmt.checked_at = user.get_username(), timezone.now()
-    stmt.save(update_fields=['status', 'checked_by', 'checked_at'])
+    stamp(stmt, 'HR checked', user)
+    stmt.save(update_fields=['status', 'checked_by', 'checked_at', 'history'])
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, stmt,
               changes={'status': ['draft', 'checked']}, note=f'Commission checked: {stmt}'[:255])
 
@@ -801,7 +824,8 @@ def approve(stmt, user):
         raise CommissionError('This payroll month is already approved, frozen or paid.')
     stmt.status = CommissionStatement.STATUS_APPROVED
     stmt.approved_by, stmt.approved_at = user.get_username(), timezone.now()
-    stmt.save(update_fields=['status', 'approved_by', 'approved_at'])
+    stamp(stmt, 'Approved (sealed for payroll)', user)
+    stmt.save(update_fields=['status', 'approved_by', 'approved_at', 'history'])
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, stmt,
               changes={'status': ['checked', 'approved']}, note=f'Commission approved: {stmt}'[:255])
 
@@ -819,7 +843,8 @@ def send_back(stmt, user, reason):
     old = stmt.status
     stmt.status = CommissionStatement.STATUS_DRAFT
     stmt.checked_by, stmt.checked_at, stmt.approved_by, stmt.approved_at = '', None, '', None
-    stmt.save(update_fields=['status', 'checked_by', 'checked_at', 'approved_by', 'approved_at'])
+    stamp(stmt, 'Sent back', user, reason)
+    stmt.save(update_fields=['status', 'checked_by', 'checked_at', 'approved_by', 'approved_at', 'history'])
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, stmt, changes={'status': [old, 'draft']},
               note=f'Commission sent back: {reason}'[:255])
 
@@ -856,8 +881,11 @@ def _contest_cases(contest, person=None):
         qs = qs.filter(**_fk(person))
     cache = {}
     out = []
+    allowed = set(contest.rule_people or ())
     for c in qs:
         if not c.counts:
+            continue
+        if allowed and person_token(c.person) not in allowed:
             continue
         ref = c.approved_on or c.funded_on
         rate = rate_for(c.bank_id, c.product, ref.year, ref.month, cache)
@@ -902,8 +930,24 @@ def _contest_amount(contest, currency, cases, year, month):
     return None, 'awards are typed per person'
 
 
+def person_token(person):
+    return ('inhouse:%d' if isinstance(person, Employee) else 'remote:%d') % person.pk
+
+
+def _valid_people(tokens):
+    """Keep only tokens that name an existing employee."""
+    ins, rem = set(), set()
+    for t in tokens or ():
+        kind, _, pk = str(t).partition(':')
+        if pk.isdigit():
+            (ins if kind == 'inhouse' else rem if kind == 'remote' else set()).add(int(pk))
+    out = ['inhouse:%d' % i for i in Employee.objects.filter(pk__in=ins).values_list('pk', flat=True)]
+    out += ['remote:%d' % i for i in RemoteEmployee.objects.filter(pk__in=rem).values_list('pk', flat=True)]
+    return sorted(out)
+
+
 def save_contest_rule(contest, user, *, basis, value=None, amount_inr=None, amount_npr=None,
-                      min_cases=0, bank_ids=(), product=''):
+                      min_cases=0, bank_ids=(), product='', people=None):
     if maker_refusal(user):
         raise CommissionError(maker_refusal(user))
     if contest.status != Contest.STATUS_DRAFT:
@@ -918,15 +962,18 @@ def save_contest_rule(contest, user, *, basis, value=None, amount_inr=None, amou
         raise CommissionError('Unknown product.')
     valid = set(Bank.objects.values_list('id', flat=True))
     before = {f: getattr(contest, f) for f in ('rule_basis', 'rule_value', 'min_cases',
-                                                'rule_bank_ids', 'rule_product')}
+                                                'rule_bank_ids', 'rule_product', 'rule_people')}
     contest.rule_basis, contest.rule_value = basis, value
     contest.rule_amount_inr, contest.rule_amount_npr = amount_inr, amount_npr
     contest.min_cases = max(0, int(min_cases or 0))
     contest.rule_bank_ids = sorted({int(b) for b in bank_ids} & valid)
     contest.rule_product = product or ''
+    if people is not None:
+        contest.rule_people = _valid_people(people)
     # A changed rule needs approving again.
     contest.approved_by, contest.approved_at = '', None
-    contest.prepared_by = user.get_username()
+    contest.prepared_by, contest.prepared_at = user.get_username(), timezone.now()
+    stamp(contest, 'Rule set', user, contest_rule_text(contest))
     contest.save()
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, contest,
               changes={k: [str(v), str(getattr(contest, k))] for k, v in before.items()},
@@ -951,8 +998,19 @@ def contest_rule_text(contest):
              if contest.rule_bank_ids else 'all banks')
     prod = dict(PayoutRate.PRODUCT_CHOICES).get(contest.rule_product, 'all products')
     q = f', at least {contest.min_cases} case(s)' if contest.min_cases else ''
-    return (f'{what}; {banks}; {prod.lower()}{q}; '
+    who = ''
+    if contest.rule_people:
+        names = people_names(contest.rule_people)
+        who = '; only ' + (', '.join(names) if len(names) <= 4 else f'{len(names)} named staff')
+    return (f'{what}; {banks}; {prod.lower()}{q}{who}; '
             f'{contest.start_date:%d %b %Y} to {contest.end_date:%d %b %Y}')
+
+
+def people_names(tokens):
+    ins = [int(t.split(':')[1]) for t in tokens if t.startswith('inhouse:')]
+    rem = [int(t.split(':')[1]) for t in tokens if t.startswith('remote:')]
+    return sorted(list(Employee.objects.filter(pk__in=ins).values_list('name', flat=True))
+                  + list(RemoteEmployee.objects.filter(pk__in=rem).values_list('name', flat=True)))
 
 
 def calculate_contest(contest, user):
@@ -981,11 +1039,13 @@ def calculate_contest(contest, user):
             if amount <= 0:
                 continue
             ContestAward.objects.create(contest=contest, amount=amount, currency=currency,
-                                        reason=note[:255], **_fk(person))
+                                        reason=note[:255], created_by=user.get_username(),
+                                        created_at=timezone.now(), **_fk(person))
             made += 1
         contest.approved_by, contest.approved_at = '', None
-        contest.prepared_by = user.get_username()
-        contest.save(update_fields=['approved_by', 'approved_at', 'prepared_by'])
+        contest.prepared_by, contest.prepared_at = user.get_username(), timezone.now()
+        stamp(contest, 'Calculated', user, f'{made} award(s)')
+        contest.save(update_fields=['approved_by', 'approved_at', 'prepared_by', 'prepared_at', 'history'])
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, contest,
               note=f'Contest awards calculated: {contest.name}, {made} award(s)'[:255])
     return made, problems
@@ -1003,17 +1063,19 @@ def approve_contest(contest, user):
     if not contest.awards.exists():
         raise CommissionError('There are no awards to approve.')
     contest.approved_by, contest.approved_at = user.get_username(), timezone.now()
-    contest.save(update_fields=['approved_by', 'approved_at'])
+    stamp(contest, 'Approved', user)
+    contest.save(update_fields=['approved_by', 'approved_at', 'history'])
     log_audit(user.get_username(), AuditLog.ACTION_UPDATE, contest,
               note=f'Contest approved: {contest.name}'[:255])
 
 
-def contest_changed(contest, user):
+def contest_changed(contest, user, note='Awards changed by hand'):
     """An award was added or removed by hand: the contest needs approving
     again, and whoever changed it can't approve it."""
     contest.approved_by, contest.approved_at = '', None
-    contest.prepared_by = user.get_username()
-    contest.save(update_fields=['approved_by', 'approved_at', 'prepared_by'])
+    contest.prepared_by, contest.prepared_at = user.get_username(), timezone.now()
+    stamp(contest, 'Awards changed', user, note)
+    contest.save(update_fields=['approved_by', 'approved_at', 'prepared_by', 'prepared_at', 'history'])
 
 
 def post_refusal(contest, user):
@@ -1026,3 +1088,44 @@ def post_refusal(contest, user):
     if contest.approved_by == user.get_username():
         return 'You approved this contest, so someone else must post it.'
     return None
+
+
+# ── Entry from the Business Rules page ───────────────────────────────────────
+
+def add_bank(user, name):
+    """A new bank. It pays nothing until it has an approved payout rate, so
+    the legacy per-account charges start at 0."""
+    if maker_refusal(user):
+        raise CommissionError(maker_refusal(user))
+    name = (name or '').strip()[:100]
+    if not name:
+        raise CommissionError('Enter the bank name.')
+    if Bank.objects.filter(name__iexact=name).exists():
+        raise CommissionError(f'A bank called {name} already exists.')
+    bank = Bank.objects.create(name=name, per_account_charge=Decimal('0'))
+    log_audit(user.get_username(), AuditLog.ACTION_CREATE, bank,
+              note=f'Bank added on Business Rules: {name}'[:255])
+    return bank
+
+
+def create_contest(user, *, name, kind, description, start_date, end_date, **rule):
+    """Create a contest, award or incentive with its calculation rule in one
+    step (Accounts). It still needs calculating and approving before posting."""
+    if maker_refusal(user):
+        raise CommissionError(maker_refusal(user))
+    name = (name or '').strip()[:150]
+    if not name:
+        raise CommissionError('Give the contest a name.')
+    if kind not in dict(Contest.KIND_CHOICES):
+        raise CommissionError('Pick contest, award or incentive.')
+    if not start_date or not end_date or end_date < start_date:
+        raise CommissionError('Enter a from date and a to date on or after it.')
+    with transaction.atomic():
+        contest = Contest(name=name, kind=kind, description=(description or '').strip(),
+                          start_date=start_date, end_date=end_date, created_by=user.get_username())
+        stamp(contest, 'Created', user)
+        contest.save()
+        log_audit(user.get_username(), AuditLog.ACTION_CREATE, contest,
+                  note=f'Contest created: {contest.name}'[:255])
+        save_contest_rule(contest, user, **rule)
+    return contest

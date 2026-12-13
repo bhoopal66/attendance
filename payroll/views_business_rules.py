@@ -28,7 +28,7 @@ TABS = [('rates', 'Payout rates'), ('targets', 'Sales targets'), ('contests', 'C
 # Action -> maker -> checker -> approver. Shown on the page and in the PR;
 # each line names the function that enforces it.
 CONTROL_MATRIX = [
-    ('Add a bank', 'Payroll section (Banks page)', '-', '-',
+    ('Add a bank', 'Accounts (Payout rates tab) or the Banks page', '-', '-',
      'A bank pays nothing until it has an approved payout rate'),
     ('Set or change a payout rate', 'Accounts', '-', 'Approver (Approvals section or super admin), not the maker',
      'add_rate / decide_rate; old rates kept as history'),
@@ -77,6 +77,50 @@ def _post(request, tab, y, m):
                              'NPR': _dec(p.get('amount_npr'))},
                     percent=_dec(p.get('percent')), reason=p.get('reason') or '')
         return 'Rate saved. It applies once another person approves it.'
+    if action == 'add_bank':
+        bank = sc.add_bank(user, p.get('bank_name'))
+        return f'{bank.name} added. Propose its payout rates below; it pays nothing until one is approved.'
+    if action == 'add_target':
+        from django.core.exceptions import ValidationError
+        from .views_targets import save_target_from_post
+        try:
+            plan = save_target_from_post(request)
+        except ValidationError as e:
+            raise sc.CommissionError('; '.join(e.messages))
+        return (f'Target from {plan.effective_month:02d}/{plan.effective_year} saved. '
+                'It applies once another person approves it.')
+    if action == 'add_contest':
+        def date(k):
+            v = (p.get(k) or '').strip()
+            return datetime.date.fromisoformat(v) if v else None
+        c = sc.create_contest(user, name=p.get('name'), kind=p.get('kind'),
+                              description=p.get('description'),
+                              start_date=date('start_date'), end_date=date('end_date'),
+                              basis=p.get('basis') or Contest.BASIS_MANUAL, value=_dec(p.get('value')),
+                              amount_inr=_dec(p.get('amount_inr')), amount_npr=_dec(p.get('amount_npr')),
+                              min_cases=int(p.get('min_cases') or 0), bank_ids=p.getlist('banks'),
+                              product=p.get('product') or '', people=p.getlist('people'))
+        return (f'{c.get_kind_display()} {c.name} saved. Press Calculate to work out the awards, '
+                'then another person approves it.')
+    if action in ('contest_calculate', 'contest_approve', 'contest_post'):
+        c = get_object_or_404(Contest, pk=p.get('id'))
+        if action == 'contest_calculate':
+            made, problems = sc.calculate_contest(c, user)
+            msg = f'{c.name}: {made} award(s) calculated.'
+            return msg + (' Not priced: ' + '; '.join(problems[:5]) if problems else '')
+        if action == 'contest_approve':
+            sc.approve_contest(c, user)
+            return f'{c.name}: approved. Accounts can now post it to payroll.'
+        if not c.awards.exists():
+            raise sc.CommissionError('There are no awards to post.')
+        if sc.post_refusal(c, user):
+            raise sc.CommissionError(sc.post_refusal(c, user))
+        from . import services_contests
+        try:
+            services_contests.post_to_payroll(c, user.get_username())
+        except ValueError as e:
+            raise sc.CommissionError(str(e))
+        return f'{c.name}: posted to payroll under Additions.'
     if action in ('approve_rate', 'reject_rate'):
         sc.decide_rate(get_object_or_404(PayoutRate, pk=p.get('id')), user,
                        action == 'approve_rate', p.get('note') or '')
@@ -171,10 +215,29 @@ def business_rules(request):
         ctx['pay_on'] = PayoutRate.PAY_ON_CHOICES
     elif tab == 'targets':
         from . import services_target_ramp as ramp
+        from .views_targets import MAX_RULES, _rule_rows
         ctx['plans'] = [(p, ramp.steady_groups(p)) for p in TargetPlan.objects.all()]
-        ctx['in_force'] = ramp.plan_for(y, m)
+        ctx['in_force'] = current = ramp.plan_for(y, m)
+        ctx['current'] = current
+        ctx['banks'] = list(Bank.objects.filter(is_active=True).order_by('name'))
+        ctx['rule_rows'] = _rule_rows(current, ctx['banks'])
+        ctx['max_rules'] = MAX_RULES
     elif tab == 'contests':
-        ctx['contests'] = [(c, sc.contest_rule_text(c)) for c in Contest.objects.prefetch_related('awards')]
+        from attendance.models import Employee, RemoteEmployee
+        contests = list(Contest.objects.prefetch_related('awards'))
+        for c in contests:
+            c.post_block = sc.post_refusal(c, request.user)
+        ctx['contests'] = [(c, sc.contest_rule_text(c)) for c in contests]
+        ctx['kinds'] = Contest.KIND_CHOICES
+        ctx['bases'] = Contest.BASIS_CHOICES
+        ctx['products'] = PayoutRate.PRODUCT_CHOICES
+        ctx['banks'] = list(Bank.objects.filter(is_active=True).order_by('name'))
+        ctx['people'] = sorted(
+            [('inhouse:%d' % e.pk, e.name, e.designation or e.department or '')
+             for e in Employee.objects.filter(is_active=True)]
+            + [('remote:%d' % e.pk, e.name, e.designation or 'Remote')
+               for e in RemoteEmployee.objects.filter(is_active=True)], key=lambda r: r[1].lower())
+        ctx['maker_block'] = sc.maker_refusal(request.user)
     elif tab == 'cases':
         ctx['uploads'] = list(CaseUpload.objects.all()[:50])
         ctx['tracker'] = sc.tracker_configured()
@@ -206,3 +269,18 @@ def statement_detail(request, statement_id):
         'stmt': stmt, 'month_name': MONTH_NAMES[stmt.month],
         'target_json': json.dumps(stmt.target or {}, indent=1, default=str),
     })
+
+
+@login_required
+@user_passes_test(section_required('payroll'), login_url='/report/')
+def sample_cases(request):
+    """A CSV with the case columns and two example rows, to fill in and upload."""
+    from django.http import HttpResponse
+    import csv
+    resp = HttpResponse(content_type='text/csv')
+    resp['Content-Disposition'] = 'attachment; filename="cases-sample.csv"'
+    w = csv.writer(resp)
+    w.writerow(sc.CASE_COLUMNS)
+    w.writerow(['SUB-10021', 'TCR1000224', 'Aisha Khan', 'Bank Alpha', 'account', '2027-03-04', '', '', 'Customer A'])
+    w.writerow(['SUB-10022', 'TCR1000311', 'Ravi Kumar', 'Bank Bravo', 'loan', '2027-03-09', '2027-03-15', '150000', 'Customer B'])
+    return resp

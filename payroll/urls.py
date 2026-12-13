@@ -136,6 +136,7 @@ urlpatterns = [
     path('api/rules/delete/', views_rules.rule_delete, name='rule_delete'),
 
     # Paid Holidays — monthly declaration
+    path('business-rules/sample-cases.csv', views_business_rules.sample_cases, name='business_rules_sample_cases'),
     path('business-rules/', views_business_rules.business_rules, name='business_rules'),
     path('business-rules/statement/<int:statement_id>/', views_business_rules.statement_detail,
          name='commission_statement'),

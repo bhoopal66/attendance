@@ -89,7 +89,9 @@ def post_to_payroll(contest, actor):
     contest.status = Contest.STATUS_POSTED
     contest.posted_by = actor
     contest.posted_at = timezone.now()
-    contest.save(update_fields=['status', 'posted_by', 'posted_at'])
+    from .services_commission import stamp
+    stamp(contest, 'Posted to payroll', actor, f'{created} award(s) under Additions')
+    contest.save(update_fields=['status', 'posted_by', 'posted_at', 'history'])
     logger.info('Contest %s posted by %s: %s award(s)', contest.pk, actor, created)
     return created
 

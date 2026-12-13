@@ -415,3 +415,137 @@ class PageTests(Base):
         self.client.post('/payroll/business-rules/', {'tab': 'rates', 'action': 'approve_rate', 'id': rate.pk})
         rate.refresh_from_db()
         self.assertEqual(rate.status, 'approved')
+
+
+class InlineFormTests(Base):
+    """Every rule is entered on the Business Rules page itself (bhoopal,
+    13 Dec 2026: "how input will be added, like a form")."""
+    URL = '/payroll/business-rules/'
+
+    def test_add_bank_needs_accounts_and_no_duplicate(self):
+        self.client.force_login(self.hr)
+        r = self.client.post(self.URL, {'tab': 'rates', 'action': 'add_bank', 'bank_name': 'Delta'})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(Bank.objects.filter(name='Delta').exists())
+        self.client.force_login(self.accounts)
+        r = self.client.post(self.URL, {'tab': 'rates', 'action': 'add_bank', 'bank_name': 'Delta'})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(Bank.objects.get(name='Delta').per_account_charge, Decimal('0'))
+        r = self.client.post(self.URL, {'tab': 'rates', 'action': 'add_bank', 'bank_name': 'delta'})
+        self.assertContains(r, 'already exists')
+        self.assertTrue(AuditLog.objects.filter(note__contains='Bank added').exists())
+
+    def test_target_proposed_on_the_page_waits_for_approval(self):
+        self.client.force_login(self.accounts)
+        r = self.client.post(self.URL, {
+            'tab': 'targets', 'action': 'add_target', 'effective': '2027-06',
+            'm1_approvals': '1', 'm1_submissions': '3', 'm2_approvals': '2', 'm2_submissions': '5',
+            'rule_0_label': 'Alpha', 'rule_0_approvals': '2', 'rule_0_penalty': '0',
+            'rule_0_banks': [str(self.alpha.id)], 'note': 'new year targets'})
+        self.assertEqual(r.status_code, 302)
+        plan = TargetPlan.objects.get(effective_year=2027, effective_month=6)
+        self.assertEqual(plan.status, TargetPlan.STATUS_PENDING)
+        self.assertEqual(plan.bank_rules[0]['bank_ids'], [self.alpha.id])
+
+    def test_contest_created_with_rule_and_eligible_staff_then_signed(self):
+        from payroll.models import DeductionEntry
+        ann, ben = self.remote('Ann'), self.remote('Ben')
+        self.cases([('K1', 'Ann', 'Alpha', 'account', '2027-03-02', '', ''),
+                    ('K2', 'Ben', 'Alpha', 'account', '2027-03-03', '', '')])
+        self.client.force_login(self.hr)
+        r = self.client.post(self.URL, {'tab': 'contests', 'action': 'add_contest', 'name': 'Sprint',
+                                        'kind': 'contest', 'start_date': '2027-03-01', 'end_date': '2027-03-31',
+                                        'basis': 'per_case', 'value': '100'})
+        self.assertFalse(Contest.objects.exists())  # HR doesn't make rules
+        self.client.force_login(self.accounts)
+        r = self.client.post(self.URL, {'tab': 'contests', 'action': 'add_contest', 'name': 'Sprint',
+                                        'kind': 'contest', 'start_date': '2027-03-01', 'end_date': '2027-03-31',
+                                        'basis': 'per_case', 'value': '100', 'min_cases': '1',
+                                        'banks': [str(self.alpha.id)], 'product': 'account',
+                                        'people': ['remote:%d' % ann.pk, 'remote:999999']})
+        self.assertEqual(r.status_code, 302)
+        c = Contest.objects.get(name='Sprint')
+        self.assertEqual(c.rule_people, ['remote:%d' % ann.pk])  # unknown person dropped
+        self.assertIn('only Ann', sc.contest_rule_text(c))
+        self.client.post(self.URL, {'tab': 'contests', 'action': 'contest_calculate', 'id': c.pk})
+        self.assertEqual([(a.person.name, a.amount) for a in c.awards.all()], [('Ann', Decimal('100.00'))])
+        # The maker can't approve; another approver can; the approver can't post.
+        self.client.post(self.URL, {'tab': 'contests', 'action': 'contest_approve', 'id': c.pk})
+        c.refresh_from_db()
+        self.assertEqual(c.approved_by, '')
+        self.client.force_login(self.approver)
+        self.client.post(self.URL, {'tab': 'contests', 'action': 'contest_approve', 'id': c.pk})
+        c.refresh_from_db()
+        self.assertEqual(c.approved_by, 'appr')
+        self.client.force_login(self.accounts)
+        self.client.post(self.URL, {'tab': 'contests', 'action': 'contest_post', 'id': c.pk})
+        c.refresh_from_db()
+        self.assertEqual(c.status, 'posted')
+        self.assertEqual(DeductionEntry.objects.get().category, 'other_addition')
+
+    def test_forms_render_and_sample_file(self):
+        self.client.force_login(self.accounts)
+        for tab, marker in (('rates', 'Add a bank'), ('targets', 'Propose a target'),
+                            ('contests', 'Add a contest, award or incentive'), ('cases', 'sample file')):
+            self.assertContains(self.client.get(f'{self.URL}?tab={tab}'), marker)
+        r = self.client.get('/payroll/business-rules/sample-cases.csv')
+        self.assertTrue(r.content.decode().startswith(','.join(sc.CASE_COLUMNS)))
+
+
+class StampTests(Base):
+    """bhoopal (13 Dec 2026): a date and time stamp on every entry and edit."""
+
+    def steps(self, obj):
+        obj.refresh_from_db()
+        for h in obj.steps:
+            self.assertIsNotNone(h['at'])
+        return [(h['step'], h['by']) for h in obj.steps]
+
+    def test_rate_target_upload_statement_and_contest_trails(self):
+        rate = PayoutRate.objects.filter(bank=self.alpha).first()
+        self.assertEqual(self.steps(rate), [('Proposed', 'acc'), ('Approved', 'appr')])
+
+        p = TargetPlan.objects.create(effective_year=2027, effective_month=6, m1_approvals=1,
+                                      m1_submissions=3, m2_approvals=2, m2_submissions=5,
+                                      created_by='acc', status=TargetPlan.STATUS_PENDING)
+        sc.decide_target_plan(p, self.approver, False, 'too high')
+        self.assertEqual(self.steps(p), [('Rejected', 'appr')])
+
+        ann = self.remote('Ann')
+        up = self.cases([('K1', 'Ann', 'Alpha', 'account', '2027-03-02', '', '')])
+        self.assertEqual(self.steps(up), [('Uploaded', 'acc'), ('Accepted', 'appr')])
+
+        sc.prepare_month(Y, M, self.accounts)
+        st = CommissionStatement.objects.get(year=Y, month=M, remote_employee=ann)
+        sc.check(st, self.hr)
+        sc.send_back(st, self.boss, 'recheck')
+        sc.prepare_month(Y, M, self.accounts)
+        sc.check(st, self.hr)
+        sc.approve(st, self.boss)
+        self.assertEqual(self.steps(st), [('Calculated', 'acc'), ('HR checked', 'hr'), ('Sent back', 'boss'),
+                                          ('Recalculated', 'acc'), ('HR checked', 'hr'),
+                                          ('Approved (sealed for payroll)', 'boss')])
+        self.assertEqual(st.history[2]['note'], 'recheck')
+
+        c = sc.create_contest(self.accounts, name='Sprint', kind='contest', description='',
+                              start_date=datetime.date(2027, 3, 1), end_date=datetime.date(2027, 3, 31),
+                              basis='per_case', value=Decimal('100'))
+        sc.calculate_contest(c, self.accounts)
+        sc.approve_contest(c, self.approver)
+        from payroll import services_contests
+        services_contests.post_to_payroll(c, 'acc')
+        self.assertEqual(self.steps(c), [('Created', 'acc'), ('Rule set', 'acc'), ('Calculated', 'acc'),
+                                         ('Approved', 'appr'), ('Posted to payroll', 'acc')])
+        award = c.awards.get()
+        self.assertEqual(award.created_by, 'acc')
+        self.assertIsNotNone(award.created_at)
+
+    def test_trail_shows_on_the_page_in_dubai_time(self):
+        from django.utils import timezone
+        rate = PayoutRate.objects.filter(bank=self.alpha).first()
+        when = timezone.localtime(timezone.now()).strftime('%d %b %Y')
+        self.client.force_login(self.accounts)
+        r = self.client.get('/payroll/business-rules/?tab=rates')
+        self.assertContains(r, 'Who and when')
+        self.assertContains(r, when)
+        self.assertContains(r, 'Dubai time')

@@ -73,6 +73,47 @@ def _month_input(value):
     return y, m
 
 
+def save_target_from_post(request):
+    """Save a proposed target plan from the form (Sales Targets page and the
+    Business Rules page). Always pending until another person approves it.
+    Raises ValueError/ValidationError on bad input."""
+    y, m = _month_input(request.POST.get('effective'))
+    values = {f: int(request.POST.get(f, '')) for f in PLAN_FIELDS}
+    if any(v < 0 for v in values.values()):
+        raise ValueError
+    values['bank_rules'] = _parse_bank_rules(request.POST)
+    from .models import PaidSalaryRecord
+    if (services_contests.month_closed(y, m)
+            or PaidSalaryRecord.objects.filter(year=y, month=m).exists()):
+        raise ValidationError(
+            f'{m:02d}/{y} payroll is already paid, frozen or approved. '
+            'Start the new target from the next open month.')
+    rate = (request.POST.get('extra_account_rate') or '').strip()
+    rate = Decimal(rate) if rate else None
+    if rate is not None and rate < 0:
+        raise ValueError
+    # A target takes effect once an approver (admin with the
+    # Approvals section, or a super admin) other than its maker
+    # accepts it on the Business Rules page (maker-checker).
+    from .services_commission import maker_refusal
+    if maker_refusal(request.user):
+        raise ValidationError(maker_refusal(request.user))
+    # One waiting change per month: a second save replaces it.
+    plan, created = TargetPlan.objects.update_or_create(
+        effective_year=y, effective_month=m, status=TargetPlan.STATUS_PENDING,
+        defaults=dict(values, extra_account_rate=rate,
+                      note=(request.POST.get('note') or '')[:255],
+                      created_by=_actor(request)))
+    from .services_commission import stamp
+    stamp(plan, 'Proposed' if created else 'Changed', request.user, plan.note)
+    plan.save(update_fields=['history'])
+    log_audit(_actor(request), AuditLog.ACTION_CREATE if created else AuditLog.ACTION_UPDATE,
+              plan, changes={k: [None, v if k == 'bank_rules' else str(v)]
+                             for k, v in values.items()},
+              note=f'Target plan from {m:02d}/{y}')
+    return plan
+
+
 @login_required
 @user_passes_test(section_required('payroll'), login_url='/report/')
 @require_http_methods(['GET', 'POST'])
@@ -80,39 +121,8 @@ def target_plans(request):
     error = ''
     if request.method == 'POST':
         try:
-            y, m = _month_input(request.POST.get('effective'))
-            values = {f: int(request.POST.get(f, '')) for f in PLAN_FIELDS}
-            if any(v < 0 for v in values.values()):
-                raise ValueError
-            values['bank_rules'] = _parse_bank_rules(request.POST)
-            from .models import PaidSalaryRecord
-            if (services_contests.month_closed(y, m)
-                    or PaidSalaryRecord.objects.filter(year=y, month=m).exists()):
-                raise ValidationError(
-                    f'{m:02d}/{y} payroll is already paid, frozen or approved. '
-                    'Start the new target from the next open month.')
-            rate = (request.POST.get('extra_account_rate') or '').strip()
-            rate = Decimal(rate) if rate else None
-            if rate is not None and rate < 0:
-                raise ValueError
-            # A target takes effect once an approver (admin with the
-            # Approvals section, or a super admin) other than its maker
-            # accepts it on the Business Rules page (maker-checker).
-            from .services_commission import maker_refusal
-            if maker_refusal(request.user):
-                raise ValidationError(maker_refusal(request.user))
-            approver = False
-            # One waiting change per month: a second save replaces it.
-            plan, created = TargetPlan.objects.update_or_create(
-                effective_year=y, effective_month=m, status=TargetPlan.STATUS_PENDING,
-                defaults=dict(values, extra_account_rate=rate,
-                              note=(request.POST.get('note') or '')[:255],
-                              created_by=_actor(request)))
-            log_audit(_actor(request), AuditLog.ACTION_CREATE if created else AuditLog.ACTION_UPDATE,
-                      plan, changes={k: [None, v if k == 'bank_rules' else str(v)]
-                                     for k, v in values.items()},
-                      note=f'Target plan from {m:02d}/{y}')
-            return redirect('/payroll/targets/?ok=1' if approver else '/payroll/targets/?held=1')
+            save_target_from_post(request)
+            return redirect('/payroll/targets/?held=1')
         except (ValueError, TypeError, InvalidOperation):
             error = 'Check the fields: pick a month and enter whole numbers of 0 or more.'
         except ValidationError as e:
@@ -158,6 +168,8 @@ def contests(request):
             if not c.name:
                 raise ValidationError('Give the contest a name.')
             c.full_clean()
+            from .services_commission import stamp
+            stamp(c, 'Created', request.user)
             c.save()
             log_audit(_actor(request), AuditLog.ACTION_CREATE, c, note=f'Contest created: {c.name}'[:255])
             return redirect(f'/payroll/contests/{c.pk}/')
@@ -201,22 +213,28 @@ def contest_detail(request, contest_id):
                 amount = Decimal(request.POST.get('amount') or '')
                 award = services_contests.add_award(
                     contest, person, is_inhouse, amount, (request.POST.get('reason') or '')[:255])
-                sc.contest_changed(contest, request.user)
+                from django.utils import timezone
+                award.created_by, award.created_at = _actor(request), timezone.now()
+                award.save(update_fields=['created_by', 'created_at'])
+                sc.contest_changed(contest, request.user,
+                                   f'Added {award.currency} {award.amount:,.2f} for {person.name}')
                 log_audit(_actor(request), AuditLog.ACTION_CREATE, award,
                           note=f'Award {award.amount} {award.currency} to {person.name} in {contest.name}'[:255])
             elif action == 'remove':
                 award = get_object_or_404(ContestAward, pk=request.POST.get('award_id'), contest=contest)
                 log_audit(_actor(request), AuditLog.ACTION_DELETE, award,
                           note=f'Award removed from {contest.name}'[:255])
+                gone = f'Removed {award.currency} {award.amount:,.2f} for {award.person.name}'
                 award.delete()
-                sc.contest_changed(contest, request.user)
+                sc.contest_changed(contest, request.user, gone)
             elif action == 'rule':
                 p = request.POST
                 dec = lambda k: Decimal(p[k]) if (p.get(k) or '').strip() else None
                 sc.save_contest_rule(contest, request.user, basis=p.get('basis') or 'manual',
                                      value=dec('value'), amount_inr=dec('amount_inr'),
                                      amount_npr=dec('amount_npr'), min_cases=int(p.get('min_cases') or 0),
-                                     bank_ids=p.getlist('banks'), product=p.get('product') or '')
+                                     bank_ids=p.getlist('banks'), product=p.get('product') or '',
+                                     people=p.getlist('people'))
             elif action == 'calculate':
                 made, problems = sc.calculate_contest(contest, request.user)
                 if problems:

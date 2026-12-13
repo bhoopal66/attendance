@@ -16,7 +16,7 @@
         <div class="tp-body">
             <p><strong>{{ rule_text }}</strong></p>
             <p class="tp-muted">{% if contest.approved_by %}Approved by {{ contest.approved_by }} on {{ contest.approved_at|date:"d M Y H:i" }}.{% elif contest.status == 'draft' %}Waiting for approval. Accounts sets the rule and the awards; an admin with the Approvals section or a super admin who did not create or change it approves; then Accounts (not the approver) posts it to payroll.{% endif %}
-            {% if contest.prepared_by %} Last changed by {{ contest.prepared_by }}.{% endif %}</p>
+            {% if contest.prepared_by %} Last changed by {{ contest.prepared_by }}{% if contest.prepared_at %} on {{ contest.prepared_at|date:"d M Y, H:i" }}{% endif %}.{% endif %}</p>
             {% if contest.status == 'draft' %}
             <form method="post">
                 {% csrf_token %}<input type="hidden" name="action" value="rule">
@@ -32,6 +32,8 @@
                     <div class="tp-field" style="grid-column:span 3;"><label>Banks (none ticked = every bank)</label>
                         <div>{% for b in banks %}<label style="margin-right:12px;white-space:nowrap;"><input type="checkbox" name="banks" value="{{ b.id }}"{% if b.id in contest.rule_bank_ids %} checked{% endif %}> {{ b.name }}</label>{% endfor %}</div></div>
                 </div>
+                <div style="margin-top:12px;"><label style="font-size:0.8rem;font-weight:600;">Eligible staff (none picked = everyone)</label><br>
+                    <select name="people" multiple size="6" style="width:100%;max-width:640px;">{% for token, name, ccy in people %}<option value="{{ token }}"{% if token in contest.rule_people %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
                 <div style="margin-top:12px;"><button class="tp-btn" type="submit">Save rule</button>
                 <span class="tp-muted">Cases are counted from {{ contest.start_date|date:"d M Y" }} to {{ contest.end_date|date:"d M Y" }}. INR/NPR staff get the INR/NPR amount if given, else the AED amount converted at the month's rate.</span></div>
             </form>
@@ -65,24 +67,30 @@
     </div>
     {% endif %}
 
+    {% if contest.steps %}<div class="tp-card"><div class="tp-head">Who did what, and when (Dubai time)</div><div class="tp-body" style="padding:0;"><table class="tp-table">
+        <tr><th>When</th><th>Step</th><th>By</th><th>Note</th></tr>
+        {% for h in contest.steps %}<tr><td>{{ h.at|date:"d M Y, H:i" }}</td><td>{{ h.step }}</td><td>{{ h.by }}</td><td class="tp-muted">{{ h.note }}</td></tr>{% endfor %}
+    </table></div></div>{% endif %}
+
     <div class="tp-card">
         <div class="tp-head">Awards</div>
         <div class="tp-body" style="padding:0;">
             <table class="tp-table">
-                <tr><th>Employee</th><th>Reason</th><th class="num">Amount</th><th>Payroll month</th><th></th></tr>
+                <tr><th>Employee</th><th>Reason</th><th class="num">Amount</th><th>Payroll month</th><th>Added</th><th></th></tr>
                 {% for a in awards %}
                 <tr><td>{{ a.person.name }}<div class="tp-muted">{% if a.employee_id %}In-house{% else %}Remote{% endif %}</div></td>
                     <td>{{ a.reason }}</td>
                     <td class="num">{{ a.currency }} {{ a.amount|floatformat:2|intcomma }}</td>
                     <td>{% if a.payroll_month %}{{ a.payroll_month|stringformat:"02d" }}/{{ a.payroll_year }}{% else %}<span class="tp-muted">On posting</span>{% endif %}</td>
+                    <td class="tp-muted">{% if a.created_at %}{{ a.created_by }}<br>{{ a.created_at|date:"d M Y, H:i" }}{% endif %}</td>
                     <td>{% if contest.status == 'draft' %}
                         <form method="post" style="margin:0;">{% csrf_token %}<input type="hidden" name="action" value="remove"><input type="hidden" name="award_id" value="{{ a.pk }}">
                         <button class="tp-btn danger" type="submit">Remove</button></form>{% endif %}</td></tr>
                 {% empty %}
-                <tr><td colspan="5" class="tp-muted">No awards yet.</td></tr>
+                <tr><td colspan="6" class="tp-muted">No awards yet.</td></tr>
                 {% endfor %}
                 {% for cur, total in totals %}
-                <tr><td colspan="2"><strong>Total {{ cur }}</strong></td><td class="num"><strong>{{ cur }} {{ total|floatformat:2|intcomma }}</strong></td><td colspan="2"></td></tr>
+                <tr><td colspan="2"><strong>Total {{ cur }}</strong></td><td class="num"><strong>{{ cur }} {{ total|floatformat:2|intcomma }}</strong></td><td colspan="3"></td></tr>
                 {% endfor %}
             </table>
         </div>
