@@ -455,6 +455,45 @@ def _hr_pending(employee):
 
 # ── Section POST handlers ──────────────────────────────────────────────────────
 
+# Sections that edit fields on the employee row itself and had no audit
+# entry (bhoopal, 14 Dec 2026: every input and edit carries a dated audit).
+# The others write their own rows and audit them where they are saved.
+_FIELD_AUDITED_SECTIONS = ('personal', 'contact', 'identity', 'onboarding', 'first_week')
+# Identity numbers go into the audit masked to their last 4 characters, the
+# same way bank account numbers are.
+_MASKED_FIELDS = ('national_id', 'passport_number')
+
+
+def _field_snapshot(emp):
+    snap = {}
+    for f in emp._meta.concrete_fields:
+        val = getattr(emp, f.attname)
+        if f.get_internal_type() in ('FileField', 'ImageField'):
+            val = val.name or None
+        snap[f.attname] = val
+    return snap
+
+
+def _mask(val):
+    if val in (None, ''):
+        return val
+    val = str(val)
+    return '****' + val[-4:] if len(val) > 4 else '****'
+
+
+def _audit_field_edit(request, emp, section, before):
+    from ..audit import diff_fields
+    changes = diff_fields(before, _field_snapshot(emp))
+    changes.pop('updated_at', None)
+    if not changes:
+        return
+    for key in _MASKED_FIELDS:
+        if key in changes:
+            changes[key] = [_mask(changes[key][0]), _mask(changes[key][1])]
+    log_audit(_actor(request), AuditLog.ACTION_UPDATE, emp, changes=changes,
+              note=f'Profile {section} edited for {emp.name} ({_identifier(emp)})'[:255])
+
+
 def _handle_section_post(request, employee):
     section = request.GET.get('section', '')
     handlers = {
@@ -483,8 +522,11 @@ def _handle_section_post(request, employee):
         return JsonResponse({'ok': False, 'error': f'Unknown section: {section}'}, status=400)
 
     try:
+        before = _field_snapshot(employee) if section in _FIELD_AUDITED_SECTIONS else None
         result = handler(request, employee)
         employee.save()
+        if before is not None:
+            _audit_field_edit(request, employee, section, before)
         body = {'ok': True, 'completeness': employee.profile_completeness}
         if isinstance(result, dict):
             body.update(result)
@@ -920,6 +962,9 @@ def _save_document(request, emp):
         doc.file = request.FILES['file']
 
     doc.save()
+    log_audit(created_by, AuditLog.ACTION_CREATE, doc,
+              note=f'Document added for {emp.name} ({_identifier(emp)}): '
+                   f'{doc.document_type}, expires {doc.expiry_date or "-"}'[:255])
     # _save_document creates a standalone row — does NOT set fields on emp,
     # so the caller's emp.save() is a no-op for this section (harmless).
 
@@ -1120,7 +1165,7 @@ def _save_visa_cancel(request, emp):
 def _save_warning(request, emp):
     from ..services_warnings import issue_warning
 
-    issue_warning(
+    warning = issue_warning(
         emp, actor=_actor(request),
         severity=_get(request, 'severity'),
         category=_get(request, 'category') or 'other',
@@ -1131,6 +1176,8 @@ def _save_warning(request, emp):
         issued_by=_get(request, 'issued_by') or _actor(request),
         notes=_get(request, 'notes'),
     )
+    log_audit(_actor(request), AuditLog.ACTION_CREATE, warning,
+              note=f'Warning issued to {emp.name} ({_identifier(emp)})'[:255])
 
 
 def _save_asset(request, emp):
