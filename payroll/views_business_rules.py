@@ -72,7 +72,7 @@ def _post(request, tab, y, m):
         ey, em = (int(x) for x in p.get('effective', '').split('-'))
         product = p.get('product')
         sc.add_rate(user, bank=get_object_or_404(Bank, pk=p.get('bank')), product=product,
-                    pay_on=p.get('pay_on') or PayoutRate.PAY_ON_APPROVED, year=ey, month=em,
+                    pay_on=PayoutRate.PAY_ON_APPROVED, year=ey, month=em,
                     amounts={'AED': _dec(p.get('amount_aed')), 'INR': _dec(p.get('amount_inr')),
                              'NPR': _dec(p.get('amount_npr'))},
                     percent=_dec(p.get('percent')), reason=p.get('reason') or '')
@@ -215,7 +215,6 @@ def business_rules(request):
                               .select_related('bank').order_by('bank__name', '-effective_year',
                                                                '-effective_month', '-id')[:300])
         ctx['products'] = PayoutRate.PRODUCT_CHOICES
-        ctx['pay_on'] = PayoutRate.PAY_ON_CHOICES
     elif tab == 'targets':
         from . import services_target_ramp as ramp
         from .views_targets import MAX_RULES, _rule_rows

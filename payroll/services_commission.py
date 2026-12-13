@@ -531,17 +531,14 @@ def import_from_tracker(year, month, user, body=None):
 # ── Pricing ──────────────────────────────────────────────────────────────────
 
 def case_date(case, rate, basis=''):
-    """The date a case counts on. The person's pay terms decide first
-    (basis 'approved' or 'funded', bhoopal 13 Dec 2026); with none set, the
-    funded date when the bank's rate pays on funding, else the approval date.
-    None = not payable yet."""
+    """The date a case counts on: the funded date for someone paid on
+    funding, else the approval date. Set per person on the Pay terms card
+    only (bhoopal, 13 Dec 2026: one place per input); blank = approval.
+    A payout rate's old "paid on" setting is no longer read. `rate` stays in
+    the signature for callers. None = not payable yet."""
     if basis == 'funded':
         return case.funded_on
-    if basis == 'approved':
-        return case.approved_on
-    if rate is not None and rate.pay_on == PayoutRate.PAY_ON_FUNDED:
-        return case.funded_on
-    return case.approved_on or case.funded_on
+    return case.approved_on
 
 
 def price_case(case, rate, currency, fx):
@@ -1195,7 +1192,7 @@ def month_cases(year, month, person_token_filter='', bank_id=None):
         d = case_date(c, rate, basis)
         if d is None or not (start <= d <= end):
             continue
-        on = basis or ('funded' if rate is not None and rate.pay_on == PayoutRate.PAY_ON_FUNDED else 'approved')
+        on = basis or 'approved'
         rows.append({'case': c, 'date': d, 'ro': c.person.name, 'token': tok,
                      'basis': 'Funded' if on == 'funded' else 'Approved', 'counts': c.counts})
     rows.sort(key=lambda r: (r['date'], r['ro'].lower(), r['case'].case_ref))

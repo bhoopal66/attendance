@@ -54,8 +54,7 @@
                 <label>Last commission month (blank = no end)<input name="commission_until" type="month" value="{% if pay_terms_current.commission_until_year %}{{ pay_terms_current.commission_until_year }}-{{ pay_terms_current.commission_until_month|stringformat:'02d' }}{% endif %}"></label>
                 <label>% of the sales commission rate<input name="commission_percent" type="number" step="0.01" min="0" max="200" value="{{ pay_terms_current.commission_percent|default:'100' }}"></label>
                 <label title="Which date a case counts on when commission is worked out">Commission paid on<select name="commission_basis">
-                    <option value="" {% if not pay_terms_current.commission_basis %}selected{% endif %}>The bank's setting</option>
-                    <option value="approved" {% if pay_terms_current.commission_basis == 'approved' %}selected{% endif %}>Approval date</option>
+                    <option value="approved" {% if pay_terms_current.commission_basis != 'funded' %}selected{% endif %}>Approval date</option>
                     <option value="funded" {% if pay_terms_current.commission_basis == 'funded' %}selected{% endif %}>Funded date</option></select></label>
             </div>
             <div style="font-size:0.78rem;color:#78716c;">Leave the start blank to begin with these terms. To stop commission later, save new terms with a last month; to restart, save new terms with a new start.</div>

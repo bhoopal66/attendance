@@ -67,8 +67,8 @@
                 <tr><th>Bank</th><th>Account opening</th><th>Loan</th></tr>
                 {% for b, acc, loan in current_rows %}
                 <tr><td>{{ b.name }}</td>
-                    <td>{% if acc %}{{ acc.summary }}<div class="tp-muted">from {{ acc.effective_month|stringformat:"02d" }}/{{ acc.effective_year }}, {{ acc.get_pay_on_display|lower }}</div>{% else %}<span class="tp-muted">No rate: cases can't be priced</span>{% endif %}</td>
-                    <td>{% if loan %}{{ loan.summary }}<div class="tp-muted">from {{ loan.effective_month|stringformat:"02d" }}/{{ loan.effective_year }}, {{ loan.get_pay_on_display|lower }}</div>{% else %}<span class="tp-muted">No rate</span>{% endif %}</td></tr>
+                    <td>{% if acc %}{{ acc.summary }}<div class="tp-muted">from {{ acc.effective_month|stringformat:"02d" }}/{{ acc.effective_year }}</div>{% else %}<span class="tp-muted">No rate: cases can't be priced</span>{% endif %}</td>
+                    <td>{% if loan %}{{ loan.summary }}<div class="tp-muted">from {{ loan.effective_month|stringformat:"02d" }}/{{ loan.effective_year }}</div>{% else %}<span class="tp-muted">No rate</span>{% endif %}</td></tr>
                 {% empty %}<tr><td colspan="3" class="tp-muted">No banks yet. Add them on the <a href="/payroll/banks/">Banks</a> page.</td></tr>
                 {% endfor %}
             </table>
@@ -112,7 +112,7 @@
             <div class="tp-grid">
                 <div class="tp-field"><label for="bank">Bank</label><select id="bank" name="bank" required>{% for b in banks %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}</select></div>
                 <div class="tp-field"><label for="product">Product</label><select id="product" name="product">{% for k, v in products %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
-                <div class="tp-field"><label for="pay_on">Paid</label><select id="pay_on" name="pay_on">{% for k, v in pay_on %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+                <div class="tp-field"><label>Counted on</label><div class="tp-muted" style="padding-top:6px;">Approval or funded date is set per person on the Pay terms card</div></div>
                 <div class="tp-field"><label for="effective">From payroll month</label><input type="month" id="effective" name="effective" required></div>
                 <div class="tp-field"><label for="amount_aed">Per account, AED</label><input type="number" step="0.01" min="0" id="amount_aed" name="amount_aed"></div>
                 <div class="tp-field"><label for="amount_inr">Per account, INR</label><input type="number" step="0.01" min="0" id="amount_inr" name="amount_inr"></div>

@@ -153,8 +153,8 @@ def contract_basic(person, on_date):
 
 def commission_basis(person, year, month):
     """'approved' or 'funded': which date this person's cases count on in
-    this payroll month, from the pay terms in force. '' = the bank's payout
-    rate decides."""
+    this payroll month, from the pay terms in force. '' = approval (the
+    Pay terms card is the only place this is set, 13 Dec 2026)."""
     terms = current_terms(person, year, month)
     return terms.commission_basis if terms is not None else ''
 

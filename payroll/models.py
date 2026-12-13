@@ -3169,8 +3169,7 @@ class PayTerms(models.Model):
     commission_until_month = models.IntegerField(null=True, blank=True)
     commission_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('100'))
     # Which date a case counts on for this person (bhoopal, 13 Dec 2026):
-    # its approval date or its funded date. Blank = the bank's payout rate
-    # decides, as before.
+    # its approval date or its funded date. Set here only; blank = approval.
     BASIS_APPROVED = 'approved'
     BASIS_FUNDED = 'funded'
     BASIS_CHOICES = [(BASIS_APPROVED, 'Paid on approval'), (BASIS_FUNDED, 'Paid when funded')]
@@ -3373,8 +3372,9 @@ class PayoutRate(RuleApprovalMixin):
 
     Account opening pays a fixed amount per case, in the agent's currency.
     A loan pays a percentage of the disbursed amount (AED), converted to
-    the agent's currency at that month's exchange rate. `pay_on` says
-    whether a case counts when the bank approves it or when it is funded.
+    the agent's currency at that month's exchange rate. `pay_on` is no
+    longer read: whether a case counts on approval or funding is set per
+    person on Pay terms (commission_basis, 13 Dec 2026).
     Never edited: a new rate is a new row from a later (or the same) month.
     """
     PRODUCT_ACCOUNT = 'account'

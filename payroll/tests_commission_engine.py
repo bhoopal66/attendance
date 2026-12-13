@@ -107,8 +107,12 @@ class PricingTests(Base):
         self.assertEqual([l['case'] for l in d['lines'][:4]], ['R3', 'R4', 'R1', 'R2'])
 
     def test_loan_paid_when_funded_waits_for_funding(self):
-        self.rate(self.charlie, 'loan', percent='2', pay_on='funded', ym=(2027, 2))
+        # Paid on funding is set per person on Pay terms (13 Dec 2026), not on the rate.
+        self.rate(self.charlie, 'loan', percent='2', ym=(2027, 2))
         p = self.remote('Fay')
+        PayTerms.objects.create(remote_employee=p, effective_year=2027, effective_month=1, region='outside_uae',
+                                pay_type='variable', regular_salary=Decimal('0'), status='approved',
+                                requested_by='x', commission_basis='funded')
         self.cases([('L1', 'Fay', 'Charlie', 'loan', '2027-03-10', '', ''),
                     ('L2', 'Fay', 'Charlie', 'loan', '2027-02-20', '2027-03-15', '50000')])
         d = sc.compute(p, Y, M)
