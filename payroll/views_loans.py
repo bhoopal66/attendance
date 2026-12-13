@@ -77,6 +77,8 @@ def _serialise_installment(i):
         'status_label': i.get_status_display(),
         'posted': i.deduction_entry_id is not None,
         'note': i.note,
+        'waiver_requested_by': i.waiver_requested_by,
+        'waiver_request_reason': i.waiver_request_reason,
     }
 
 
@@ -371,20 +373,27 @@ def loan_waive(request):
     loan, data = _load(request, refresh=True)
     if loan is None:
         return JsonResponse({'success': False, 'error': 'Loan not found'}, status=404)
-    # Phase 6: forgiving money is HR's decision (no two-step yet; audited).
+    # Two steps (bhoopal, 13 Dec 2026): Accounts asks with a reason, HR
+    # (not the person who asked) confirms; only then is the instalment waived.
     from . import services_deduction_confirm as _dc
-    _refused = _dc.confirm_refusal(request.user, '')
-    if _refused:
-        return JsonResponse({'success': False, 'error': _refused}, status=403)
     try:
         inst = loan.installments.get(id=int(data.get('installment_id')))
     except (LoanInstallment.DoesNotExist, TypeError, ValueError):
         return JsonResponse({'success': False, 'error': 'Instalment not found'}, status=404)
-    try:
-        svc.waive_installment(loan, inst, actor=request.user.username,
-                              reason=(data.get('reason') or '').strip())
-    except (ValueError, ValidationError) as exc:
-        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+    inst.loan = loan
+    action = data.get('action') or 'request'
+    if action == 'request':
+        error = _dc.request_installment_waiver(inst, request.user, data.get('reason'))
+    elif action == 'confirm':
+        error = _dc.confirm_installment_waiver(inst, request.user)
+    elif action == 'reject':
+        error = _dc.reject_installment_waiver(inst, request.user, data.get('reason'))
+    else:
+        error = 'Unknown action.'
+    if error:
+        status = 403 if ('Ask ' in error or 'someone else' in error
+                         or 'own' in error.lower()) else 400
+        return JsonResponse({'success': False, 'error': error}, status=status)
     loan.refresh_from_db()
     return JsonResponse({'success': True, 'loan': _serialise_loan(loan)})
 

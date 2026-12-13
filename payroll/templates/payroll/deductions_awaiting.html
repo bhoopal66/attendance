@@ -58,6 +58,30 @@
         </div>
     </div>
 
+    <div class="tp-card">
+        <div class="tp-head">Waivers of a loan instalment ({{ inst_waivers|length }})</div>
+        <div class="tp-body" style="padding:0;">
+            <table class="tp-table">
+                <tr><th>Employee</th><th>Loan</th><th>Instalment</th><th>Reason</th><th>Asked by</th><th>Decision</th></tr>
+                {% for i in inst_waivers %}
+                <tr>
+                    <td>{% firstof i.loan.employee.name i.loan.remote_employee.name %}</td>
+                    <td>{{ i.loan.reference }}</td>
+                    <td>#{{ i.sequence }}, {{ i.month|stringformat:"02d" }}/{{ i.year }}: {{ i.due_amount }} {{ i.loan.currency }}</td>
+                    <td>{{ i.waiver_request_reason }}</td>
+                    <td>{{ i.waiver_requested_by }}<div class="tp-muted">{{ i.waiver_requested_at|date:"d M H:i" }}</div></td>
+                    <td>
+                        <form method="post" style="display:inline;">{% csrf_token %}<input type="hidden" name="kind" value="installment"><input type="hidden" name="id" value="{{ i.pk }}"><input type="hidden" name="action" value="confirm"><button class="tp-btn" type="submit">Confirm waiver</button></form>
+                        <form method="post" style="display:inline-flex;gap:6px;margin-left:6px;">{% csrf_token %}<input type="hidden" name="kind" value="installment"><input type="hidden" name="id" value="{{ i.pk }}"><input type="hidden" name="action" value="reject">
+                            <input type="text" name="reason" required maxlength="255" placeholder="Reason" aria-label="Reason for rejecting" style="padding:6px 8px;border:1px solid #d6d3d1;border-radius:8px;font-size:0.8rem;width:150px;">
+                            <button class="tp-btn secondary" type="submit">Reject</button></form>
+                    </td>
+                </tr>
+                {% empty %}<tr><td colspan="6" class="tp-muted">No loan instalment waiver is waiting.</td></tr>{% endfor %}
+            </table>
+        </div>
+    </div>
+
     {% if recent_rejected %}
     <div class="tp-card">
         <div class="tp-head">Recently rejected</div>

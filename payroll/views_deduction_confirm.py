@@ -9,7 +9,7 @@ from attendance.views.utils import section_required
 @login_required
 @user_passes_test(section_required('payroll'), login_url='/report/')
 def awaiting_check(request):
-    from .models import DeductionCarryover, DeductionEntry
+    from .models import DeductionCarryover, DeductionEntry, LoanInstallment
     from . import services_deduction_confirm as dc
     error = message = ''
     if request.method == 'POST':
@@ -18,7 +18,18 @@ def awaiting_check(request):
             pk = int(request.POST.get('id'))
         except (TypeError, ValueError):
             pk = None
-        if kind == 'waiver':
+        if kind == 'installment':
+            inst = LoanInstallment.objects.select_related('loan').filter(pk=pk).first()
+            if inst is None:
+                error = 'Instalment not found.'
+            elif action == 'confirm':
+                error = dc.confirm_installment_waiver(inst, request.user) or ''
+                message = '' if error else 'Instalment waived.'
+            else:
+                error = dc.reject_installment_waiver(inst, request.user,
+                                                     request.POST.get('reason', '')) or ''
+                message = '' if error else 'Waiver rejected; the instalment is still recovered.'
+        elif kind == 'waiver':
             co = DeductionCarryover.objects.filter(pk=pk).first()
             if co is None or not dc.waiver_pending(co):
                 error = 'That waiver request is no longer waiting.'
@@ -49,8 +60,12 @@ def awaiting_check(request):
                .select_related('employee', 'remote_employee').order_by('created_at'))
     waivers = [co for co in DeductionCarryover.objects.exclude(waiver_requested_by='')
                .filter(is_skipped=False).select_related('employee', 'remote_employee')]
+    inst_waivers = (LoanInstallment.objects.exclude(waiver_requested_by='')
+                    .filter(status__in=[LoanInstallment.STATUS_SCHEDULED, LoanInstallment.STATUS_POSTED])
+                    .select_related('loan', 'loan__employee', 'loan__remote_employee')
+                    .order_by('waiver_requested_at'))
     recent = (DeductionEntry.all_objects.filter(status=DeductionEntry.STATUS_REJECTED)
               .select_related('employee', 'remote_employee').order_by('-confirmed_at')[:20])
     return render(request, 'payroll/deductions_awaiting.html', {
-        'pending': pending, 'waivers': waivers, 'recent_rejected': recent,
+        'pending': pending, 'waivers': waivers, 'inst_waivers': inst_waivers, 'recent_rejected': recent,
         'error': error, 'message': message})

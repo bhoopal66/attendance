@@ -36,7 +36,7 @@ from attendance.views.utils import (
     get_bridge_sunday_days,
     SALES_PERFORMANCE_V2_START, compute_sales_performance_v2_days,
 )
-from .models import PayrollAdjustment, Bank, BankSubmission, DeductionEntry, DeductionCarryover, GeneratedDocument, ExchangeRate, FrozenPayrollMonth, PaidSalaryRecord, CommissionTierSettings, DEDUCTION_CATEGORY_CHOICES, PAYMENT_METHOD_CHOICES, OTHER_DEDUCTION_CATEGORIES, PayrollNote
+from .models import PayrollAdjustment, Bank, BankSubmission, DeductionEntry, DeductionCarryover, GeneratedDocument, ExchangeRate, FrozenPayrollMonth, PaidSalaryRecord, CommissionTierSettings, DEDUCTION_CATEGORY_CHOICES, PAYMENT_METHOD_CHOICES, OTHER_DEDUCTION_CATEGORIES, PayrollNote, LoanInstallment
 # Phase 2 — Deduction Master. These read the configurable DeductionType
 # table and fall back to the two constants above when it is empty, so an
 # unmigrated database behaves exactly as it did before.
@@ -6368,7 +6368,9 @@ def payroll_dashboard(request):
         'ledger_deduction_categories': ledger_deduction_categories,
         'ledger_deduction_entries': _ledger_deduction_entries,
         'deductions_awaiting_count': (DeductionEntry.all_objects.filter(status='pending').count()
-                                      + DeductionCarryover.objects.exclude(waiver_requested_by='').filter(is_skipped=False).count()),
+                                      + DeductionCarryover.objects.exclude(waiver_requested_by='').filter(is_skipped=False).count()
+                                      + LoanInstallment.objects.exclude(waiver_requested_by='')
+                                      .filter(status__in=['scheduled', 'posted']).count()),
         'ledger_addition_entries': _ledger_addition_entries,
     })
 

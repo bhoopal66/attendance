@@ -259,6 +259,20 @@ def _build_exception_report(year, month):
             'items':    ['%s: %s' % ((c.employee or c.remote_employee).name, c.overflow_amount)
                          for c in _pending_waivers],
         })
+    from .models import LoanInstallment as _LI
+    _pending_inst = list(_LI.objects.filter(year=year, month=month, status__in=['scheduled', 'posted'])
+                         .exclude(waiver_requested_by='')
+                         .select_related('loan', 'loan__employee', 'loan__remote_employee'))
+    if _pending_inst:
+        blockers.append({
+            'check':    'Loan instalment waivers awaiting HR check',
+            'severity': 'blocker',
+            'detail':   ('A waiver of a loan instalment due this month has been asked for and not '
+                         'decided. Confirm or reject it on the HR check page first.'),
+            'items':    ['%s: %s instalment %s, %s' % (i.loan.person.name if i.loan.person else '?',
+                                                       i.loan.reference, i.sequence, i.due_amount)
+                         for i in _pending_inst],
+        })
     _pending_counts = list(_BSR.objects.filter(year=year, month=month, status='pending')
                            .select_related('employee', 'remote_employee', 'bank'))
     if _pending_counts:

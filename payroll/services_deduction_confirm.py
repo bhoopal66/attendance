@@ -123,3 +123,96 @@ def clear_waiver_request(co, user, why):
     log_audit(user.username, AuditLog.ACTION_UPDATE, co,
               changes={'waiver_requested': [True, False]},
               note=f'Waiver request by {who} {why}'[:255])
+
+
+# --- Loan instalment waivers (bhoopal, 13 Dec 2026): two steps -------------
+
+def _inst_months(inst):
+    return [(inst.year, inst.month)]
+
+
+def _loan_fk(loan):
+    return ({'employee_id': loan.employee_id} if loan.employee_id
+            else {'remote_employee_id': loan.remote_employee_id})
+
+
+def installment_waiver_pending(inst):
+    from .models import LoanInstallment
+    return bool(inst.waiver_requested_by) and inst.status in (
+        LoanInstallment.STATUS_SCHEDULED, LoanInstallment.STATUS_POSTED)
+
+
+@transaction.atomic
+def request_installment_waiver(inst, user, reason):
+    """Step 1: Accounts asks for an instalment to be forgiven. Nothing changes
+    in pay until HR confirms it."""
+    from .models import LoanInstallment
+    refused = entry_refusal(user)
+    if refused:
+        return refused.replace('Additions, advances and deductions are entered',
+                               'A waiver is asked for')
+    reason = (reason or '').strip()
+    if not reason:
+        return 'Give a reason for waiving this instalment.'
+    if inst.loan.status != 'active':
+        return 'Only an instalment of an active loan can be waived.'
+    if inst.status not in (LoanInstallment.STATUS_SCHEDULED, LoanInstallment.STATUS_POSTED) \
+            or inst.amount_recovered:
+        return 'That instalment has already been recovered, waived or skipped.'
+    if installment_waiver_pending(inst):
+        return 'A waiver of this instalment is already waiting for HR.'
+    closed = wf.closed_month_for(_loan_fk(inst.loan), _inst_months(inst))
+    if closed:
+        return wf.closed_month_message(closed, 'This instalment')
+    inst.waiver_requested_by = user.username
+    inst.waiver_requested_at = timezone.now()
+    inst.waiver_request_reason = reason[:255]
+    inst.save(update_fields=['waiver_requested_by', 'waiver_requested_at',
+                             'waiver_request_reason', 'updated_at'])
+    log_audit(user.username, AuditLog.ACTION_UPDATE, inst.loan,
+              changes={'waiver_requested': [None, inst.sequence]},
+              note=f'Waiver of instalment {inst.sequence} ({inst.month:02d}/{inst.year}, '
+                   f'{inst.due_amount}) requested, awaiting HR: {reason}'[:255])
+    return None
+
+
+@transaction.atomic
+def confirm_installment_waiver(inst, user):
+    """Step 2: HR confirms; only now is the instalment forgiven."""
+    from . import services_loans
+    if not installment_waiver_pending(inst):
+        return 'That waiver request is no longer waiting.'
+    refused = confirm_refusal(user, inst.waiver_requested_by, inst.loan)
+    if refused:
+        return refused
+    closed = wf.closed_month_for(_loan_fk(inst.loan), _inst_months(inst))
+    if closed:
+        return wf.closed_month_message(closed, 'This instalment')
+    try:
+        services_loans.waive_installment(
+            inst.loan, inst, actor=user.username,
+            reason=f'{inst.waiver_request_reason} (asked by {inst.waiver_requested_by}, '
+                   f'confirmed by {user.username})')
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+@transaction.atomic
+def reject_installment_waiver(inst, user, reason):
+    if not installment_waiver_pending(inst):
+        return 'That waiver request is no longer waiting.'
+    refused = confirm_refusal(user, inst.waiver_requested_by, inst.loan)
+    if refused:
+        return refused
+    if not (reason or '').strip():
+        return 'Give a reason for rejecting it.'
+    who = inst.waiver_requested_by
+    inst.waiver_requested_by, inst.waiver_requested_at, inst.waiver_request_reason = '', None, ''
+    inst.save(update_fields=['waiver_requested_by', 'waiver_requested_at',
+                             'waiver_request_reason', 'updated_at'])
+    log_audit(user.username, AuditLog.ACTION_UPDATE, inst.loan,
+              changes={'waiver_requested': [inst.sequence, None]},
+              note=f'Waiver of instalment {inst.sequence} asked by {who} rejected: '
+                   f'{reason.strip()}'[:255])
+    return None

@@ -1884,6 +1884,10 @@ class LoanInstallment(models.Model):
         help_text='The payroll deduction this instalment created, if posted.',
     )
     note = models.CharField(max_length=255, blank=True)
+    # Two-step waiver (bhoopal, 13 Dec 2026): Accounts asks, HR confirms.
+    waiver_requested_by = models.CharField(max_length=150, blank=True)
+    waiver_requested_at = models.DateTimeField(null=True, blank=True)
+    waiver_request_reason = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
