@@ -5,7 +5,7 @@
 {% block content %}
 <div class="tp-wrap">
     <h1 class="tp-title">Payment check: {{ month_name }} {{ year }}</h1>
-    <p class="tp-sub">Every payment recorded for the month, with its evidence. Flags show what an auditor would ask about: a bank or WPS payment with no reference, a payment above the salary, a salary that differs from the figures sealed at approval, a payment HR hasn't confirmed or has queried. Upload the bank statement to match the totals per reference. <a href="{% url 'payroll_run_detail' year month %}">Back to the payroll run</a></p>
+    <p class="tp-sub">Every payment recorded for the month, with its evidence. Flags show what an auditor would ask about: a bank or WPS payment with no reference, a payment above the salary, a salary that differs from the figures sealed at approval, a payment HR hasn't confirmed or has queried. Upload the bank statement to match the totals per reference. <a href="{% url 'payroll_run_detail' year month %}">Back to the payroll run</a> · <a href="{% url 'wps_sif' year=year month=month %}">WPS salary file</a></p>
     {% if not sealed %}<div class="tp-msg err">This month has no sealed figures (it was approved before sealing existed, or isn't approved yet), so payments can't be checked against approved salaries.</div>{% endif %}
 
     <div class="tp-card"><div class="tp-body">

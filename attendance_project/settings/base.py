@@ -149,3 +149,9 @@ LOGGING = {
 SUBMISSION_TRACKER_URL = os.environ.get('SUBMISSION_TRACKER_URL', '')
 SUBMISSION_TRACKER_API_KEY = os.environ.get('SUBMISSION_TRACKER_API_KEY', '')
 SUBMISSION_TRACKER_COUNTS_PATH = os.environ.get('SUBMISSION_TRACKER_COUNTS_PATH', 'api/bank-counts')
+
+# WPS salary file (payroll/services_wps_sif.py). The employer's 13-digit MOHRE
+# establishment ID (used when neither the employee nor their company has one)
+# and the 9-digit routing code of the bank that sends the file.
+WPS_EMPLOYER_ID = os.environ.get('WPS_EMPLOYER_ID', '')
+WPS_EMPLOYER_BANK_ROUTING = os.environ.get('WPS_EMPLOYER_BANK_ROUTING', '')
