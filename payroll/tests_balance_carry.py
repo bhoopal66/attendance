@@ -13,7 +13,7 @@ from django.core.management import call_command
 from django.test import Client, TestCase
 
 from attendance.models import Employee, RemoteEmployee
-from payroll.models import DeductionEntry, FrozenPayrollMonth, PaidSalaryRecord
+from payroll.models import DeductionEntry, FrozenPayrollMonth, PaidSalaryRecord, PayrollRun
 
 
 class BalanceCarryTests(TestCase):
@@ -30,11 +30,15 @@ class BalanceCarryTests(TestCase):
         return self.c.post(url, json.dumps(body), content_type='application/json')
 
     def _pay(self, month, amount=None, year=2026):
+        # Payments are recorded only for a month approved for payment (12 Dec 2026).
+        PayrollRun.objects.update_or_create(year=year, month=month,
+                                            defaults={'status': PayrollRun.STATUS_APPROVED})
         emp = {'id': self.e.id, 'type': 'inhouse'}
         if amount is not None:
             emp['amount'] = str(amount)
         return self._post('/payroll/api/mark-paid/', {
-            'year': year, 'month': month, 'payment_method': 'wps', 'employees': [emp]})
+            'year': year, 'month': month, 'payment_method': 'wps', 'payment_reference': 'SIF-1',
+            'employees': [emp]})
 
     def _rec(self, month, year=2026):
         return PaidSalaryRecord.objects.get(employee=self.e, year=year, month=month)

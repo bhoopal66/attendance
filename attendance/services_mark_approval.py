@@ -38,12 +38,22 @@ def inhouse_mark(record):
         return Req.MARK_TRAINING
     if record.is_half_day:
         return Req.MARK_HALF_DAY
+    if record.is_work_from_home:
+        return Req.MARK_WFH
     return Req.MARK_NONE
 
 
 def inhouse_flags(mark):
     """(is_half_day, is_training_day, is_paid_leave) for a mark."""
     return (mark == Req.MARK_HALF_DAY, mark == Req.MARK_TRAINING, mark == Req.MARK_PAID_LEAVE)
+
+
+def _duration(date, first_in, last_out):
+    import datetime
+    if not (first_in and last_out):
+        return None
+    return max(datetime.datetime.combine(date, last_out) - datetime.datetime.combine(date, first_in),
+               datetime.timedelta(0))
 
 
 def remote_mark(record):
@@ -69,16 +79,35 @@ def supersede_pending(person, is_inhouse, date, actor):
 
 
 @transaction.atomic
-def request_mark(person, is_inhouse, date, previous, requested, actor):
-    """Hold a mark for approval. Replaces this day's earlier pending request."""
+def request_mark(person, is_inhouse, date, previous, requested, actor, punch=None, figures=None):
+    """Hold a mark (and, in-house, typed punch times; remote, typed call
+    figures) for approval. Replaces this day's earlier pending request.
+    `punch` = (old_in, old_out, new_in, new_out) when the times were changed;
+    `figures` = (old_minutes, old_answered, new_minutes, new_answered)."""
     Req.objects.filter(status=Req.STATUS_PENDING, date=date, **_scope(person, is_inhouse)).update(
         status=Req.STATUS_SUPERSEDED, decided_by=actor, decided_at=timezone.now(),
         decision_reason='Replaced by a newer request')
+    extra = {}
+    if punch:
+        extra = dict(punch_change=True, previous_first_in=punch[0], previous_last_out=punch[1],
+                     requested_first_in=punch[2], requested_last_out=punch[3])
+    if figures:
+        extra.update(figures_change=True, previous_talk_minutes=figures[0],
+                     previous_answered_calls=figures[1], requested_talk_minutes=figures[2],
+                     requested_answered_calls=figures[3])
     req = Req.objects.create(date=date, previous_mark=previous, requested_mark=requested,
-                             requested_by=actor, **_scope(person, is_inhouse))
-    log_audit(actor, AuditLog.ACTION_CREATE, req,
-              changes={'mark': [previous, requested]},
-              note=f'Hand mark requested for {date}: {req.get_requested_mark_display()} (awaiting approval)')
+                             requested_by=actor, **extra, **_scope(person, is_inhouse))
+    changes = {'mark': [previous, requested]}
+    what = req.get_requested_mark_display()
+    if punch:
+        changes['punch'] = [f'{punch[0]}-{punch[1]}', f'{punch[2]}-{punch[3]}']
+        what = (what + ', ' if requested != previous else '') + f'punch times {punch[2]}-{punch[3]}'
+    if figures:
+        changes['call_figures'] = [f'{figures[0]} min/{figures[1]} calls', f'{figures[2]} min/{figures[3]} calls']
+        what = ((what + ', ' if requested != previous else '')
+                + f'call figures {figures[2]} min, {figures[3]} answered')
+    log_audit(actor, AuditLog.ACTION_CREATE, req, changes=changes,
+              note=f'Attendance change requested for {date}: {what} (awaiting approval)'[:255])
     return req
 
 
@@ -103,6 +132,7 @@ def approve(req, actor):
     if req.status != Req.STATUS_PENDING:
         raise ValueError('This request has already been decided.')
     if (not req.is_inhouse and req.requested_mark != Req.MARK_NONE
+            and (req.requested_mark != req.previous_mark or not req.figures_change)
             and remote_day_unmarkable(req.remote_employee, req.date)):
         raise ValueError('This day is now a Sunday, holiday or leave day, so it cannot be marked. '
                          'Reject the request instead.')
@@ -110,24 +140,40 @@ def approve(req, actor):
         half, training, paid_leave = inhouse_flags(req.requested_mark)
         record, _ = AttendanceRecord.objects.get_or_create(employee=req.employee, date=req.date)
         before = inhouse_mark(record)
-        record.is_half_day, record.is_training_day, record.is_paid_leave = half, training, paid_leave
-        if half or training or paid_leave:
+        if req.requested_mark != req.previous_mark or not req.punch_change:
+            record.is_half_day, record.is_training_day, record.is_paid_leave = half, training, paid_leave
             # Half Day, Training, WFH and Paid Leave are mutually exclusive in the editor.
-            record.is_work_from_home = False
+            record.is_work_from_home = req.requested_mark == Req.MARK_WFH
+        if req.punch_change:
+            record.first_in, record.last_out = req.requested_first_in, req.requested_last_out
+            record.work_duration = _duration(req.date, record.first_in, record.last_out)
         record.save()
         from .views.api import recalculate_monthly_summary
         recalculate_monthly_summary(req.employee, req.date.year, req.date.month)
     else:
         record, _ = RemoteCallRecord.objects.get_or_create(employee=req.remote_employee, date=req.date)
         before = remote_mark(record)
-        record.manual_status = remote_status(req.requested_mark)
+        if req.requested_mark != req.previous_mark or not req.figures_change:
+            record.manual_status = remote_status(req.requested_mark)
+        if req.figures_change:
+            import datetime
+            stored = record.total_talk_duration
+            minutes = req.requested_talk_minutes or 0
+            # Whole minutes only on the form: keep the seconds of an unchanged figure.
+            if minutes != (int(stored.total_seconds() / 60) if stored else 0):
+                record.total_talk_duration = datetime.timedelta(minutes=minutes) if minutes else None
+            record.answered_calls = req.requested_answered_calls or 0
         record.save()
     req.status = Req.STATUS_APPROVED
     req.decided_by = actor
     req.decided_at = timezone.now()
     req.save(update_fields=['status', 'decided_by', 'decided_at'])
-    log_audit(actor, AuditLog.ACTION_UPDATE, record,
-              changes={'mark': [before, req.requested_mark]},
+    changes = {'mark': [before, req.requested_mark]}
+    if req.figures_change:
+        changes['call_figures'] = [
+            f'{req.previous_talk_minutes} min/{req.previous_answered_calls} calls',
+            f'{req.requested_talk_minutes} min/{req.requested_answered_calls} calls']
+    log_audit(actor, AuditLog.ACTION_UPDATE, record, changes=changes,
               note=f'Hand mark approved for {req.date} (requested by {req.requested_by})')
     return req
 

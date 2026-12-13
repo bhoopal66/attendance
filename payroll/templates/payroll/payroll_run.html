@@ -114,6 +114,7 @@
 }
 .pill-draft    { background: #f1f5f9; color: #64748b; }
 .pill-review   { background: rgba(245,158,11,.14); color: #d97706; }
+.pill-checked  { background: rgba(139,92,246,.14); color: #7c3aed; }
 .pill-approved { background: rgba(16,185,129,.12);  color: #059669; }
 .pill-locked   { background: rgba(249,115,22,.12);  color: #ea580c; }
 .pill-paid     { background: rgba(16,185,129,.18);  color: #047857; }
@@ -251,6 +252,7 @@
 [data-theme="dark"] .btn-advance { background: var(--primary-gradient, linear-gradient(135deg,#F97316,#FB923C)); }
 [data-theme="dark"] .pill-draft  { background: var(--bg-light); color: var(--text-muted); }
 [data-theme="dark"] .pill-review   { color: #fde68a; }
+[data-theme="dark"] .pill-checked  { color: #c4b5fd; }
 [data-theme="dark"] .pill-approved { color: #6ee7b7; }
 [data-theme="dark"] .pill-locked   { color: #fdba74; }
 [data-theme="dark"] .pill-paid     { color: #6ee7b7; }
@@ -285,6 +287,9 @@
         </svg>
         Back to Payroll Dashboard
     </a>
+    <a href="{% url 'payment_check' year=year month=month %}" class="back-link" style="margin-left:16px;">Payment check: evidence, flags and bank statement match</a>
+    <a href="{% url 'wps_sif' year=year month=month %}" class="back-link" style="margin-left:16px;">WPS salary file (SIF)</a>
+    <a href="{% url 'pay_terms' %}?year={{ year }}&month={{ month }}" class="back-link" style="margin-left:16px;">Pay terms: monthly check</a>
 
     <!-- ── Status Stepper ───────────────────────────────────────────────── -->
     <div class="stepper-card">
@@ -326,9 +331,14 @@
                 {{ next_action }} →
             </button>
             <span style="font-size:.8rem; color:var(--text-muted);">
-                This will move the run from <strong>{{ run.get_status_display }}</strong>
-                to <strong>{{ next_status|title }}</strong>.
+                Accounts prepares, HR checks, a super admin approves; nobody signs two of these steps.
             </span>
+            {% if can_send_back %}
+            <button class="btn-reopen" id="btn-send-back" onclick="sendBack()"
+                    style="margin-left:0;" title="Return the month to Accounts with a reason">
+                ↩ Send back to Accounts
+            </button>
+            {% endif %}
             {% else %}
             <span class="fully-posted-msg">✓ This payroll run is fully posted.</span>
             {% endif %}
@@ -340,6 +350,15 @@
             </button>
             {% endif %}
         </div>
+
+        {% if payments.total %}
+        <div class="payment-summary" style="margin-top:.75rem; font-size:.82rem; display:flex; gap:.5rem; flex-wrap:wrap;">
+            <span>Payments:</span>
+            <span class="pay-pill pay-recorded">{{ payments.recorded }} recorded, awaiting HR</span>
+            <span class="pay-pill pay-queried">{{ payments.queried }} queried</span>
+            <span class="pay-pill pay-confirmed">{{ payments.confirmed }} confirmed</span>
+        </div>
+        {% endif %}
 
         {% if run.reopened_count %}
         <div class="reopen-notice">
@@ -426,51 +445,17 @@
                 </tr>
             </thead>
             <tbody>
+                {% for label, by, at in audit_trail %}
                 <tr>
-                    <td>Submitted for Review</td>
-                    {% if run.prepared_by %}
-                    <td class="audit-done">{{ run.prepared_by }}</td>
-                    <td class="audit-done">{{ run.prepared_at|date:"d M Y H:i" }}</td>
+                    <td>{{ label }}</td>
+                    {% if by %}
+                    <td class="audit-done">{{ by }}</td>
+                    <td class="audit-done">{{ at|date:"d M Y H:i" }}</td>
                     {% else %}
                     <td class="audit-pending" colspan="2">— not yet —</td>
                     {% endif %}
                 </tr>
-                <tr>
-                    <td>Approved</td>
-                    {% if run.reviewed_by %}
-                    <td class="audit-done">{{ run.reviewed_by }}</td>
-                    <td class="audit-done">{{ run.reviewed_at|date:"d M Y H:i" }}</td>
-                    {% else %}
-                    <td class="audit-pending" colspan="2">— not yet —</td>
-                    {% endif %}
-                </tr>
-                <tr>
-                    <td>Locked</td>
-                    {% if run.locked_by %}
-                    <td class="audit-done">{{ run.locked_by }}</td>
-                    <td class="audit-done">{{ run.locked_at|date:"d M Y H:i" }}</td>
-                    {% else %}
-                    <td class="audit-pending" colspan="2">— not yet —</td>
-                    {% endif %}
-                </tr>
-                <tr>
-                    <td>Marked as Paid</td>
-                    {% if run.paid_by %}
-                    <td class="audit-done">{{ run.paid_by }}</td>
-                    <td class="audit-done">{{ run.paid_at|date:"d M Y H:i" }}</td>
-                    {% else %}
-                    <td class="audit-pending" colspan="2">— not yet —</td>
-                    {% endif %}
-                </tr>
-                <tr>
-                    <td>Posted to Finance</td>
-                    {% if run.posted_by %}
-                    <td class="audit-done">{{ run.posted_by }}</td>
-                    <td class="audit-done">{{ run.posted_at|date:"d M Y H:i" }}</td>
-                    {% else %}
-                    <td class="audit-pending" colspan="2">— not yet —</td>
-                    {% endif %}
-                </tr>
+                {% endfor %}
             </tbody>
         </table>
     </div>
@@ -492,6 +477,10 @@
 {% endblock %}
 
 <style>
+    .pay-pill { padding:2px 10px; border-radius:999px; font-weight:600; }
+    .pay-recorded  { background:#dbeafe; color:#1d4ed8; }
+    .pay-queried   { background:#fee2e2; color:#b91c1c; }
+    .pay-confirmed { background:#dcfce7; color:#15803d; }
     .btn-reopen { margin-left:auto; padding:9px 16px; background:#fef2f2; color:#b91c1c;
         border:1px solid #fecaca; border-radius:8px; cursor:pointer; font-size:.82rem;
         font-weight:500; }
@@ -541,6 +530,19 @@
         .catch(function () {
             alert('Network error — please try again.');
             btn.disabled = false;
+        });
+    };
+
+    window.sendBack = function () {
+        var reason = prompt('Why are you sending this month back to Accounts?');
+        if (!reason || !reason.trim()) return;
+        fetch(RUN_URL, {
+            method: 'POST',
+            headers: {'X-CSRFToken': CSRF, 'Content-Type': 'application/x-www-form-urlencoded'},
+            body: 'action=send_back&reason=' + encodeURIComponent(reason.trim()),
+        }).then(function (r) { return r.json(); }).then(function (j) {
+            if (j.ok) { location.reload(); }
+            else { alert('Could not send back: ' + (j.error || 'unknown error')); }
         });
     };
 

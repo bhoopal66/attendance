@@ -1,0 +1,39 @@
+{% extends 'attendance/base.html' %}
+{% block title %}WPS file {{ month_name }} {{ year }} · Taamul People{% endblock %}
+{% block page_title %}WPS file{% endblock %}
+{% block extra_css %}{% include 'payroll/includes/_tp_style.html' %}{% endblock %}
+{% block content %}
+<div class="tp-wrap">
+    <h1 class="tp-title">WPS salary file: {{ month_name }} {{ year }}</h1>
+    <p class="tp-sub">The Salary Information File (SIF) for the Wages Protection System, made only from the final salaries sealed when the month was approved, so what goes to the bank is what was approved. One file per establishment. Accounts downloads it; every download is audited. <a href="{% url 'payroll_run_detail' year month %}">Back to the payroll run</a> · <a href="{% url 'payment_check' year=year month=month %}">Payment check</a></p>
+
+    {% for e in errors %}<div class="tp-msg err">{{ e }}</div>{% endfor %}
+    {% if problems %}
+    <div class="tp-card">
+        <div class="tp-head">Fix these before the file can be made ({{ problems|length }})</div>
+        <div class="tp-body"><ul style="margin:0;padding-left:18px;">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
+        <div class="tp-muted" style="margin-top:8px;">Person ID, establishment ID and bank details are on each employee's profile (Identity and Bank sections).</div></div>
+    </div>
+    {% endif %}
+
+    {% for est, f in files.items %}
+    <div class="tp-card">
+        <div class="tp-head">Establishment {{ est }}: {{ f.count }} employees · AED {{ f.total|floatformat:2 }}</div>
+        <div class="tp-body">
+            {% if not errors and not problems and can_download %}
+            <a class="tp-btn" href="?establishment={{ est }}">Download {{ f.filename }}</a>
+            {% elif not can_download %}<span class="tp-muted">Only Accounts can download the file.</span>{% endif %}
+            <pre style="margin-top:10px;font-size:0.75rem;overflow:auto;background:#fafaf9;padding:10px;border-radius:8px;">{% for l in f.lines %}{{ l }}
+{% endfor %}{{ f.scr }}</pre>
+        </div>
+    </div>
+    {% endfor %}
+
+    {% if left_out %}
+    <div class="tp-card">
+        <div class="tp-head">Not in the WPS file ({{ left_out|length }})</div>
+        <div class="tp-body"><ul style="margin:0;padding-left:18px;">{% for p in left_out %}<li>{{ p }}</li>{% endfor %}</ul></div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

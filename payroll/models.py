@@ -489,6 +489,11 @@ class BankSubmissionChangeRequest(models.Model):
         return (f"{self.person.name} {self.bank.name} {self.year}/{self.month}: "
                 f"{self.old_submission_count} -> {self.new_submission_count} ({self.status})")
 
+class ConfirmedDeductionManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(status='confirmed')
+
+
 class DeductionEntry(models.Model):
     """
     Tracks deductions and additions per employee, with optional split over multiple months.
@@ -533,6 +538,28 @@ class DeductionEntry(models.Model):
                   'Phase 9 will use this to auto-update amount_recovered.',
     )
     created_at = models.DateTimeField(auto_now_add=True)
+
+    # Phase 6 (bhoopal, 12 Dec 2026): an entry typed in by hand counts in pay
+    # only once HR has checked and confirmed it; the person who entered it
+    # can't confirm it. Entries written by the app's own modules (loans, paid
+    # holidays, contests, carried balances) are created confirmed.
+    STATUS_PENDING = 'pending'
+    STATUS_CONFIRMED = 'confirmed'
+    STATUS_REJECTED = 'rejected'
+    STATUS_CHOICES = [(STATUS_PENDING, 'Awaiting HR check'), (STATUS_CONFIRMED, 'Confirmed'),
+                      (STATUS_REJECTED, 'Rejected')]
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_CONFIRMED,
+                              db_index=True)
+    created_by = models.CharField(max_length=150, blank=True)
+    confirmed_by = models.CharField(max_length=150, blank=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    rejected_reason = models.CharField(max_length=255, blank=True)
+
+    # `all_objects` first, so it is the default manager (admin, related sets,
+    # the confirmation page). `objects` is what every payroll calculation
+    # reads, and it sees confirmed entries only.
+    all_objects = models.Manager()
+    objects = ConfirmedDeductionManager()
 
     class Meta:
         ordering = ['-created_at']
@@ -640,6 +667,10 @@ class DeductionCarryover(models.Model):
     skipped_at = models.DateTimeField(null=True, blank=True)
     skipped_by = models.CharField(max_length=150, blank=True)
     skip_reason = models.CharField(max_length=255, blank=True)
+    # Phase 6: a waiver is requested by one person and confirmed by HR.
+    waiver_requested_by = models.CharField(max_length=150, blank=True)
+    waiver_requested_at = models.DateTimeField(null=True, blank=True)
+    waiver_request_reason = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -849,11 +880,11 @@ class PaidSalaryRecord(models.Model):
     subsequent changes to attendance, employee settings, bank rates, or deductions.
     """
     employee = models.ForeignKey(
-        'attendance.Employee', null=True, blank=True, on_delete=models.CASCADE,
+        'attendance.Employee', null=True, blank=True, on_delete=models.PROTECT,
         related_name='paid_salary_records',
     )
     remote_employee = models.ForeignKey(
-        'attendance.RemoteEmployee', null=True, blank=True, on_delete=models.CASCADE,
+        'attendance.RemoteEmployee', null=True, blank=True, on_delete=models.PROTECT,
         related_name='paid_salary_records',
     )
     year = models.IntegerField()
@@ -905,6 +936,19 @@ class PaidSalaryRecord(models.Model):
         max_length=7, blank=True,
         help_text="YYYY-MM of the month the balance was moved to; blank if none.",
     )
+    # ---- Payment confirmation (bhoopal, 12 Dec 2026) -----------------------
+    # Accounts records the payment; HR checks it against the bank statement
+    # or WPS acknowledgement and confirms it. Until then it is "recorded"
+    # (blue); confirmed is green; queried (HR found a problem) is red.
+    payment_reference = models.CharField(
+        max_length=100, blank=True,
+        help_text='Bank transfer, WPS batch or cash receipt reference for this payment.')
+    confirmed_by = models.CharField(max_length=150, blank=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    query_reason = models.TextField(blank=True, help_text="HR's open query on this payment, if any.")
+    queried_by = models.CharField(max_length=150, blank=True)
+    queried_at = models.DateTimeField(null=True, blank=True)
+
     payment_splits = models.JSONField(
         null=True, blank=True,
         help_text=(
@@ -938,6 +982,25 @@ class PaidSalaryRecord(models.Model):
         """True when less than the full computed salary was disbursed."""
         return self.effective_amount_paid < self.final_salary
 
+    STATE_RECORDED = 'recorded'
+    STATE_CONFIRMED = 'confirmed'
+    STATE_QUERIED = 'queried'
+
+    @property
+    def payment_state(self):
+        """recorded (blue), confirmed (green) or queried (red)."""
+        if self.confirmed_at:
+            return self.STATE_CONFIRMED
+        if self.query_reason:
+            return self.STATE_QUERIED
+        return self.STATE_RECORDED
+
+    def clear_confirmation(self):
+        """A changed payment must be checked again. Returns the fields cleared."""
+        self.confirmed_by, self.confirmed_at = '', None
+        self.query_reason, self.queried_by, self.queried_at = '', '', None
+        return ['confirmed_by', 'confirmed_at', 'query_reason', 'queried_by', 'queried_at']
+
     @property
     def balance_due(self):
         """Outstanding amount still owed on this month's salary. Never negative —
@@ -966,8 +1029,16 @@ class PayrollRun(models.Model):
     One row per calendar month — tracks the lifecycle of that month's payroll
     from initial preparation through to final posting.
 
-    Status machine:
-        draft → review → approved → locked → paid → posted
+    Status machine (bhoopal, 12 Dec 2026):
+        draft → review → checked → approved → paid → posted
+    Accounts prepares and submits (draft → review), HR checks and confirms it
+    to management (review → checked), a super admin approves (checked →
+    approved). Accounts then records each payment and HR confirms it; once
+    every payment is confirmed the month closes as paid. Nobody signs two of
+    the prepare / check / approve steps of one month.
+
+    'locked' is the old stage between approved and paid. It is kept so
+    months already in it still read and move on to paid; nothing enters it.
 
     The existing FrozenPayrollMonth and PaidSalaryRecord tables are NOT replaced
     by this model; they remain the authoritative snapshot stores. PayrollRun is
@@ -979,6 +1050,7 @@ class PayrollRun(models.Model):
 
     STATUS_DRAFT    = 'draft'
     STATUS_REVIEW   = 'review'
+    STATUS_CHECKED  = 'checked'
     STATUS_APPROVED = 'approved'
     STATUS_LOCKED   = 'locked'
     STATUS_PAID     = 'paid'
@@ -986,28 +1058,35 @@ class PayrollRun(models.Model):
 
     STATUS_CHOICES = [
         (STATUS_DRAFT,    'Draft'),
-        (STATUS_REVIEW,   'Under Review'),
-        (STATUS_APPROVED, 'Approved'),
-        (STATUS_LOCKED,   'Locked'),
+        (STATUS_REVIEW,   'Awaiting HR check'),
+        (STATUS_CHECKED,  'Awaiting approval'),
+        (STATUS_APPROVED, 'Approved, ready to pay'),
+        (STATUS_LOCKED,   'Locked (old stage)'),
         (STATUS_PAID,     'Paid'),
         (STATUS_POSTED,   'Posted'),
     ]
 
+    # The stages a month goes through now, in order. Used for the stepper.
+    FLOW = [STATUS_DRAFT, STATUS_REVIEW, STATUS_CHECKED, STATUS_APPROVED,
+            STATUS_PAID, STATUS_POSTED]
+
     # Legal forward-only transitions
     TRANSITIONS = {
         STATUS_DRAFT:    STATUS_REVIEW,
-        STATUS_REVIEW:   STATUS_APPROVED,
-        STATUS_APPROVED: STATUS_LOCKED,
+        STATUS_REVIEW:   STATUS_CHECKED,
+        STATUS_CHECKED:  STATUS_APPROVED,
+        STATUS_APPROVED: STATUS_PAID,
         STATUS_LOCKED:   STATUS_PAID,
         STATUS_PAID:     STATUS_POSTED,
     }
 
     # Human label for each forward action button
     TRANSITION_LABELS = {
-        STATUS_DRAFT:    'Submit for Review',
-        STATUS_REVIEW:   'Approve',
-        STATUS_APPROVED: 'Lock Payroll',
-        STATUS_LOCKED:   'Mark as Paid',
+        STATUS_DRAFT:    'Submit for HR check',
+        STATUS_REVIEW:   'Confirm checked for approval',
+        STATUS_CHECKED:  'Approve for payment',
+        STATUS_APPROVED: 'Close month as paid',
+        STATUS_LOCKED:   'Close month as paid',
         STATUS_PAID:     'Post to Finance',
     }
 
@@ -1020,8 +1099,14 @@ class PayrollRun(models.Model):
     # Stage audit trail — populated as each transition fires
     prepared_by  = models.CharField(max_length=150, blank=True)
     prepared_at  = models.DateTimeField(null=True, blank=True)
+    # Before 12 Dec 2026 each step stamped the field of the step before it:
+    # reviewed_by held the approver, approved_by whoever locked, locked_by
+    # whoever marked paid, paid_by whoever posted. Kept for those old rows.
     reviewed_by  = models.CharField(max_length=150, blank=True)
     reviewed_at  = models.DateTimeField(null=True, blank=True)
+    checked_by   = models.CharField(max_length=150, blank=True,
+                                    help_text='HR user who checked the month and confirmed it for approval.')
+    checked_at   = models.DateTimeField(null=True, blank=True)
     approved_by  = models.CharField(max_length=150, blank=True)
     approved_at  = models.DateTimeField(null=True, blank=True)
     locked_by    = models.CharField(max_length=150, blank=True)
@@ -1043,6 +1128,13 @@ class PayrollRun(models.Model):
         blank=True,
         help_text='Why the month was last re-opened. Required — re-opening discards '
                   'the locked figures, and that needs an explanation attached to it.')
+
+    # Sealed at approval (bhoopal, 12 Dec 2026, phase 2): each person's final
+    # salary as approved, keyed 'inhouse:<id>' / 'remote:<id>'. Mark as Paid
+    # refuses a figure that no longer matches. Cleared on send back / reopen.
+    sealed_figures = models.JSONField(default=dict, blank=True)
+    sealed_at = models.DateTimeField(null=True, blank=True)
+    sealed_by = models.CharField(max_length=150, blank=True)
 
     notes = models.TextField(blank=True, help_text='Free-text notes visible to all payroll staff')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -1081,23 +1173,22 @@ class PayrollRun(models.Model):
 
     @property
     def is_editable(self):
-        """Payroll figures may only be changed while the run is in Draft or Review."""
+        """Payroll figures may only be changed while the run is in Draft or Review.
+        (Not yet enforced by the input screens: that is audit phase 2.)"""
         return self.status in (self.STATUS_DRAFT, self.STATUS_REVIEW)
 
     @property
     def is_locked_or_beyond(self):
-        """True once the month is locked — dashboard switches to snapshot."""
+        """True once the month is paid (or in the old Locked stage)."""
         return self.status in (self.STATUS_LOCKED, self.STATUS_PAID, self.STATUS_POSTED)
 
     @property
     def status_order(self):
         """Numeric position in the lifecycle (0 = draft … 5 = posted)."""
-        order = [
-            self.STATUS_DRAFT, self.STATUS_REVIEW, self.STATUS_APPROVED,
-            self.STATUS_LOCKED, self.STATUS_PAID, self.STATUS_POSTED,
-        ]
+        if self.status == self.STATUS_LOCKED:      # old stage: between approved and paid
+            return self.FLOW.index(self.STATUS_APPROVED)
         try:
-            return order.index(self.status)
+            return self.FLOW.index(self.status)
         except ValueError:
             return 0
 
@@ -1113,24 +1204,17 @@ class PayrollRun(models.Model):
         prev = self.status
         self.status = nxt
         now = timezone.now()
-        if prev == self.STATUS_DRAFT:
-            self.prepared_by = user_username
-            self.prepared_at = now
-        elif prev == self.STATUS_REVIEW:
-            self.reviewed_by = user_username
-            self.reviewed_at = now
-        elif prev == self.STATUS_APPROVED:
-            self.approved_by = user_username
-            self.approved_at = now
-        elif prev == self.STATUS_LOCKED:
-            self.locked_by  = user_username
-            self.locked_at  = now
-        elif prev == self.STATUS_PAID:
-            self.paid_by = user_username
-            self.paid_at = now
-        elif prev == self.STATUS_POSTED:
-            self.posted_by = user_username
-            self.posted_at = now
+        # Stamp the field of the stage just reached.
+        if nxt == self.STATUS_REVIEW:
+            self.prepared_by, self.prepared_at = user_username, now
+        elif nxt == self.STATUS_CHECKED:
+            self.checked_by, self.checked_at = user_username, now
+        elif nxt == self.STATUS_APPROVED:
+            self.approved_by, self.approved_at = user_username, now
+        elif nxt == self.STATUS_PAID:
+            self.paid_by, self.paid_at = user_username, now
+        elif nxt == self.STATUS_POSTED:
+            self.posted_by, self.posted_at = user_username, now
         self.save()
 
         # Phase 13 — audit trail. Never let a logging failure block the
@@ -1148,6 +1232,37 @@ class PayrollRun(models.Model):
             pass
 
         return True, nxt
+
+    def send_back(self, user_username, reason):
+        """Return the month to Draft for Accounts to correct, with a reason.
+
+        From 'Awaiting HR check' (HR sends it back) or 'Awaiting approval'
+        (Management sends it back). The prepare and check signatures are
+        cleared, since the month will be prepared and checked again; the
+        audit log keeps who signed before.
+        """
+        reason = (reason or '').strip()
+        if not reason:
+            return False, 'Give a reason for sending the month back.'
+        if self.status not in (self.STATUS_REVIEW, self.STATUS_CHECKED):
+            return False, 'Only a month awaiting HR check or approval can be sent back.'
+        prev = self.status
+        before = {'prepared_by': self.prepared_by, 'checked_by': self.checked_by}
+        self.status = self.STATUS_DRAFT
+        self.prepared_by, self.prepared_at = '', None
+        self.checked_by, self.checked_at = '', None
+        self.save()
+        try:
+            from attendance.audit import log_audit
+            from attendance.models import AuditLog
+            log_audit(actor=user_username, action=AuditLog.ACTION_TRANSITION, instance=self,
+                      changes={'status': [prev, self.STATUS_DRAFT],
+                               'prepared_by': [before['prepared_by'], ''],
+                               'checked_by': [before['checked_by'], '']},
+                      note=f'{prev} -> draft (sent back): {reason}'[:255])
+        except Exception:
+            pass
+        return True, self.STATUS_DRAFT
 
 
 class EmployeeTarget(models.Model):
@@ -1769,6 +1884,10 @@ class LoanInstallment(models.Model):
         help_text='The payroll deduction this instalment created, if posted.',
     )
     note = models.CharField(max_length=255, blank=True)
+    # Two-step waiver (bhoopal, 13 Dec 2026): Accounts asks, HR confirms.
+    waiver_requested_by = models.CharField(max_length=150, blank=True)
+    waiver_requested_at = models.DateTimeField(null=True, blank=True)
+    waiver_request_reason = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -2901,3 +3020,122 @@ class ContestAward(models.Model):
     @property
     def person(self):
         return self.employee or self.remote_employee
+
+
+# ── Pay terms (bhoopal, 13 Dec 2026) ─────────────────────────────────────────
+class PayTerms(models.Model):
+    """How one person is paid, from a given payroll month: inside or outside
+    the UAE, fixed or variable salary, and for UAE staff working remotely 50%
+    of the regular salary or an agreed amount.
+
+    Effective-dated rows, never edited in place: a change is a new row. A row
+    from anyone who can't approve is `pending` until an admin with the
+    Approvals section or a super admin (not the person who asked) approves it.
+    Approving applies the monthly salary to the employee's profile salary, so
+    payroll pays it with no change to the calculation itself.
+    """
+    REGION_UAE = 'uae'
+    REGION_OUTSIDE = 'outside_uae'
+    REGION_CHOICES = [(REGION_UAE, 'UAE'), (REGION_OUTSIDE, 'Outside UAE')]
+    PAY_FIXED = 'fixed'
+    PAY_VARIABLE = 'variable'
+    PAY_CHOICES = [(PAY_FIXED, 'Fixed salary'), (PAY_VARIABLE, 'Variable salary')]
+    MODE_OFFICE = 'office'
+    MODE_REMOTE = 'remote'
+    MODE_CHOICES = [(MODE_OFFICE, 'In the office'), (MODE_REMOTE, 'Remote')]
+    REMOTE_HALF = 'half'
+    REMOTE_AGREED = 'agreed'
+    REMOTE_RULE_CHOICES = [(REMOTE_HALF, '50% of regular salary'), (REMOTE_AGREED, 'Agreed amount')]
+    STATUS_PENDING = 'pending'
+    STATUS_APPROVED = 'approved'
+    STATUS_REJECTED = 'rejected'
+    STATUS_SUPERSEDED = 'superseded'
+    STATUS_CHOICES = [(STATUS_PENDING, 'Awaiting approval'), (STATUS_APPROVED, 'Approved'),
+                      (STATUS_REJECTED, 'Rejected'), (STATUS_SUPERSEDED, 'Superseded')]
+
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name='pay_terms')
+    remote_employee = models.ForeignKey('attendance.RemoteEmployee', on_delete=models.PROTECT,
+                                        null=True, blank=True, related_name='pay_terms')
+    effective_year = models.IntegerField()
+    effective_month = models.IntegerField()
+    region = models.CharField(max_length=12, choices=REGION_CHOICES)
+    pay_type = models.CharField(max_length=10, choices=PAY_CHOICES)
+    work_mode = models.CharField(max_length=10, choices=MODE_CHOICES, default=MODE_OFFICE)
+    remote_rule = models.CharField(max_length=10, choices=REMOTE_RULE_CHOICES, blank=True)
+    regular_salary = models.DecimalField(max_digits=12, decimal_places=2)
+    agreed_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    currency = models.CharField(max_length=3, default='AED')
+    reason = models.CharField(max_length=255)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_PENDING,
+                              db_index=True)
+    requested_by = models.CharField(max_length=150)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.CharField(max_length=150, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_reason = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ['-effective_year', '-effective_month', '-requested_at']
+
+    def clean(self):
+        if bool(self.employee_id) == bool(self.remote_employee_id):
+            raise ValidationError('Set exactly one of employee / remote_employee.')
+        if not 1 <= int(self.effective_month or 0) <= 12:
+            raise ValidationError({'effective_month': 'Month must be 1-12.'})
+        if self.regular_salary is None or self.regular_salary < 0:
+            raise ValidationError({'regular_salary': 'Give the regular salary.'})
+        if self.work_mode == self.MODE_REMOTE and self.region == self.REGION_UAE:
+            if self.remote_rule not in (self.REMOTE_HALF, self.REMOTE_AGREED):
+                raise ValidationError({'remote_rule': 'Choose 50% or an agreed amount.'})
+            if self.remote_rule == self.REMOTE_AGREED and not (self.agreed_amount and self.agreed_amount > 0):
+                raise ValidationError({'agreed_amount': 'Give the agreed amount.'})
+
+    @property
+    def person(self):
+        return self.employee or self.remote_employee
+
+    @property
+    def effective_index(self):
+        return self.effective_year * 12 + self.effective_month - 1
+
+    @property
+    def uae_remote(self):
+        return self.region == self.REGION_UAE and self.work_mode == self.MODE_REMOTE
+
+    @property
+    def monthly_salary(self):
+        """What the profile salary should be under these terms."""
+        if self.uae_remote:
+            if self.remote_rule == self.REMOTE_AGREED and self.agreed_amount:
+                return self.agreed_amount
+            return (self.regular_salary / 2).quantize(Decimal('0.01'))
+        return self.regular_salary
+
+    def summary(self):
+        bits = [self.get_region_display(), self.get_pay_type_display()]
+        if self.uae_remote:
+            bits.append('remote, ' + (f'agreed {self.agreed_amount}' if self.remote_rule == self.REMOTE_AGREED
+                                      else '50% of regular salary'))
+        elif self.work_mode == self.MODE_REMOTE:
+            bits.append('remote')
+        bits.append(f'{self.currency} {self.monthly_salary:,.2f} a month')
+        return ', '.join(bits)
+
+
+class PayTermsReview(models.Model):
+    """Accounts' monthly check, before the payroll run is submitted, that
+    every pay-term change for the month is on the profiles (bhoopal, 13 Dec
+    2026). Holds the list of changes and whether it was emailed."""
+    year = models.IntegerField()
+    month = models.IntegerField()
+    confirmed_by = models.CharField(max_length=150)
+    confirmed_at = models.DateTimeField(auto_now_add=True)
+    no_changes = models.BooleanField(default=False)
+    note = models.TextField(blank=True)
+    changes = models.JSONField(default=list)
+    emailed_to = models.CharField(max_length=500, blank=True)
+    email_status = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        unique_together = [('year', 'month')]

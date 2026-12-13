@@ -66,3 +66,35 @@ def diff_fields(before: dict, after: dict):
                 str(new_val) if new_val is not None else None,
             ]
     return changes
+
+
+# Phase 3 (bhoopal, 12 Dec 2026): every field that moves pay is audited
+# whichever screen changes it.
+PAY_FIELDS = ('payroll_type', 'is_fixed_salary', 'currency', 'joining_date', 'leaving_date',
+              'department', 'is_active', 'salary', 'tcr_id', 'visa_provider', 'designation')
+
+
+def pay_snapshot(emp):
+    return {f: getattr(emp, f) for f in PAY_FIELDS if hasattr(emp, f)}
+
+
+def audit_pay_fields(actor, emp, before, note):
+    """Log the pay fields that differ from `before`. Never raises."""
+    try:
+        changes = diff_fields(before, pay_snapshot(emp))
+        if changes:
+            log_audit(actor, 'update', emp, changes=changes, note=note)
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger('attendance').exception('pay field audit failed')
+
+
+def audit_fields_changed(actor, obj, before, note):
+    """Log whichever of `before`'s fields now differ on `obj`. Never raises."""
+    try:
+        changes = diff_fields(before, {f: getattr(obj, f) for f in before})
+        if changes:
+            log_audit(actor, 'update', obj, changes=changes, note=note)
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger('attendance').exception('field audit failed')

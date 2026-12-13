@@ -17,6 +17,7 @@ from django.core.management import call_command
 from django.db import transaction
 from django.shortcuts import redirect, render
 
+from ..models import UploadRecord
 from ..models import (
     AttendanceRecord, EarlyLeaveRequest, Employee, EmployeeIDAlias,
     RemoteCallRecord, RemoteEmployee, RemoteEmployeeIDAlias,
@@ -512,6 +513,16 @@ def _calculate_work_duration(fi_time, lo_time):
     return timedelta(0)
 
 
+def _register(request, kind, files, period, rows=0, ok=True, note=''):
+    """Write the upload register (phase 4, 12 Dec 2026) and warn when the very
+    same file was already processed."""
+    from ..services_upload_register import register
+    rec = register(request.user, kind, files, period=period or '', rows_saved=rows, ok=ok, note=note)
+    if ok and rec is not None and 'Same file as upload' in rec.note:
+        messages.warning(request, rec.note + ' Check that the right file was chosen.')
+
+
+
 @login_required
 @user_passes_test(section_required('upload'), login_url='/report/')
 def upload_file(request):
@@ -611,6 +622,7 @@ def upload_file(request):
             "Attendance upload completed: %d employees for %s by %s",
             processed_count, selected_date_str, request.user.username
         )
+        _register(request, UploadRecord.KIND_FINGERPRINT, excel_file, selected_date_str, processed_count)
         messages.success(
             request,
             f'File uploaded and processed successfully! '
@@ -627,10 +639,12 @@ def upload_file(request):
         return redirect('upload')
 
     except ValueError as e:
+        _register(request, UploadRecord.KIND_FINGERPRINT, excel_file, selected_date_str, ok=False, note=str(e))
         logger.warning("Upload validation error: %s", e)
         messages.error(request, f'Error processing file: {e}')
         return redirect('upload')
     except Exception:
+        _register(request, UploadRecord.KIND_FINGERPRINT, excel_file, selected_date_str, ok=False, note='Unexpected error')
         logger.exception("Unexpected error during attendance upload")
         messages.error(request, 'An unexpected error occurred while processing the file.')
         return redirect('upload')
@@ -716,6 +730,7 @@ def upload_remote_call_stats(request):
             "Remote upload completed: %d employees for %s by %s",
             processed_count, selected_date_str, request.user.username
         )
+        _register(request, UploadRecord.KIND_CALLS_DAILY, csv_file, selected_date_str, processed_count)
         messages.success(
             request,
             f'Remote call statistics uploaded! Processed {processed_count} employees.'
@@ -733,10 +748,12 @@ def upload_remote_call_stats(request):
         return redirect('upload')
 
     except ValueError as e:
+        _register(request, UploadRecord.KIND_CALLS_DAILY, csv_file, selected_date_str, ok=False, note=str(e))
         logger.warning("Remote upload validation error: %s", e)
         messages.error(request, f'Error processing remote file: {e}')
         return redirect('upload')
     except Exception:
+        _register(request, UploadRecord.KIND_CALLS_DAILY, csv_file, selected_date_str, ok=False, note='Unexpected error')
         logger.exception("Unexpected error during remote upload")
         messages.error(request, 'An unexpected error occurred while processing the file.')
         return redirect('upload')
@@ -931,6 +948,7 @@ def upload_remote_monthly(request):
             processed_count, len(dates_processed), selected_month_str, request.user.username,
             len(inbound_rows), len(outbound_rows),
         )
+        _register(request, UploadRecord.KIND_CALLS_MONTHLY, [inbound_file, outbound_file], selected_month_str, processed_count)
         messages.success(
             request,
             f'Monthly remote call statistics uploaded (Inbound + Outbound combined)! '
@@ -949,10 +967,12 @@ def upload_remote_monthly(request):
         return redirect('upload')
 
     except ValueError as e:
+        _register(request, UploadRecord.KIND_CALLS_MONTHLY, [inbound_file, outbound_file], selected_month_str, ok=False, note=str(e))
         logger.warning("Monthly remote upload validation error: %s", e)
         messages.error(request, f'Error processing file: {e}')
         return redirect('upload')
     except Exception:
+        _register(request, UploadRecord.KIND_CALLS_MONTHLY, [inbound_file, outbound_file], selected_month_str, ok=False, note='Unexpected error')
         logger.exception("Unexpected error during monthly remote upload")
         messages.error(request, 'An unexpected error occurred while processing the file.')
         return redirect('upload')
@@ -1031,6 +1051,7 @@ def upload_remote_monthly_single(request):
             "Monthly remote single-report upload completed: %d records across %d days for %s by %s",
             processed_count, len(dates_processed), selected_month_str, request.user.username,
         )
+        _register(request, UploadRecord.KIND_CALLS_MONTHLY, csv_file, selected_month_str, processed_count)
         messages.success(
             request,
             f'Monthly remote call statistics uploaded (single report)! '
@@ -1049,10 +1070,12 @@ def upload_remote_monthly_single(request):
         return redirect('upload')
 
     except ValueError as e:
+        _register(request, UploadRecord.KIND_CALLS_MONTHLY, csv_file, selected_month_str, ok=False, note=str(e))
         logger.warning("Monthly remote single-report upload validation error: %s", e)
         messages.error(request, f'Error processing file: {e}')
         return redirect('upload')
     except Exception:
+        _register(request, UploadRecord.KIND_CALLS_MONTHLY, csv_file, selected_month_str, ok=False, note='Unexpected error')
         logger.exception("Unexpected error during monthly remote single-report upload")
         messages.error(request, 'An unexpected error occurred while processing the file.')
         return redirect('upload')
@@ -1162,6 +1185,7 @@ def upload_file_multiday(request):
             "Multi-day attendance upload: %d records across %d days by %s",
             processed_count, days_count, request.user.username
         )
+        _register(request, UploadRecord.KIND_FINGERPRINT_MULTIDAY, excel_file, 'several days', processed_count)
         messages.success(
             request,
             f'Multi-day report uploaded! {processed_count} records across {days_count} day(s) processed.'
@@ -1177,10 +1201,12 @@ def upload_file_multiday(request):
         return redirect('upload')
 
     except ValueError as e:
+        _register(request, UploadRecord.KIND_FINGERPRINT_MULTIDAY, excel_file, 'several days', ok=False, note=str(e))
         logger.warning("Multi-day upload validation error: %s", e)
         messages.error(request, f'Error processing file: {e}')
         return redirect('upload')
     except Exception:
+        _register(request, UploadRecord.KIND_FINGERPRINT_MULTIDAY, excel_file, 'several days', ok=False, note='Unexpected error')
         logger.exception("Unexpected error during multi-day attendance upload")
         messages.error(request, 'An unexpected error occurred while processing the file.')
         return redirect('upload')

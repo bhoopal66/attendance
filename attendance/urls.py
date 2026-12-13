@@ -71,6 +71,7 @@ urlpatterns = [
     # Leave Management (Admin)
     path('on-duty-requests/', views.on_duty_requests, name='on_duty_requests'),
     path('mark-approvals/', views.mark_approvals, name='mark_approvals'),
+    path('uploads/register/', views.upload_register, name='upload_register'),
     path('hr-requests/', views.hr_requests, name='hr_requests'),
     path('on-duty-requests/approve-all/', views.approve_all_on_duty, name='approve_all_on_duty'),
     path('leave-requests/', views.leave_management, name='leave_management'),

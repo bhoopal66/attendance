@@ -1,4 +1,10 @@
-"""Approval for changes to saved bank counts (bhoopal, 6 Dec 2026).
+"""Approval for bank counts (bhoopal, 6 Dec 2026; tightened 12 Dec 2026).
+
+12 Dec 2026: "both direct from submission tracker it can uploaded only by
+admin/super admin approval and corrected after uploading it should be
+approved by admin/superadmin". So every count typed or uploaded by someone
+who may not approve is now held, a first count included; only an approver's
+own entry applies at once. The 6 Dec rule below is kept for history.
 
 "Any user can upload but if there edit super admin or admin to approve":
 a first count for an employee, bank and month is saved at once, from the bank
@@ -52,8 +58,9 @@ def save_or_request(user, bank, year, month, fk_kwargs, count, approved, source)
     if month_locked(year, month, fk_kwargs):
         return LOCKED
     actor = user.username
-    if existing is None or can_approve(user):
-        # A first count, or an approver's own change: save now.
+    if can_approve(user):
+        # An approver's own entry: save now. Anyone else's, a first count
+        # included, waits for an approver (12 Dec 2026).
         _upsert_bank_submission(bank, year, month, fk_kwargs, count, approved)
         if existing is not None:
             _pending(bank, year, month, fk_kwargs).update(
