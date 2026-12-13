@@ -142,6 +142,43 @@ def recoverable_outstanding(person):
     return total
 
 
+# --- deduction entries not yet recovered (13 Dec 2026, "Build 1 to 9" item 4) ----
+# Counted elsewhere, so left out here: loan instalments (loan_outstanding),
+# entries linked to a Recoverable (recoverable_outstanding), and leave/late
+# deductions, which payroll computes from attendance rather than storing.
+_COUNTED_ELSEWHERE = ("loan_repayment", "leave_deduction", "late_deduction")
+
+
+def deduction_entries_outstanding(person):
+    """Confirmed deduction entries (an advance, a visa cost, a clawback...)
+    with instalments in months this person was never paid for. Before this an
+    advance not linked to a Recoverable was silently left out of the
+    settlement. None (unevaluated) when an entry is in another currency."""
+    try:
+        from .models import DeductionEntry, PaidSalaryRecord
+    except ImportError:
+        return None
+    try:
+        paid = {(p.year, p.month) for p in
+                PaidSalaryRecord.objects.filter(**_dual_filter(person)).only("year", "month")}
+        cur = getattr(person, "currency", None) or "AED"
+        total = Decimal("0")
+        for e in (DeductionEntry.objects.filter(recoverable__isnull=True, **_dual_filter(person))
+                  .exclude(category__in=_COUNTED_ELSEWHERE)):
+            if e.entry_type != "deduction":
+                continue
+            if (e.currency or "AED") != cur:
+                return None
+            start = e.start_year * 12 + (e.start_month - 1)
+            for idx in range(start, start + max(1, e.split_months)):
+                y, m0 = divmod(idx, 12)
+                if (y, m0 + 1) not in paid:
+                    total += e.amount_at(idx)
+        return total
+    except Exception:
+        return None
+
+
 # --- unapplied deduction carryover ----------------------------------------------
 def carryover_incoming(person):
     """payroll.models.DeductionCarryover: overflow_amount − applied_amount, not skipped."""

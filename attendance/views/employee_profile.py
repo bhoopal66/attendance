@@ -416,6 +416,12 @@ def _render_profile(request, employee):
         'hr_pending_requests':  _hr_pending(employee),
     }
     context.update(_pay_terms_context(employee))
+    try:
+        from payroll.services_balance_account import account
+        context['balance_account'] = account(employee)
+    except Exception:
+        logger.exception('Balance account unavailable for %s', employee.pk)
+        context['balance_account'] = None
     return render(request, 'attendance/employee_profile.html', context)
 
 

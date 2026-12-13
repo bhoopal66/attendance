@@ -79,6 +79,7 @@ def _inputs(person, resignation_date, unpaid_days, include_unpaid_salary, rule):
         loan_outstanding=A.loan_outstanding(person),
         recoverable_outstanding=A.recoverable_outstanding(person),
         carryover_incoming=A.carryover_incoming(person),
+        entries_outstanding=A.deduction_entries_outstanding(person),
         end_of_service_date=resignation_date,
     ), regime, jur, period
 

@@ -289,6 +289,7 @@ class SettlementInputs:
     loan_outstanding: Decimal = Decimal(0)      # sum of unpaid LoanInstallment
     recoverable_outstanding: Decimal = Decimal(0)
     carryover_incoming: Decimal = Decimal(0)    # DeductionCarryover not yet applied
+    entries_outstanding: Optional[Decimal] = Decimal(0)   # advances etc. not linked to a recoverable; None = unevaluated
     other_deductions: Decimal = Decimal(0)
     end_of_service_date: Optional[date] = None
 
@@ -350,6 +351,12 @@ def final_settlement(inp: SettlementInputs) -> Settlement:
         add("recoverables", "Outstanding recoverables", -abs(inp.recoverable_outstanding))
     if inp.carryover_incoming:
         add("carryover", "Unapplied deduction carryover", -abs(inp.carryover_incoming))
+    if inp.entries_outstanding is None:
+        add("deduction_entries", "Advances and other deductions not yet recovered", Decimal(0),
+            "unevaluated", "a deduction entry is in another currency")
+    elif inp.entries_outstanding:
+        add("deduction_entries", "Advances and other deductions not yet recovered",
+            -abs(inp.entries_outstanding))
     if inp.other_deductions:
         add("other_deductions", "Other deductions", -abs(inp.other_deductions))
 
