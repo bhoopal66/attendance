@@ -12,6 +12,25 @@ from django.test import TestCase
 from attendance.models import Employee, RemoteEmployee
 from payroll.models import DeductionEntry, ExchangeRate, PayTerms
 
+def _approved_by_second_person(response):
+    """Every pay-terms change waits for a second person, an approver's own
+    included (bhoopal, 13 Dec 2026). Approve what the save left pending, as
+    a different approver, and say whether it applied."""
+    from django.contrib.auth.models import User as _U
+    from payroll import services_pay_terms as _pt
+    from payroll.models import PayTerms as _PT
+    if not response.json().get('success'):
+        return False
+    checker = _U.objects.filter(username='second_checker').first() or \
+        _U.objects.create_superuser('second_checker', 'sc@x.com', 'pw')
+    applied = False
+    for t in _PT.objects.filter(status=_PT.STATUS_PENDING):
+        err = _pt.approve(t, checker)
+        assert not err, err
+        applied = True
+    return applied
+
+
 
 class SinglePlaceRefusalTests(TestCase):
     def setUp(self):
@@ -73,7 +92,7 @@ class PayTermsSetsCurrencyAndTypeTests(TestCase):
         DeductionEntry.objects.create(remote_employee=self.r, category='advance', total_amount=Decimal('100'),
                                       start_year=today.year, start_month=today.month, split_months=1)
         r = self._save(currency='INR', payroll_type='performance')
-        self.assertTrue(r.json().get('applied'), r.content)
+        self.assertTrue(_approved_by_second_person(r), r.content)
         self.r.refresh_from_db()
         self.assertEqual((self.r.currency, self.r.payroll_type, self.r.salary),
                          ('INR', 'performance', Decimal('30000.00')))

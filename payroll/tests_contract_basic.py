@@ -15,6 +15,25 @@ from payroll.models import PayTerms
 
 TODAY = datetime.date.today()
 
+def _approved_by_second_person(response):
+    """Every pay-terms change waits for a second person, an approver's own
+    included (bhoopal, 13 Dec 2026). Approve what the save left pending, as
+    a different approver, and say whether it applied."""
+    from django.contrib.auth.models import User as _U
+    from payroll import services_pay_terms as _pt
+    from payroll.models import PayTerms as _PT
+    if not response.json().get('success'):
+        return False
+    checker = _U.objects.filter(username='second_checker').first() or \
+        _U.objects.create_superuser('second_checker', 'sc@x.com', 'pw')
+    applied = False
+    for t in _PT.objects.filter(status=_PT.STATUS_PENDING):
+        err = _pt.approve(t, checker)
+        assert not err, err
+        applied = True
+    return applied
+
+
 
 class ContractBasicTests(TestCase):
     def setUp(self):
@@ -38,7 +57,7 @@ class ContractBasicTests(TestCase):
     def test_older_revision_figure_counts_until_pay_terms_carry_one(self):
         self.assertEqual(A.basic_wage(self.e, TODAY), Decimal('1800'))
         r = self._terms(contract_basic='2100')
-        self.assertTrue(r.json().get('applied'), r.content)
+        self.assertTrue(_approved_by_second_person(r), r.content)
         self.assertEqual(A.basic_wage(self.e, TODAY), Decimal('2100'))
         self.assertEqual(PayTerms.objects.get().contract_basic, Decimal('2100'))
 

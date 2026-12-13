@@ -22,6 +22,25 @@ def _user(name, role='', superadmin=False, sections=('payroll', 'employees')):
     return u
 
 
+def _approved_by_second_person(response):
+    """Every pay-terms change waits for a second person, an approver's own
+    included (bhoopal, 13 Dec 2026). Approve what the save left pending, as
+    a different approver, and say whether it applied."""
+    from django.contrib.auth.models import User as _U
+    from payroll import services_pay_terms as _pt
+    from payroll.models import PayTerms as _PT
+    if not response.json().get('success'):
+        return False
+    checker = _U.objects.filter(username='second_checker').first() or \
+        _U.objects.create_superuser('second_checker', 'sc@x.com', 'pw')
+    applied = False
+    for t in _PT.objects.filter(status=_PT.STATUS_PENDING):
+        err = _pt.approve(t, checker)
+        assert not err, err
+        applied = True
+    return applied
+
+
 @mock.patch('django.utils.timezone.localdate', lambda *a, **k: TODAY)
 @override_settings(EMAIL_HOST='smtp.test', PAYROLL_CHANGES_EMAIL_TO='a@example.com, b@example.com',
                    EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
@@ -61,9 +80,9 @@ class PayTermsTests(TestCase):
         self.assertEqual((t.status, self.e.salary), ('approved', Decimal('4000.00')))
         self.assertTrue(self.e.salary_structures.filter(status='approved', basic=Decimal('4000')).exists())
 
-    def test_agreed_amount_and_approver_change_applies_at_once(self):
+    def test_agreed_amount_applies_once_a_second_person_approves(self):
         r = self._save(self.boss, remote_rule='agreed', agreed_amount='5500')
-        self.assertTrue(r.json()['applied'], r.content)
+        self.assertTrue(_approved_by_second_person(r), r.content)
         self.e.refresh_from_db()
         self.assertEqual(self.e.salary, Decimal('5500.00'))
         r = self._save(self.boss, remote_rule='agreed', agreed_amount='')
@@ -190,7 +209,7 @@ class PayTermsSetCycleTests(TestCase):
 
     def test_uae_terms_move_a_calendar_month_person_to_the_21st(self):
         from attendance.services_salary_cycle import get_employee_pay_period
-        self.assertTrue(self._save('uae').json()['applied'])
+        self.assertTrue(_approved_by_second_person(self._save('uae')))
         jan = get_employee_pay_period(self.e, 2027, 1)
         feb = get_employee_pay_period(self.e, 2027, 2)
         mar = get_employee_pay_period(self.e, 2027, 3)
@@ -204,7 +223,7 @@ class PayTermsSetCycleTests(TestCase):
 
     def test_outside_uae_terms_keep_day_one_and_write_nothing(self):
         from attendance.models import SalaryCycleHistory
-        self.assertTrue(self._save('outside_uae').json()['applied'])
+        self.assertTrue(_approved_by_second_person(self._save('outside_uae')))
         self.assertFalse(SalaryCycleHistory.objects.exists())
 
 
@@ -234,7 +253,7 @@ class SalaryKindTests(TestCase):
             emp_type=emp_type, employee_id=pk, region='outside_uae' if emp_type == 'remote' else 'uae',
             pay_type=pay_type, work_mode='office', regular_salary=salary,
             effective_year=2027, effective_month=1, reason='Pay plan')), content_type='application/json')
-        self.assertTrue(r.json().get('applied'), r.content)
+        self.assertTrue(_approved_by_second_person(r), r.content)
 
     def test_variable_moves_sales_to_performance_pay(self):
         from payroll.services_payroll_engine import SECTION_SALES_PERF, classify_employee_section

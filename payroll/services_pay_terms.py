@@ -191,8 +191,8 @@ def _dec(v, field):
 
 @transaction.atomic
 def request_change(person, data, user):
-    """Record new pay terms. Returns (terms, applied). An approver's own
-    change applies at once; anyone else's waits."""
+    """Record new pay terms. Returns (terms, applied). Every change waits
+    for a second person who may approve (13 Dec 2026), so applied is False."""
     from django.core.exceptions import ValidationError
     from attendance.views.utils import can_approve
     from .models import PayTerms
@@ -261,10 +261,8 @@ def request_change(person, data, user):
     log_audit(user.username, AuditLog.ACTION_CREATE, terms,
               changes={'pay_terms': [_describe(current_terms(person, year, month)), terms.summary()]},
               note=f'Pay terms change from {month:02d}/{year} for {person.name}: {reason}'[:255])
-    own = wf.own_record(user, person)
-    if can_approve(user) and not own:
-        _apply(terms, user.username, note='Changed directly by an approver')
-        return terms, True
+    # Every change waits for a second person, an approver's own included
+    # (bhoopal, 13 Dec 2026: internal controls on every input and edit).
     return terms, False
 
 
