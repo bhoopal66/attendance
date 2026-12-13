@@ -155,3 +155,18 @@ SUBMISSION_TRACKER_COUNTS_PATH = os.environ.get('SUBMISSION_TRACKER_COUNTS_PATH'
 # and the 9-digit routing code of the bank that sends the file.
 WPS_EMPLOYER_ID = os.environ.get('WPS_EMPLOYER_ID', '')
 WPS_EMPLOYER_BANK_ROUTING = os.environ.get('WPS_EMPLOYER_BANK_ROUTING', '')
+
+# Pay terms check and cutoff (payroll/services_pay_terms.py). Who gets the
+# monthly list of pay-term changes (comma-separated; kept in .env, not in the
+# repository), and the day of the following month after which a payroll month
+# needs an admin or super admin for any change.
+PAYROLL_CHANGES_EMAIL_TO = os.environ.get('PAYROLL_CHANGES_EMAIL_TO', '')
+PAYROLL_CUTOFF_DAY = int(os.environ.get('PAYROLL_CUTOFF_DAY', '7') or 7)
+
+# Outgoing mail (SMTP). Off until EMAIL_HOST is set; the password stays in .env.
+EMAIL_HOST = os.environ.get('EMAIL_HOST', '')
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587') or 587)
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'true').lower() in ('1', 'true', 'yes')
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER or 'webmaster@localhost')

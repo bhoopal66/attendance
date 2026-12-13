@@ -415,7 +415,28 @@ def _render_profile(request, employee):
         'can_edit_directly':    is_super_admin(request.user),
         'hr_pending_requests':  _hr_pending(employee),
     }
+    context.update(_pay_terms_context(employee))
     return render(request, 'attendance/employee_profile.html', context)
+
+
+def _pay_terms_context(employee):
+    """Pay terms card (bhoopal, 13 Dec 2026): UAE / outside UAE, fixed /
+    variable, UAE remote at 50% or an agreed amount."""
+    from django.utils import timezone
+    from payroll import services_pay_terms as pt
+    from payroll.models import PayTerms
+    scope = _scope(employee)
+    today = timezone.localdate()
+    nxt = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
+    return {
+        'pay_terms_current': pt.current_terms(employee),
+        'pay_terms_pending': pt.pending_terms(employee),
+        'pay_terms_history': list(PayTerms.objects.filter(**scope)
+                                  .exclude(status=PayTerms.STATUS_SUPERSEDED)[:12]),
+        'pay_terms_region_default': pt.suggested_region(employee),
+        'pay_terms_months': [(today.year, today.month), nxt],
+        'pay_terms_emp_type': _kind(employee),
+    }
 
 
 def _hr_pending(employee):

@@ -259,6 +259,35 @@ def _build_exception_report(year, month):
             'items':    ['%s: %s' % ((c.employee or c.remote_employee).name, c.overflow_amount)
                          for c in _pending_waivers],
         })
+    from .models import PayTerms as _PT
+    _idx = year * 12 + month - 1
+    _pending_terms = [t for t in _PT.objects.filter(status='pending')
+                      .select_related('employee', 'remote_employee') if t.effective_index <= _idx]
+    if _pending_terms:
+        blockers.append({
+            'check':    'Pay-term changes awaiting approval',
+            'severity': 'blocker',
+            'detail':   ('A change to someone\'s pay terms (UAE/outside, fixed/variable, remote pay) '
+                         'starting this month or earlier waits for an admin or super admin.'),
+            'items':    ['%s: %s' % (t.person.name, t.summary()) for t in _pending_terms],
+        })
+    from . import services_pay_terms as _pt
+    if _pt.past_cutoff(year, month):
+        warnings.append({
+            'check':    'Past the %s cutoff' % _pt.cutoff_date(year, month).strftime('%d %b %Y'),
+            'severity': 'warning',
+            'detail':   ('Payroll for this month should have been finished by Accounts and HR by the '
+                         'cutoff. Any change now needs an admin or super admin.'),
+            'items':    [],
+        })
+    _missing = _pt.missing_terms(year, month)
+    if _missing:
+        warnings.append({
+            'check':    'People with no pay terms recorded',
+            'severity': 'warning',
+            'detail':   'Record UAE/outside, fixed/variable and remote pay on each profile.',
+            'items':    [p.name for p in _missing[:50]],
+        })
     from .models import LoanInstallment as _LI
     _pending_inst = list(_LI.objects.filter(year=year, month=month, status__in=['scheduled', 'posted'])
                          .exclude(waiver_requested_by='')

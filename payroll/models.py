@@ -3020,3 +3020,122 @@ class ContestAward(models.Model):
     @property
     def person(self):
         return self.employee or self.remote_employee
+
+
+# ── Pay terms (bhoopal, 13 Dec 2026) ─────────────────────────────────────────
+class PayTerms(models.Model):
+    """How one person is paid, from a given payroll month: inside or outside
+    the UAE, fixed or variable salary, and for UAE staff working remotely 50%
+    of the regular salary or an agreed amount.
+
+    Effective-dated rows, never edited in place: a change is a new row. A row
+    from anyone who can't approve is `pending` until an admin with the
+    Approvals section or a super admin (not the person who asked) approves it.
+    Approving applies the monthly salary to the employee's profile salary, so
+    payroll pays it with no change to the calculation itself.
+    """
+    REGION_UAE = 'uae'
+    REGION_OUTSIDE = 'outside_uae'
+    REGION_CHOICES = [(REGION_UAE, 'UAE'), (REGION_OUTSIDE, 'Outside UAE')]
+    PAY_FIXED = 'fixed'
+    PAY_VARIABLE = 'variable'
+    PAY_CHOICES = [(PAY_FIXED, 'Fixed salary'), (PAY_VARIABLE, 'Variable salary')]
+    MODE_OFFICE = 'office'
+    MODE_REMOTE = 'remote'
+    MODE_CHOICES = [(MODE_OFFICE, 'In the office'), (MODE_REMOTE, 'Remote')]
+    REMOTE_HALF = 'half'
+    REMOTE_AGREED = 'agreed'
+    REMOTE_RULE_CHOICES = [(REMOTE_HALF, '50% of regular salary'), (REMOTE_AGREED, 'Agreed amount')]
+    STATUS_PENDING = 'pending'
+    STATUS_APPROVED = 'approved'
+    STATUS_REJECTED = 'rejected'
+    STATUS_SUPERSEDED = 'superseded'
+    STATUS_CHOICES = [(STATUS_PENDING, 'Awaiting approval'), (STATUS_APPROVED, 'Approved'),
+                      (STATUS_REJECTED, 'Rejected'), (STATUS_SUPERSEDED, 'Superseded')]
+
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name='pay_terms')
+    remote_employee = models.ForeignKey('attendance.RemoteEmployee', on_delete=models.PROTECT,
+                                        null=True, blank=True, related_name='pay_terms')
+    effective_year = models.IntegerField()
+    effective_month = models.IntegerField()
+    region = models.CharField(max_length=12, choices=REGION_CHOICES)
+    pay_type = models.CharField(max_length=10, choices=PAY_CHOICES)
+    work_mode = models.CharField(max_length=10, choices=MODE_CHOICES, default=MODE_OFFICE)
+    remote_rule = models.CharField(max_length=10, choices=REMOTE_RULE_CHOICES, blank=True)
+    regular_salary = models.DecimalField(max_digits=12, decimal_places=2)
+    agreed_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    currency = models.CharField(max_length=3, default='AED')
+    reason = models.CharField(max_length=255)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_PENDING,
+                              db_index=True)
+    requested_by = models.CharField(max_length=150)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.CharField(max_length=150, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_reason = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ['-effective_year', '-effective_month', '-requested_at']
+
+    def clean(self):
+        if bool(self.employee_id) == bool(self.remote_employee_id):
+            raise ValidationError('Set exactly one of employee / remote_employee.')
+        if not 1 <= int(self.effective_month or 0) <= 12:
+            raise ValidationError({'effective_month': 'Month must be 1-12.'})
+        if self.regular_salary is None or self.regular_salary < 0:
+            raise ValidationError({'regular_salary': 'Give the regular salary.'})
+        if self.work_mode == self.MODE_REMOTE and self.region == self.REGION_UAE:
+            if self.remote_rule not in (self.REMOTE_HALF, self.REMOTE_AGREED):
+                raise ValidationError({'remote_rule': 'Choose 50% or an agreed amount.'})
+            if self.remote_rule == self.REMOTE_AGREED and not (self.agreed_amount and self.agreed_amount > 0):
+                raise ValidationError({'agreed_amount': 'Give the agreed amount.'})
+
+    @property
+    def person(self):
+        return self.employee or self.remote_employee
+
+    @property
+    def effective_index(self):
+        return self.effective_year * 12 + self.effective_month - 1
+
+    @property
+    def uae_remote(self):
+        return self.region == self.REGION_UAE and self.work_mode == self.MODE_REMOTE
+
+    @property
+    def monthly_salary(self):
+        """What the profile salary should be under these terms."""
+        if self.uae_remote:
+            if self.remote_rule == self.REMOTE_AGREED and self.agreed_amount:
+                return self.agreed_amount
+            return (self.regular_salary / 2).quantize(Decimal('0.01'))
+        return self.regular_salary
+
+    def summary(self):
+        bits = [self.get_region_display(), self.get_pay_type_display()]
+        if self.uae_remote:
+            bits.append('remote, ' + (f'agreed {self.agreed_amount}' if self.remote_rule == self.REMOTE_AGREED
+                                      else '50% of regular salary'))
+        elif self.work_mode == self.MODE_REMOTE:
+            bits.append('remote')
+        bits.append(f'{self.currency} {self.monthly_salary:,.2f} a month')
+        return ', '.join(bits)
+
+
+class PayTermsReview(models.Model):
+    """Accounts' monthly check, before the payroll run is submitted, that
+    every pay-term change for the month is on the profiles (bhoopal, 13 Dec
+    2026). Holds the list of changes and whether it was emailed."""
+    year = models.IntegerField()
+    month = models.IntegerField()
+    confirmed_by = models.CharField(max_length=150)
+    confirmed_at = models.DateTimeField(auto_now_add=True)
+    no_changes = models.BooleanField(default=False)
+    note = models.TextField(blank=True)
+    changes = models.JSONField(default=list)
+    emailed_to = models.CharField(max_length=500, blank=True)
+    email_status = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        unique_together = [('year', 'month')]

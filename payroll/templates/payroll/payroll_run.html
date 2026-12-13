@@ -289,6 +289,7 @@
     </a>
     <a href="{% url 'payment_check' year=year month=month %}" class="back-link" style="margin-left:16px;">Payment check: evidence, flags and bank statement match</a>
     <a href="{% url 'wps_sif' year=year month=month %}" class="back-link" style="margin-left:16px;">WPS salary file (SIF)</a>
+    <a href="{% url 'pay_terms' %}?year={{ year }}&month={{ month }}" class="back-link" style="margin-left:16px;">Pay terms: monthly check</a>
 
     <!-- ── Status Stepper ───────────────────────────────────────────────── -->
     <div class="stepper-card">

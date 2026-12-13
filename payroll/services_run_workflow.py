@@ -92,6 +92,13 @@ def advance_refusal(user, run, override_reason='', blockers=None):
         if not has_role(user, ROLE_ACCOUNTS):
             return {'forbidden': True, 'error': (
                 'Preparing the payroll is Accounts\' step. Ask %s.' % _who(ROLE_ACCOUNTS))}
+        # bhoopal, 13 Dec 2026: pay terms are checked every month first.
+        from payroll.models import PayTermsReview
+        if not PayTermsReview.objects.filter(year=run.year, month=run.month).exists():
+            return {'error': (
+                'Check this month\'s pay terms first (Payroll > Pay terms): confirm whether '
+                'anyone moved between the UAE and outside, fixed and variable salary, or '
+                'office and remote work.')}
         return None
 
     if nxt == PayrollRun.STATUS_CHECKED:

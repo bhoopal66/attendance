@@ -3,6 +3,7 @@ from . import views
 from . import views_tracker
 from . import views_payment_recon
 from . import views_wps
+from . import views_pay_terms
 from . import views_deduction_confirm
 from . import views_payroll_run
 from . import views_performance
@@ -95,6 +96,8 @@ urlpatterns = [
     path('run/<int:year>/<int:month>/', views_payroll_run.payroll_run_detail, name='payroll_run_detail'),
     path('payments/<int:year>/<int:month>/', views_payment_recon.payment_check, name='payment_check'),
     path('wps/<int:year>/<int:month>/', views_wps.wps_sif, name='wps_sif'),
+    path('pay-terms/', views_pay_terms.pay_terms, name='pay_terms'),
+    path('api/pay-terms/save/', views_pay_terms.pay_terms_save, name='pay_terms_save'),
     path('deductions/awaiting/', views_deduction_confirm.awaiting_check, name='deductions_awaiting'),
     # Phase 10 — Team Performance
     path('performance/<int:year>/<int:month>/', views_performance.team_performance, name='payroll_team_performance'),

@@ -36,6 +36,9 @@ class PayrollRunGuardTests(TestCase):
         self.hr = _user('hr', role='hr_admin')
         self.director = _user('director', role='exec_director')
         self.run = PayrollRun.get_or_create_for_month(2026, 11)
+        # Accounts checks the month's pay terms before submitting (13 Dec 2026).
+        from payroll.models import PayTermsReview
+        PayTermsReview.objects.create(year=2026, month=11, confirmed_by='acc', no_changes=True)
 
     def _post(self, user, **data):
         self.client.force_login(user)

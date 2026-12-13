@@ -1,0 +1,344 @@
+"""Pay terms on the profile, the monthly change check and the 7th-of-month
+cutoff (bhoopal, 13 Dec 2026).
+
+* Every person has pay terms: UAE or outside the UAE, fixed or variable
+  salary, and for UAE staff working remotely 50% of the regular salary or an
+  agreed amount (`PayTerms`). A change is a new effective-dated row.
+* A change by anyone who can't approve waits for an admin with the Approvals
+  section or a super admin, never the person who asked or the employee it is
+  about. Approving writes the monthly salary to the profile salary (audited,
+  with a salary-history row for in-house staff), so payroll pays it.
+* Before the month's payroll run goes to HR, Accounts confirms the month's
+  pay-term changes (`PayTermsReview`) and the list is emailed to
+  PAYROLL_CHANGES_EMAIL_TO.
+* Payroll for a month is finished by Accounts and HR by the 7th of the next
+  month (PAYROLL_CUTOFF_DAY). After that, changes to that month need an
+  admin or super admin.
+"""
+import datetime
+from decimal import Decimal, InvalidOperation
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+from attendance.audit import log_audit
+from attendance.models import AuditLog
+
+from . import services_run_workflow as wf
+
+
+# --- cutoff ------------------------------------------------------------------
+
+def cutoff_day():
+    return int(getattr(settings, 'PAYROLL_CUTOFF_DAY', 7) or 7)
+
+
+def cutoff_date(year, month):
+    """The last day Accounts and HR may change payroll month (year, month):
+    the PAYROLL_CUTOFF_DAY of the following month."""
+    y, m = (year + 1, 1) if month == 12 else (year, month + 1)
+    return datetime.date(y, m, cutoff_day())
+
+
+def past_cutoff(year, month, today=None):
+    today = today or timezone.localdate()
+    return today > cutoff_date(year, month)
+
+
+def cutoff_refusal(user, year, month, what='This change'):
+    """A message when `user` may no longer change payroll month (year, month)
+    on their own: the cutoff has passed and they can't approve."""
+    from attendance.views.utils import can_approve
+    if past_cutoff(year, month) and not can_approve(user):
+        return (f'{what} is for {month:02d}/{year}, and that payroll closed for changes on '
+                f'{cutoff_date(year, month):%d %b %Y}. After the cutoff only an admin with the '
+                f'Approvals section or a super admin can make or approve it.')
+    return None
+
+
+# --- pay terms -----------------------------------------------------------------
+
+def _scope(person):
+    from attendance.models import Employee
+    return ({'employee': person} if isinstance(person, Employee) else {'remote_employee': person})
+
+
+def _is_inhouse(person):
+    from attendance.models import Employee
+    return isinstance(person, Employee)
+
+
+def current_terms(person, year=None, month=None):
+    """The approved terms in force for (year, month), default today."""
+    from .models import PayTerms
+    today = timezone.localdate()
+    idx = (year or today.year) * 12 + (month or today.month) - 1
+    rows = PayTerms.objects.filter(status=PayTerms.STATUS_APPROVED, **_scope(person))
+    best = None
+    for r in rows:
+        if r.effective_index <= idx and (best is None or (r.effective_index, r.decided_at or r.requested_at)
+                                         > (best.effective_index, best.decided_at or best.requested_at)):
+            best = r
+    return best
+
+
+def pending_terms(person):
+    from .models import PayTerms
+    return PayTerms.objects.filter(status=PayTerms.STATUS_PENDING, **_scope(person)).first()
+
+
+def suggested_region(person):
+    j = getattr(person, 'labour_jurisdiction', '') or ''
+    if j in ('mohre', 'uae_own_visa'):
+        return 'uae'
+    if j == 'offshore':
+        return 'outside_uae'
+    return 'uae' if _is_inhouse(person) else 'outside_uae'
+
+
+def _dec(v, field):
+    if v in (None, ''):
+        return None
+    try:
+        d = Decimal(str(v).replace(',', '').strip())
+    except InvalidOperation:
+        raise ValueError(f'{field} must be a number.')
+    if d < 0:
+        raise ValueError(f'{field} cannot be negative.')
+    return d.quantize(Decimal('0.01'))
+
+
+@transaction.atomic
+def request_change(person, data, user):
+    """Record new pay terms. Returns (terms, applied). An approver's own
+    change applies at once; anyone else's waits."""
+    from django.core.exceptions import ValidationError
+    from attendance.views.utils import can_approve
+    from .models import PayTerms
+    reason = (data.get('reason') or '').strip()
+    if not reason:
+        raise ValueError('Give a reason for the change.')
+    try:
+        year, month = int(data.get('effective_year')), int(data.get('effective_month'))
+    except (TypeError, ValueError):
+        raise ValueError('Choose the payroll month the change starts in.')
+    today = timezone.localdate()
+    if year * 12 + month - 1 > today.year * 12 + today.month:   # at most next month
+        raise ValueError('A change can start this month or next month at the latest.')
+    fk = {('employee_id' if _is_inhouse(person) else 'remote_employee_id'): person.pk}
+    closed = wf.closed_month_for(fk, [(year, month)])
+    if closed:
+        raise ValueError(wf.closed_month_message(closed, 'This change'))
+    refused = cutoff_refusal(user, year, month, 'This change')
+    if refused:
+        raise ValueError(refused)
+    regular = _dec(data.get('regular_salary'), 'Regular salary')
+    if regular is None:
+        raise ValueError('Give the regular salary.')
+    terms = PayTerms(
+        effective_year=year, effective_month=month,
+        region=data.get('region') or '', pay_type=data.get('pay_type') or '',
+        work_mode=data.get('work_mode') or PayTerms.MODE_OFFICE,
+        remote_rule=data.get('remote_rule') or '',
+        regular_salary=regular, agreed_amount=_dec(data.get('agreed_amount'), 'Agreed amount'),
+        currency=person.currency or 'AED', reason=reason[:255],
+        requested_by=user.username, **_scope(person))
+    if terms.region not in dict(PayTerms.REGION_CHOICES) or terms.pay_type not in dict(PayTerms.PAY_CHOICES):
+        raise ValueError('Choose UAE or outside UAE, and fixed or variable salary.')
+    if not terms.uae_remote:
+        terms.remote_rule, terms.agreed_amount = '', None
+    try:
+        terms.full_clean()
+    except ValidationError as exc:
+        raise ValueError('; '.join(m for ms in exc.message_dict.values() for m in ms))
+    PayTerms.objects.filter(status=PayTerms.STATUS_PENDING, **_scope(person)).update(
+        status=PayTerms.STATUS_SUPERSEDED, decided_by=user.username, decided_at=timezone.now(),
+        decision_reason='Replaced by a newer request')
+    terms.save()
+    log_audit(user.username, AuditLog.ACTION_CREATE, terms,
+              changes={'pay_terms': [_describe(current_terms(person, year, month)), terms.summary()]},
+              note=f'Pay terms change from {month:02d}/{year} for {person.name}: {reason}'[:255])
+    own = wf.own_record(user, person)
+    if can_approve(user) and not own:
+        _apply(terms, user.username, note='Changed directly by an approver')
+        return terms, True
+    return terms, False
+
+
+def _describe(t):
+    return t.summary() if t else 'none recorded'
+
+
+def approval_refusal(user, terms):
+    from attendance.views.utils import can_approve
+    if not can_approve(user):
+        return 'Pay terms are approved by an admin with the Approvals section or a super admin.'
+    if terms.requested_by == user.username:
+        return 'You asked for this change, so someone else must approve it.'
+    if wf.own_record(user, terms.person):
+        return wf.OWN_RECORD_MSG
+    return None
+
+
+def _apply(terms, actor, note):
+    from .models import PayTerms
+    person = terms.person
+    fk = {('employee_id' if terms.employee_id else 'remote_employee_id'): person.pk}
+    closed = wf.closed_month_for(fk, [(terms.effective_year, terms.effective_month)])
+    if closed:
+        raise ValueError(wf.closed_month_message(closed, 'This change'))
+    before = person.salary
+    terms.status = PayTerms.STATUS_APPROVED
+    terms.decided_by, terms.decided_at = actor, timezone.now()
+    terms.decision_reason = terms.decision_reason or note
+    terms.save(update_fields=['status', 'decided_by', 'decided_at', 'decision_reason'])
+    new_salary = terms.monthly_salary
+    if before is None or Decimal(str(before)) != new_salary:
+        person.salary = new_salary
+        person.save(update_fields=['salary'])
+        if terms.employee_id:
+            from attendance.services_salary_structure import sync_salary_from_field_edit
+            sync_salary_from_field_edit(
+                person, actor, reason=f'Pay terms: {terms.summary()}'[:255],
+                effective_from=datetime.date(terms.effective_year, terms.effective_month, 1))
+    log_audit(actor, AuditLog.ACTION_UPDATE, person,
+              changes={'salary': [str(before) if before is not None else None, str(new_salary)],
+                       'pay_terms': [None, terms.summary()]},
+              note=(f'Pay terms approved from {terms.effective_month:02d}/{terms.effective_year} '
+                    f'(asked by {terms.requested_by}): {terms.summary()}')[:255])
+
+
+@transaction.atomic
+def approve(terms, user):
+    from .models import PayTerms
+    terms = PayTerms.objects.select_for_update().get(pk=terms.pk)
+    if terms.status != PayTerms.STATUS_PENDING:
+        return 'This change is no longer waiting.'
+    refused = approval_refusal(user, terms)
+    if refused:
+        return refused
+    try:
+        _apply(terms, user.username, note='Approved')
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+@transaction.atomic
+def reject(terms, user, reason):
+    from .models import PayTerms
+    if terms.status != PayTerms.STATUS_PENDING:
+        return 'This change is no longer waiting.'
+    refused = approval_refusal(user, terms)
+    if refused:
+        return refused
+    if not (reason or '').strip():
+        return 'Give a reason for rejecting it.'
+    terms.status = PayTerms.STATUS_REJECTED
+    terms.decided_by, terms.decided_at = user.username, timezone.now()
+    terms.decision_reason = reason.strip()[:255]
+    terms.save(update_fields=['status', 'decided_by', 'decided_at', 'decision_reason'])
+    log_audit(user.username, AuditLog.ACTION_UPDATE, terms,
+              changes={'status': ['pending', 'rejected']},
+              note=f'Pay terms change for {terms.person.name} rejected: {terms.decision_reason}'[:255])
+    return None
+
+
+# --- monthly check -------------------------------------------------------------
+
+def changes_for_month(year, month):
+    """Every pay-term row starting in (year, month), approved or waiting."""
+    from .models import PayTerms
+    return list(PayTerms.objects.filter(effective_year=year, effective_month=month)
+                .exclude(status=PayTerms.STATUS_SUPERSEDED)
+                .select_related('employee', 'remote_employee').order_by('requested_at'))
+
+
+def missing_terms(year, month):
+    """People on the month's roster with no approved pay terms."""
+    from attendance.models import Employee, RemoteEmployee
+    from .models import PayTerms
+    from .services import employed_in_month
+    have_e = set(PayTerms.objects.filter(status='approved', employee__isnull=False)
+                 .values_list('employee_id', flat=True))
+    have_r = set(PayTerms.objects.filter(status='approved', remote_employee__isnull=False)
+                 .values_list('remote_employee_id', flat=True))
+    out = [e for e in employed_in_month(Employee.objects.all(), year, month) if e.pk not in have_e]
+    out += [e for e in employed_in_month(RemoteEmployee.objects.all(), year, month) if e.pk not in have_r]
+    return out
+
+
+def recipients():
+    raw = getattr(settings, 'PAYROLL_CHANGES_EMAIL_TO', '') or ''
+    return [a.strip() for a in raw.replace(';', ',').split(',') if a.strip()]
+
+
+def _change_line(t):
+    return {'person': t.person.name if t.person else '?', 'terms': t.summary(),
+            'status': t.get_status_display(), 'reason': t.reason, 'asked_by': t.requested_by,
+            'decided_by': t.decided_by}
+
+
+def email_body(year, month, review, rows):
+    import calendar
+    lines = [f'Pay-term changes for {calendar.month_name[month]} {year} payroll',
+             f'Confirmed by {review.confirmed_by} on {timezone.localtime(review.confirmed_at):%d %b %Y %H:%M}.',
+             f'Changes close on {cutoff_date(year, month):%d %b %Y}; after that only an admin or '
+             'super admin can approve a change.', '']
+    if not rows:
+        lines.append('No pay-term changes this month.')
+    for r in rows:
+        lines.append(f"- {r['person']}: {r['terms']} ({r['status']}). Reason: {r['reason']}. "
+                     f"Asked by {r['asked_by']}" + (f", decided by {r['decided_by']}" if r['decided_by'] else ''))
+    if review.note:
+        lines += ['', 'Note: ' + review.note]
+    return '\n'.join(lines)
+
+
+@transaction.atomic
+def confirm_review(year, month, user, note=''):
+    """Accounts confirms the month's pay-term changes; the list is emailed."""
+    from .models import PayTermsReview
+    if not wf.has_role(user, wf.ROLE_ACCOUNTS):
+        raise ValueError('The monthly pay-terms check is done by Accounts. Ask %s.' % wf._who(wf.ROLE_ACCOUNTS))
+    if PayTermsReview.objects.filter(year=year, month=month).exists():
+        raise ValueError('This month has already been checked.')
+    refused = cutoff_refusal(user, year, month, 'The monthly check')
+    if refused:
+        raise ValueError(refused)
+    pending = [t for t in changes_for_month(year, month) if t.status == 'pending']
+    if pending:
+        raise ValueError('Some changes for this month still wait for approval: '
+                         + ', '.join(t.person.name for t in pending) + '. Decide them first.')
+    rows = [_change_line(t) for t in changes_for_month(year, month)]
+    review = PayTermsReview.objects.create(
+        year=year, month=month, confirmed_by=user.username, no_changes=not rows,
+        note=(note or '').strip(), changes=rows)
+    send_review_email(review)
+    log_audit(user.username, AuditLog.ACTION_CREATE, review,
+              changes={'pay_term_changes': [None, len(rows)]},
+              note=(f'Pay terms checked for {month:02d}/{year}: {len(rows)} change(s); '
+                    f'{review.email_status}')[:255])
+    return review
+
+
+def send_review_email(review):
+    from django.core.mail import send_mail
+    import calendar
+    to = recipients()
+    if not to:
+        review.email_status = 'Not emailed: PAYROLL_CHANGES_EMAIL_TO is not set on the server.'
+    elif not getattr(settings, 'EMAIL_HOST', ''):
+        review.email_status = 'Not emailed: the server has no mail settings (EMAIL_HOST).'
+    else:
+        try:
+            send_mail(f'Payroll pay-term changes: {calendar.month_name[review.month]} {review.year}',
+                      email_body(review.year, review.month, review, review.changes),
+                      getattr(settings, 'DEFAULT_FROM_EMAIL', None), to, fail_silently=False)
+            review.email_status = f'Emailed to {", ".join(to)}'
+            review.emailed_to = ', '.join(to)[:500]
+        except Exception as exc:  # noqa: BLE001 - the check stands; the failure is shown
+            review.email_status = f'Email failed: {exc}'[:255]
+    review.save(update_fields=['email_status', 'emailed_to'])
+    return review

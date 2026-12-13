@@ -3128,6 +3128,14 @@ def add_deduction(request):
         return JsonResponse({'success': False, 'error': 'Invalid month'}, status=400)
     if _closed:
         return JsonResponse({'success': False, 'error': _wf.closed_month_message(_closed)}, status=409)
+    # 7th-of-month cutoff (bhoopal, 13 Dec 2026).
+    from . import services_pay_terms as _pt
+    try:
+        _late = _pt.cutoff_refusal(request.user, int(start_year), int(start_month), 'This entry')
+    except (TypeError, ValueError):
+        _late = None
+    if _late:
+        return JsonResponse({'success': False, 'error': _late}, status=403)
 
     # ---- Phase 4: deduction limits ------------------------------------
     # Checked BEFORE the entry is written, so a blocking rule refuses rather

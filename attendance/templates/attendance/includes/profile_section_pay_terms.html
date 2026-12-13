@@ -1,0 +1,84 @@
+{% comment %}Pay terms (bhoopal, 13 Dec 2026): UAE / outside UAE, fixed / variable salary, UAE remote at 50% or an agreed amount. A change waits for an admin or super admin; approving it sets the profile salary.{% endcomment %}
+<div class="section-card full-width" id="pay-terms">
+    <div class="section-head">
+        <span class="section-title">Pay terms</span>
+        <button class="btn-edit-section" type="button" onclick="document.getElementById('payTermsForm').style.display='block'">Change pay terms</button>
+    </div>
+    <div class="section-body">
+        {% if pay_terms_current %}
+        <div><strong>{{ pay_terms_current.summary }}</strong></div>
+        <div class="tp-muted" style="font-size:0.8rem;color:#78716c;">From {{ pay_terms_current.effective_month|stringformat:"02d" }}/{{ pay_terms_current.effective_year }} · regular salary {{ pay_terms_current.currency }} {{ pay_terms_current.regular_salary|floatformat:2 }} · approved by {{ pay_terms_current.decided_by }}</div>
+        {% else %}
+        <div style="color:#b45309;">No pay terms recorded yet. Record them so the monthly payroll check can confirm them.</div>
+        {% endif %}
+        {% if pay_terms_pending %}
+        <div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#fef3c7;color:#92400e;font-size:0.85rem;">
+            Waiting for approval: {{ pay_terms_pending.summary }} from {{ pay_terms_pending.effective_month|stringformat:"02d" }}/{{ pay_terms_pending.effective_year }} (asked by {{ pay_terms_pending.requested_by }}). <a href="{% url 'pay_terms' %}">Approve or reject</a>
+        </div>
+        {% endif %}
+
+        <form id="payTermsForm" style="display:none;margin-top:12px;" onsubmit="return savePayTerms(event)">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
+                <label>Where<select name="region">
+                    <option value="uae" {% if pay_terms_current.region|default:pay_terms_region_default == 'uae' %}selected{% endif %}>UAE</option>
+                    <option value="outside_uae" {% if pay_terms_current.region|default:pay_terms_region_default == 'outside_uae' %}selected{% endif %}>Outside UAE</option></select></label>
+                <label>Salary type<select name="pay_type">
+                    <option value="fixed" {% if pay_terms_current.pay_type != 'variable' %}selected{% endif %}>Fixed salary</option>
+                    <option value="variable" {% if pay_terms_current.pay_type == 'variable' %}selected{% endif %}>Variable salary</option></select></label>
+                <label>Works<select name="work_mode" onchange="payTermsToggle(this.form)">
+                    <option value="office" {% if pay_terms_current.work_mode != 'remote' %}selected{% endif %}>In the office</option>
+                    <option value="remote" {% if pay_terms_current.work_mode == 'remote' %}selected{% endif %}>Remote</option></select></label>
+                <label>Regular salary ({{ employee.currency|default:"AED" }})<input name="regular_salary" type="number" step="0.01" min="0" required value="{% if pay_terms_current %}{{ pay_terms_current.regular_salary }}{% else %}{{ employee.salary|default_if_none:'' }}{% endif %}"></label>
+                <label class="pt-remote">UAE remote pay<select name="remote_rule" onchange="payTermsToggle(this.form)">
+                    <option value="half" {% if pay_terms_current.remote_rule != 'agreed' %}selected{% endif %}>50% of regular salary</option>
+                    <option value="agreed" {% if pay_terms_current.remote_rule == 'agreed' %}selected{% endif %}>Agreed amount</option></select></label>
+                <label class="pt-agreed">Agreed amount<input name="agreed_amount" type="number" step="0.01" min="0" value="{{ pay_terms_current.agreed_amount|default_if_none:'' }}"></label>
+                <label>Starts in payroll month<select name="effective">
+                    {% for y, m in pay_terms_months %}<option value="{{ y }}-{{ m }}">{{ m|stringformat:"02d" }}/{{ y }}</option>{% endfor %}</select></label>
+            </div>
+            <label style="display:block;margin-top:10px;">Reason<input name="reason" required maxlength="255" style="width:100%;"></label>
+            <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
+                <button class="btn-save" type="submit">Save</button>
+                <button type="button" onclick="this.form.style.display='none'">Cancel</button>
+                <span id="payTermsMsg" style="font-size:0.85rem;"></span>
+            </div>
+            <div style="font-size:0.78rem;color:#78716c;margin-top:6px;">A change waits for an admin with the Approvals section or a super admin. Once approved, the profile salary becomes the monthly salary these terms give (for UAE remote staff, 50% of the regular salary or the agreed amount).</div>
+        </form>
+
+        {% if pay_terms_history %}
+        <table style="width:100%;margin-top:12px;font-size:0.8rem;border-collapse:collapse;">
+            <tr style="text-align:left;color:#78716c;"><th>From</th><th>Terms</th><th>Status</th><th>Reason</th><th>Asked / decided</th></tr>
+            {% for t in pay_terms_history %}
+            <tr style="border-top:1px solid #e7e5e4;"><td>{{ t.effective_month|stringformat:"02d" }}/{{ t.effective_year }}</td><td>{{ t.summary }}</td><td>{{ t.get_status_display }}</td><td>{{ t.reason }}{% if t.decision_reason and t.status == 'rejected' %}<div style="color:#b91c1c;">{{ t.decision_reason }}</div>{% endif %}</td><td>{{ t.requested_by }}{% if t.decided_by %} / {{ t.decided_by }}{% endif %}</td></tr>
+            {% endfor %}
+        </table>
+        {% endif %}
+    </div>
+</div>
+<script>
+function payTermsToggle(f) {
+    const uaeRemote = f.region.value === 'uae' && f.work_mode.value === 'remote';
+    f.querySelector('.pt-remote').style.display = uaeRemote ? '' : 'none';
+    f.querySelector('.pt-agreed').style.display = uaeRemote && f.remote_rule.value === 'agreed' ? '' : 'none';
+}
+document.addEventListener('DOMContentLoaded', function () {
+    const f = document.getElementById('payTermsForm');
+    if (f) { f.region.addEventListener('change', () => payTermsToggle(f)); payTermsToggle(f); }
+});
+async function savePayTerms(e) {
+    e.preventDefault();
+    const f = e.target, msg = document.getElementById('payTermsMsg');
+    const [y, m] = f.effective.value.split('-');
+    const body = {emp_type: '{{ pay_terms_emp_type }}', employee_id: {{ employee.pk }},
+        region: f.region.value, pay_type: f.pay_type.value, work_mode: f.work_mode.value,
+        remote_rule: f.remote_rule.value, regular_salary: f.regular_salary.value,
+        agreed_amount: f.agreed_amount.value, effective_year: +y, effective_month: +m, reason: f.reason.value};
+    const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';
+    const r = await fetch('{% url "pay_terms_save" %}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf}, body: JSON.stringify(body)});
+    const d = await r.json().catch(() => ({}));
+    msg.style.color = d.success ? '#15803d' : '#b91c1c';
+    msg.textContent = d.success ? d.message : (d.error || 'Could not save.');
+    if (d.success) setTimeout(() => location.reload(), 900);
+    return false;
+}
+</script>

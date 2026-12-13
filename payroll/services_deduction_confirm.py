@@ -29,6 +29,13 @@ def confirm_refusal(user, maker, obj=None):
     return None
 
 
+def _late(user, year, month, what):
+    """After the 7th-of-month cutoff only an admin or super admin may
+    confirm a change to that payroll month (bhoopal, 13 Dec 2026)."""
+    from . import services_pay_terms
+    return services_pay_terms.cutoff_refusal(user, year, month, what)
+
+
 def _fk(entry):
     return ({'employee_id': entry.employee_id} if entry.employee_id
             else {'remote_employee_id': entry.remote_employee_id})
@@ -49,6 +56,9 @@ def confirm(entry, user):
         return refused
     if entry.status != DeductionEntry.STATUS_PENDING:
         return 'This entry is not waiting for a check.'
+    late = _late(user, entry.start_year, entry.start_month, 'This entry')
+    if late:
+        return late
     closed = wf.closed_month_for(_fk(entry), wf.months_of(entry.start_year, entry.start_month,
                                                           entry.split_months))
     if closed:
@@ -104,6 +114,9 @@ def confirm_waiver(co, user):
     refused = confirm_refusal(user, co.waiver_requested_by, co)
     if refused:
         return refused
+    late = _late(user, co.to_year, co.to_month, 'This waiver')
+    if late:
+        return late
     co.is_skipped = True
     co.skipped_at = timezone.now()
     co.skipped_by = user.username
@@ -185,6 +198,9 @@ def confirm_installment_waiver(inst, user):
     refused = confirm_refusal(user, inst.waiver_requested_by, inst.loan)
     if refused:
         return refused
+    late = _late(user, inst.year, inst.month, 'This waiver')
+    if late:
+        return late
     closed = wf.closed_month_for(_loan_fk(inst.loan), _inst_months(inst))
     if closed:
         return wf.closed_month_message(closed, 'This instalment')
