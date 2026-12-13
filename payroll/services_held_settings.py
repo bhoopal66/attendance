@@ -127,3 +127,43 @@ def apply_default_cycle(change, actor):
     else:
         set_default_cycle(p['day'], p['effective_date'], actor=actor,
                           note=_note(p, change))
+
+
+# ── Team Performance report targets (staff with no target plan) ──
+
+KIND_REPORT_TARGET = 'report_target'
+
+
+def hold_report_target(kind, person, year, month, target_accounts, previous, actor):
+    from attendance import services_held_changes as held
+    return held.request(
+        KIND_REPORT_TARGET, f'{kind}:{person.pk} {int(year)}-{int(month):02d}',
+        {'kind': kind, 'person_id': person.pk, 'year': int(year), 'month': int(month),
+         'target_accounts': int(target_accounts)},
+        actor, f'{person.name}: report target for {int(month):02d}/{year} = {target_accounts} accounts'
+               + (f' (was {previous})' if previous is not None else ''),
+        previous={'target_accounts': previous} if previous is not None else {})
+
+
+@register(KIND_REPORT_TARGET, 'Team Performance target')
+def apply_report_target(change, actor):
+    from attendance.models import Employee, RemoteEmployee
+    from payroll.models import EmployeeTarget
+    from payroll.services_performance import plan_target
+    p = change.payload
+    model = Employee if p['kind'] == 'inhouse' else RemoteEmployee
+    person = model.objects.get(pk=p['person_id'])
+    if p['kind'] == 'remote' and plan_target(person, p['year'], p['month']) is not None:
+        raise ValidationError("This person's target now comes from the Target plan.")
+    fk = {'employee': person} if p['kind'] == 'inhouse' else {'remote_employee': person}
+    prev = EmployeeTarget.objects.filter(year=p['year'], month=p['month'], **fk).first()
+    target, created = EmployeeTarget.objects.update_or_create(
+        year=p['year'], month=p['month'], **fk,
+        defaults={'target_accounts': p['target_accounts'], 'updated_by': actor})
+    if created:
+        target.created_by = change.requested_by
+        target.save(update_fields=['created_by'])
+    log_audit(actor, 'create' if created else 'update', target,
+              changes={'target_accounts': [prev.target_accounts if prev else None, p['target_accounts']]},
+              note=f'Team Performance target {p["month"]:02d}/{p["year"]} (asked by {change.requested_by}, '
+                   f'held change #{change.pk})')

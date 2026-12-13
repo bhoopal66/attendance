@@ -131,3 +131,28 @@ class PayCycleDefaultsHeldTests(TestCase):
         self.assertFalse(D.objects.exists())
         self._approve()
         self.assertEqual(D.objects.get().cycle_start_day, 21)
+
+
+class ReportTargetHeldTests(TestCase):
+    def test_typed_target_waits_then_applies_with_audit(self):
+        import datetime
+        from attendance.models import Employee
+        from payroll.models import EmployeeTarget
+        from attendance import services_held_changes as held
+        boss = User.objects.create_superuser('boss', 'b@x.com', 'pw')
+        boss2 = User.objects.create_superuser('boss2', 'b2@x.com', 'pw')
+        e = Employee.objects.create(person_id='5', name='Ravi', department='Sales', salary=Decimal('3000'),
+                                    joining_date=datetime.date(2025, 1, 1))
+        self.client.force_login(boss)
+        r = self.client.post('/payroll/performance/2026/12/', {
+            'action': 'save_target', 'kind': 'inhouse', 'person_id': e.pk, 'target_accounts': 6}).json()
+        self.assertTrue(r['held'], r)
+        self.assertFalse(EmployeeTarget.objects.exists())
+        held.decide(held.pending().get(), boss2, True)
+        t = EmployeeTarget.objects.get()
+        self.assertEqual((t.target_accounts, t.created_by, t.updated_by), (6, 'boss', 'boss2'))
+        self.assertTrue(AuditLog.objects.filter(note__startswith='Team Performance target 12/2026').exists())
+        r = self.client.post('/payroll/performance/2026/12/', {
+            'action': 'save_target', 'kind': 'inhouse', 'person_id': e.pk, 'target_accounts': 6}).json()
+        self.assertFalse(r.get('held'), r)
+        self.assertFalse(held.pending().exists())
